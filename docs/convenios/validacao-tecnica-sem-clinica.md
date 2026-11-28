@@ -99,8 +99,10 @@ trocado, DTD). Dossiê: este arquivo e `pacote-homologacao-operadora-b5.md`.
   partições), MD5 do hash TISS (exigido pela norma, não é proteção), DOMXSS em link `blob:` do próprio download,
   HTTP no stub de teste em loopback. **Nenhum achado explorável confirmado**; os alertas continuam no scanner (sem
   ignore). JSONs com SHA-256 em `C:\dev\qoro-snyk-audit-tiss-20261128` (não publicados).
-- **Check integrado `security/snyk` do PR:** continua ERROR **antes do scan** ("You have used your limit of private
-  tests") também no `5417e3ea`. A CLI não substitui o check: **Snyk do PR = NOT RUN**.
+- **Checks integrados do PR:** há dois. O da org `joaomarcos-techia` continua ERROR **antes do scan** ("You have used
+  your limit of private tests"). O da org **`joaomarcosrodduarte`** (associado pela frente comercial) **RODOU e
+  passou** no `5417e3ea` (18:55 UTC) e no `b73bdd87` (19:31 UTC): "1 security test has passed", o teste de
+  dependências do PR contra a base. Snyk Code não tem check integrado; a triagem dele é a da CLI acima.
 - **Semgrep:** check do PR (ver o PR no SHA final).
 
 ## 6. P11 com o Gemini real
