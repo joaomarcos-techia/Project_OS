@@ -320,6 +320,20 @@ const EnvSchema = z
     ),
     EMAIL_FROM: z.preprocess(emptyToUndefined, z.string().min(3).max(320).optional()),
 
+    // --- S5: selo diário das trilhas de auditoria (cron `audit-anchor-seal`) ---
+    // Desligado por padrão: ligar só com o bucket privado `audit-seals` criado e a segunda cópia configurada.
+    AUDIT_ANCHOR_SEAL_ENABLED: z.preprocess(
+      emptyToUndefined,
+      z
+        .enum(['true', 'false'])
+        .optional()
+        .transform((v) => v === 'true'),
+    ),
+    /** Autoridades RFC 3161, separadas por vírgula (padrão: DigiCert e Sectigo, gratuitas e sem conta). */
+    AUDIT_ANCHOR_TSA_URLS: z.preprocess(emptyToUndefined, z.string().max(1000).optional()),
+    /** Segunda cópia do selo (destino de outra administração, ex.: e-mail do fundador). */
+    AUDIT_SEAL_COPY_TO: z.preprocess(emptyToUndefined, z.string().email().optional()),
+
     // --- C14: Proactive Jobs (templates Meta aprovados) ---
     // Cloud API envia template por NOME (não ID opaco). Em código vivem a CHAVE
     // canônica + ordem das variáveis; o NOME aprovado por ambiente vem daqui

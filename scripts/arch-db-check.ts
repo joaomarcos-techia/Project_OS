@@ -181,6 +181,9 @@ const ALLOWED_DB_VALUE_IMPORTS: Record<string, Set<string>> = {
     'src/contexts/scheduling/internal/deposit-hold.ts',
     'src/app/api/cron/patient-hard-delete/route.ts',
     'src/app/api/cron/audit-partitions/route.ts',
+    // S5 — selo diário das trilhas: resumo cross-tenant SÓ DE LEITURA (`BEGIN READ ONLY` por consulta) das trilhas
+    // `audit_events` e `super_admin_actions`; não escreve no banco (o selo vai para o Storage privado).
+    'src/app/api/cron/audit-anchor-seal/route.ts',
     // C9 — crons financeiros: scan cross-tenant (reconcile) + rollup do caixa.
     'src/app/api/cron/financial-reconcile/route.ts',
     'src/app/api/cron/cash-flow-rollup/route.ts',

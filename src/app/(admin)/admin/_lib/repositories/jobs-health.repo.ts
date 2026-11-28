@@ -43,6 +43,12 @@ const JOBS = [
   { job: 'billing-dunning', label: 'Dunning de clínica', cadence: 'diário', maxAgeMs: 26 * HOUR },
   { job: 'billing-reconcile', label: 'Reconcile Asaas', cadence: 'diário', maxAgeMs: 26 * HOUR },
   { job: 'audit-partitions', label: 'Partições (audit/IA)', cadence: 'mensal', maxAgeMs: 32 * DAY },
+  {
+    job: 'audit-anchor-seal',
+    label: 'Selo da trilha (S5)',
+    cadence: 'diário',
+    maxAgeMs: 26 * HOUR,
+  },
   { job: 'data-retention', label: 'Retenção (purge)', cadence: 'mensal', maxAgeMs: 32 * DAY },
 ] as const;
 
