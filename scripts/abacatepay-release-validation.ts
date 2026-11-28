@@ -1,5 +1,6 @@
 /** Read-only release checks. Never repairs history or executes migration SQL. */
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { execFileSync } from 'node:child_process';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -53,7 +54,7 @@ export async function readFrozenRelease(
     manifest.financialEntry,
   );
   const actual = JSON.parse(await readFile(path.join(folder, 'meta/_journal.json'), 'utf8'));
-  if (JSON.stringify(actual) !== JSON.stringify(expected))
+  if (!isDeepStrictEqual(actual, expected))
     throw new Error('Release journal differs from approved Git inputs');
   const files = (await readdir(folder)).filter((file) => file.endsWith('.sql')).sort();
   if (
