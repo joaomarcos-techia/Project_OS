@@ -1,12 +1,42 @@
 # Operação e recuperação AbacatePay
 
+## Estado prevalente — candidato comercial PR #68, 28/11/2026
+
+O candidato comercial contém o pedido **assistido** de troca para Pix. A migration `0168_saas_pix_replacement_intents` está no [manifesto Pix](../decoupling/asaas-to-abacatepay/migrations/pix-release-manifest.json) após as oito entradas compartilhadas `0160`–`0167`. O DEV possui 169 entradas e a tabela Pix; o último preflight de Production encontrou 160 entradas, até `0159`, e a tabela ausente. A cadeia de 160 para 169 entradas passou em PostgreSQL descartável na [qualificação de schema](https://github.com/joaomarcos-techia/Project_OS/actions/runs/46125632446). **Production continua sem a 0168; nenhum DDL está autorizado por este runbook.** O código verifica a presença da tabela e mantém o pedido indisponível enquanto ela faltar. Os parágrafos datados abaixo preservam checkpoints históricos e não substituem este estado.
+
+### Sequência preparada para a janela de migration
+
+1. Congelar o SHA e o pacote exportado. Conferir o projeto `qoro-prod`, a identidade do banco, o journal de 160 entradas, a ordem, os timestamps e os hashes contra o manifesto; comparar o schema crítico, RLS, grants, triggers, índices e contratos financeiros. Qualquer drift interrompe a janela.
+2. Antes de DDL, comprovar backup atual e recuperação adequada em destino isolado aprovado, incluindo o alcance do Storage. Conferir responsável, janela, alertas, transações longas, locks e `lock_timeout`. A lista de backups físicos não substitui um restore testado.
+3. Aplicar somente a cadeia autorizada `0160`–`0168`, na ordem do journal, pelo operador versionado e com lock/sentinela. Não pular as entradas compartilhadas, não aplicar `0169+` e não importar código funcional TISS.
+4. Conferir journal de 169 entradas, hashes, tabela Pix, quatro FKs, índice único, trigger, grants, RLS habilitado e forçado, isolamento entre clínicas e contagens financeiras. Reexecutar o aplicador somente após ler o estado persistido; não repetir às cegas diante de timeout ou falha parcial.
+5. Manter aquisição pública fechada e consumidores de obrigações existentes operantes. Habilitar o pedido assistido apenas após compatibilidade de código, schema, Auth, saúde financeira e autorização do release. O pedido por si só não cria checkout, cobrança, invoice, cancelamento ou direito.
+
+O operador preparado é `scripts/abacatepay-pix-prod-apply.ts`. Ele exige Linux protegido fora do CI, checkout no SHA aprovado, URL Production do projeto `shlcbxawrxuaebazuiue`, session pooler 5432, CA oficial e TLS `verify-full`. Ele recompõe e confere os 169 arquivos, verifica o prefixo 160 em leitura, exige backup cifrado com hash e restore revisado com journal 160, abre uma evidência exclusiva, aplica as nove entradas em uma transação `SERIALIZABLE` com o lock 4242 e confere o estado após o commit. O operador genérico `db-migrate-prod.ts` não aponta para o pacote composto e **não** deve ser usado nesta janela.
+
+Na futura janela, após aprovação **específica** da DDL e do backup, a invocação será a seguinte, com credenciais carregadas pelo cofre do host e nunca por argumentos ou `.env` do worktree:
+
+```sh
+node --import tsx scripts/abacatepay-pix-prod-apply.ts \
+  --authorize-production-migrations \
+  --approval "$GO_ID" \
+  --project shlcbxawrxuaebazuiue \
+  --sha "$SHA_APROVADO" \
+  --backup-review "$ARQUIVO_REVISAO_BACKUP" \
+  --evidence "$ARQUIVO_EVIDENCIA_NOVO"
+```
+
+O arquivo privado de revisão precisa ter `decision=APPROVED_FOR_PIX_0160_0168`, projeto, horário do backup de até quatro horas, caminho do arquivo cifrado, SHA256, caminho da evidência de restore e responsável. A evidência de restore precisa registrar `status=RESTORE_VERIFIED`, o mesmo projeto e hash, journal de 160 entradas, zero índices inválidos e zero constraints não validadas. O operador confere essas condições; não cria nem autentica o backup por conta própria. A recuperação dos objetos do Storage e o destino independente continuam como gates operacionais separados, descritos em [recuperação](disaster-recovery.md). O SHA aprovado e o formato desses registros devem ser revisados na janela; nenhum arquivo de aprovação foi gerado nesta etapa.
+
+Após commit de DDL, não executar `DOWN` nem restaurar sobre o banco ativo automaticamente. Em caso de divergência, interromper novas aquisições, preservar webhooks/reconciliação dos contratos vigentes e decidir entre correção à frente ou recuperação protegida com o responsável operacional. A execução exige aprovação específica de Production, distinta da revisão ou do merge do PR.
+
 ## Regra prevalente — pedido de substituição Pix, 25/11/2026
 
-Após a migration aprovada e o deployment correspondente, o suporte consulta os pedidos em `/admin/billing/operacao` com superadmin e MFA. A lista é somente leitura e distingue pedido aberto, cancelado e em revisão; ela não executa troca, checkout ou cancelamento financeiro. Sem a tabela, a tela informa indisponibilidade. Até a composição do journal e o E2E autenticado, o recurso continua desabilitado. O SQL abaixo serve somente para diagnóstico excepcional autorizado, não como procedimento comercial permanente.
+Após a migration aprovada e o deployment correspondente, o suporte consulta os pedidos em `/admin/billing/operacao` com superadmin e MFA. A lista é somente leitura e distingue pedido aberto, cancelado e em revisão; ela não executa troca, checkout ou cancelamento financeiro. Sem a tabela, a tela informa indisponibilidade. Em Production, o recurso continua desabilitado até a aplicação da cadeia e a autorização do release. O SQL abaixo serve somente para diagnóstico excepcional autorizado, não como procedimento comercial permanente.
 
 **Não instrua o cliente a cancelar a renovação para iniciar uma troca.** A AbacatePay só muda uma autorização Pix para outro plano se o valor permanecer igual; todos os planos Qoro têm valores diferentes. O cancelamento pela API é imediato e um novo checkout Pix cobra o primeiro período ao autorizar. O Qoro ainda não comprovou uma janela automática sem intervalo de acesso ou cobranças sobrepostas. A seção de 24/11 abaixo é histórica e sua orientação de cancelar primeiro foi revogada.
 
-O PR #53 prepara um pedido assistido, sem efeito financeiro. Após a composição e aplicação autorizada da proposta `docs/decoupling/asaas-to-abacatepay/propostas/pix-replacement-intents.sql`, o titular poderá registrar um plano desejado e cancelar somente o pedido. A tabela não pertence ainda ao journal compartilhado e não foi aplicada em DEV ou Production. Até lá, o botão não aparece e a rota responde indisponível. Nenhum pedido deve ser interpretado como autorização para checkout, cancelamento, crédito ou reembolso.
+Naquele checkpoint, o PR #53 preparava um pedido assistido, sem efeito financeiro. A proposta foi posteriormente incorporada como `0168` no journal compartilhado e aplicada somente no DEV, conforme o estado prevalente acima. Em Production, o botão e a rota continuam indisponíveis até a aplicação autorizada. Nenhum pedido deve ser interpretado como autorização para checkout, cancelamento, crédito ou reembolso.
 
 Quando a tabela estiver disponível, a equipe pode consultar **somente leitura** os pedidos abertos com uma conta administrativa aprovada e escopo do tenant:
 

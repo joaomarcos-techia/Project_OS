@@ -1,6 +1,6 @@
 /** Rehearse the composed commercial journal on a disposable loopback PostgreSQL. */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -10,6 +10,8 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { z } from 'zod';
 
 import { startScratchSchema } from './scratch-schema';
+import { buildAtomicPixSql } from '../abacatepay-pix-prod-apply';
+import { readFrozenRelease } from '../abacatepay-release-validation';
 
 const generated = process.env.QORO_PIX_MIGRATION_FOLDER
   ? { migrationFolder: process.env.QORO_PIX_MIGRATION_FOLDER }
@@ -35,8 +37,8 @@ const journal = z
         idx: z.number().int(),
         tag: z.string(),
         when: z.number().int(),
-        version: z.string(),
-        breakpoints: z.boolean(),
+        version: z.literal('7'),
+        breakpoints: z.literal(true),
       }),
     ),
   })
@@ -56,6 +58,31 @@ for (const entry of journal.entries.slice(0, 160))
   );
 const cluster = await startScratchSchema({ port: 55453 });
 const sha256 = (body: Buffer) => createHash('sha256').update(body).digest('hex');
+const psql = path.join(
+  process.env.SECURITY_PG_BIN ??
+    (process.platform === 'win32'
+      ? 'C:/Program Files/PostgreSQL/17/bin'
+      : '/usr/lib/postgresql/17/bin'),
+  process.platform === 'win32' ? 'psql.exe' : 'psql',
+);
+const runAtomic = (body: string) =>
+  spawnSync(psql, ['-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1'], {
+    env: {
+      PATH: process.env.PATH,
+      Path: process.env.Path,
+      SystemRoot: process.env.SystemRoot,
+      TEMP: process.env.TEMP,
+      PGHOST: '127.0.0.1',
+      PGPORT: '55453',
+      PGUSER: 'postgres',
+      PGDATABASE: 'postgres',
+      PGSSLMODE: 'require',
+    },
+    input: body,
+    encoding: 'utf8',
+    timeout: 120_000,
+    windowsHide: true,
+  });
 try {
   await cluster.sql`CREATE SCHEMA drizzle`;
   await cluster.sql`CREATE TABLE drizzle.__drizzle_migrations(id serial PRIMARY KEY,hash text NOT NULL,created_at bigint NOT NULL)`;
@@ -76,13 +103,38 @@ try {
   const [pixBefore] =
     await cluster.sql`SELECT to_regclass('billing_gateway.pix_replacement_intents') IS NOT NULL present`;
   assert.equal(pixBefore?.present, false);
+  const frozen = await readFrozenRelease(prefixFolder, '94f6da4aeb32b1ae7da856dc9afa105120ce6dd9');
+  const tail = await Promise.all(
+    journal.entries.slice(160).map(async (entry) => {
+      const body = await readFile(path.join(folder, `${entry.tag}.sql`), 'utf8');
+      return { entry, body, hash: sha256(Buffer.from(body)) };
+    }),
+  );
+  assert.throws(() =>
+    buildAtomicPixSql(frozen, [{ ...tail[0]!, body: 'SELECT 1' }, ...tail.slice(1)]),
+  );
+  const invalid = 'SELECT 1/0;\n' + tail[0]!.body;
+  const failed = runAtomic(
+    buildAtomicPixSql(frozen, [
+      { ...tail[0]!, body: invalid, hash: sha256(Buffer.from(invalid)) },
+      ...tail.slice(1),
+    ]),
+  );
+  assert.notEqual(failed.status, 0, 'Invalid SQL must abort the whole transaction');
+  const [afterFailure] =
+    await cluster.sql`SELECT count(*)::int n FROM drizzle.__drizzle_migrations`;
+  assert.equal(afterFailure?.n, 160, 'Failed transaction must leave the journal unchanged');
   const started = performance.now();
-  await migrate(database, { migrationsFolder: folder });
+  const applied = runAtomic(buildAtomicPixSql(frozen, tail));
+  assert.equal(applied.status, 0, applied.stderr);
+  assert.match(applied.stdout, /QORO_PIX_0168_COMMITTED/);
   const migrationMs = Math.round(performance.now() - started);
   const [after] = await cluster.sql`SELECT count(*)::int n,max(created_at)::text last
     FROM drizzle.__drizzle_migrations`;
   assert.equal(after?.n, 169);
   assert.equal(after.last, String(journal.entries[168]!.when));
+  const replay = runAtomic(buildAtomicPixSql(frozen, tail));
+  assert.notEqual(replay.status, 0, 'A second apply must fail closed on the changed prefix');
   const [security] = await cluster.sql`SELECT
     c.relrowsecurity AND c.relforcerowsecurity secured,
     has_table_privilege('authenticated',c.oid,'SELECT') authenticated_read,
