@@ -47,7 +47,20 @@ describe('árvore XML TISS', () => {
     expect(xml.startsWith('<?xml version="1.0" encoding="ISO-8859-1"?>')).toBe(true);
     expect(xml).toContain(`<ans:mensagemTISS xmlns:ans="${TISS_NAMESPACE}">`);
     expect(xml).not.toMatch(/>\s+</u);
-    expect(xml).toContain('<ans:observacao>João &amp; Cia &lt;ok&gt;</ans:observacao>');
+    // Nenhuma entidade no arquivo: o hash é o mesmo para quem lê o texto cru e para quem decodifica.
+    expect(xml).toContain('<ans:observacao>João e Cia (ok)</ans:observacao>');
+    expect(xml).not.toMatch(/&(amp|lt|gt);/u);
+  });
+
+  it('hash igual pelas duas leituras (texto cru e valor decodificado) quando o valor tem & < >', () => {
+    const xml = serializeDocument(message);
+    const raw = xml
+      .replace(/^<\?xml[^>]*\?>/u, '')
+      .replace(/<ans:epilogo>[\s\S]*<\/ans:epilogo>/u, '')
+      .replace(/<[^>]+>/gu, '');
+    expect(createHash('md5').update(Buffer.from(raw, 'latin1')).digest('hex')).toBe(
+      independentHash(xml),
+    );
   });
 
   it('não emite opcional ausente nem elemento vazio', () => {
@@ -73,7 +86,8 @@ describe('árvore XML TISS', () => {
       'ENVIO_LOTE_GUIAS',
       '4.03.00',
       '12',
-      'João & Cia <ok>',
+      // O valor é o que vai ao arquivo: sem caractere que exija entidade (tissText).
+      'João e Cia (ok)',
     ]);
   });
 });
@@ -81,7 +95,7 @@ describe('árvore XML TISS', () => {
 describe('hash do epílogo', () => {
   it('é o MD5 hexadecimal dos valores concatenados em latin1, sem o epílogo', () => {
     const expected = createHash('md5')
-      .update(Buffer.from('ENVIO_LOTE_GUIAS4.03.0012João & Cia <ok>', 'latin1'))
+      .update(Buffer.from('ENVIO_LOTE_GUIAS4.03.0012João e Cia (ok)', 'latin1'))
       .digest('hex');
     expect(tissEpilogueHash(message)).toBe(expected);
     expect(expected).toMatch(/^[0-9a-f]{32}$/u);

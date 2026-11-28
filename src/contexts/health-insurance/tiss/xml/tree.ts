@@ -50,6 +50,17 @@ function assertLatin1(text: string, path: string): void {
   }
 }
 
+/**
+ * Texto de folha sem nenhum caractere que exija entidade no XML. Motivo (28/11/2026, validação independente pelo
+ * validador web Salutem): ele calcula o hash do epílogo sobre o texto CRU (`&amp;` literal), enquanto o Qoro e o Voa
+ * calculam sobre o valor decodificado. Com `&`, `<` ou `>` num texto livre, a mesma guia teria dois hashes conforme a
+ * leitura da operadora, e uma delas recusaria o arquivo. Sem entidades, as duas leituras dão o mesmo hash. A troca
+ * preserva o tamanho (o limite do campo no XSD continua valendo): `&` → `e`, `<` → `(`, `>` → `)`.
+ */
+export function tissText(text: string): string {
+  return text.replace(/&/gu, 'e').replace(/</gu, '(').replace(/>/gu, ')');
+}
+
 function escapeText(text: string): string {
   return text.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');
 }
@@ -58,7 +69,7 @@ function serialize(el: XmlElement, path: string, out: string[]): void {
   const here = `${path}/${el.name}`;
   if (el.text !== undefined) {
     assertLatin1(el.text, here);
-    out.push(`<${PREFIX}:${el.name}>${escapeText(el.text)}</${PREFIX}:${el.name}>`);
+    out.push(`<${PREFIX}:${el.name}>${escapeText(tissText(el.text))}</${PREFIX}:${el.name}>`);
     return;
   }
   out.push(`<${PREFIX}:${el.name}>`);
@@ -88,6 +99,6 @@ export function toLatin1Bytes(xml: string): Buffer {
 /** Valores das folhas em ordem de documento, opcionalmente pulando subárvores. */
 export function leafValuesInOrder(el: XmlElement, skip: ReadonlySet<string> = new Set()): string[] {
   if (skip.has(el.name)) return [];
-  if (el.text !== undefined) return [el.text];
+  if (el.text !== undefined) return [tissText(el.text)];
   return (el.children ?? []).flatMap((child) => leafValuesInOrder(child, skip));
 }

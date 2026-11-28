@@ -1,0 +1,2 @@
+controle-lixo.xml -> O arquivo controle-lixo.xml NÃO foi validado com sucesso 
+controle-tiss-vazio.xml -> O arquivo controle-tiss-vazio.xml NÃO foi validado com sucesso 
