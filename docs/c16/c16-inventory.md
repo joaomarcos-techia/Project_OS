@@ -4,13 +4,14 @@
 
 Reference — inventário verificado por `pnpm check:observability`.
 
-## Crons (21)
+## Crons (22)
 
 | Rota | Owner funcional |
 | --- | --- |
 | `/api/cron/outbox` | infraestrutura |
 | `/api/cron/patient-hard-delete` | patient/LGPD |
 | `/api/cron/audit-partitions` | audit/AI |
+| `/api/cron/audit-anchor-seal` | audit (S5) |
 | `/api/cron/cash-flow-rollup` | financial |
 | `/api/cron/metrics-rollup` | observabilidade |
 | `/api/cron/financial-reconcile` | financial |

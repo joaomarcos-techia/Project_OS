@@ -33,6 +33,7 @@ O gate `check:observability` exige que esta lista acompanhe `vercel.json`:
 - `/api/cron/outbox`
 - `/api/cron/patient-hard-delete`
 - `/api/cron/audit-partitions`
+- `/api/cron/audit-anchor-seal`
 - `/api/cron/cash-flow-rollup`
 - `/api/cron/metrics-rollup`
 - `/api/cron/financial-reconcile`
