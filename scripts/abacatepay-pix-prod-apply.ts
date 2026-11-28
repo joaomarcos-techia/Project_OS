@@ -208,19 +208,26 @@ async function loadComposedRelease() {
     .parse(output);
   const folder = path.resolve(generated.migrationFolder);
   assert.ok(folder.startsWith(path.resolve('dist') + path.sep), 'Only generated release allowed');
+  const rawJournal = z
+    .object({
+      version: z.literal('7'),
+      dialect: z.literal('postgresql'),
+      entries: z.array(z.unknown()).length(FINAL_COUNT),
+    })
+    .parse(JSON.parse(await readFile(path.join(folder, 'meta/_journal.json'), 'utf8')));
   const journal = z
     .object({
       version: z.literal('7'),
       dialect: z.literal('postgresql'),
       entries: z.array(journalEntry).length(FINAL_COUNT),
     })
-    .parse(JSON.parse(await readFile(path.join(folder, 'meta/_journal.json'), 'utf8')));
+    .parse(rawJournal);
   const prefixFolder = await mkdtemp(path.join(path.resolve('dist'), 'pix-prod-prefix-'));
   try {
     await mkdir(path.join(prefixFolder, 'meta'));
     await writeFile(
       path.join(prefixFolder, 'meta/_journal.json'),
-      JSON.stringify({ ...journal, entries: journal.entries.slice(0, PREFIX_COUNT) }) + '\n',
+      JSON.stringify({ ...rawJournal, entries: rawJournal.entries.slice(0, PREFIX_COUNT) }) + '\n',
     );
     for (const entry of journal.entries.slice(0, PREFIX_COUNT))
       await copyFile(

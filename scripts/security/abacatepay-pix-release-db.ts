@@ -28,6 +28,13 @@ const generated = process.env.QORO_PIX_MIGRATION_FOLDER
       );
 const folder = path.resolve(generated.migrationFolder);
 assert.ok(folder.startsWith(path.resolve('dist') + path.sep));
+const rawJournal = z
+  .object({
+    version: z.string(),
+    dialect: z.string(),
+    entries: z.array(z.unknown()).length(169),
+  })
+  .parse(JSON.parse(await readFile(path.join(folder, 'meta/_journal.json'), 'utf8')));
 const journal = z
   .object({
     version: z.string(),
@@ -42,14 +49,14 @@ const journal = z
       }),
     ),
   })
-  .parse(JSON.parse(await readFile(path.join(folder, 'meta/_journal.json'), 'utf8')));
+  .parse(rawJournal);
 assert.equal(journal.entries.length, 169);
 const prefixFolder = await mkdtemp(path.resolve('dist/abacatepay-pix-prefix-'));
 assert.ok(prefixFolder.startsWith(path.resolve('dist') + path.sep));
 await mkdir(path.join(prefixFolder, 'meta'));
 await writeFile(
   path.join(prefixFolder, 'meta/_journal.json'),
-  JSON.stringify({ ...journal, entries: journal.entries.slice(0, 160) }) + '\n',
+  JSON.stringify({ ...rawJournal, entries: rawJournal.entries.slice(0, 160) }) + '\n',
 );
 for (const entry of journal.entries.slice(0, 160))
   await copyFile(
@@ -68,6 +75,7 @@ const psql = path.join(
 const runAtomic = (body: string) =>
   spawnSync(psql, ['-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1'], {
     env: {
+      NODE_ENV: 'test',
       PATH: process.env.PATH,
       Path: process.env.Path,
       SystemRoot: process.env.SystemRoot,
