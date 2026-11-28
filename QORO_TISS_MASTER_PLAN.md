@@ -39,7 +39,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Data da última atualização | 28/11/2026, manhã (GO mestre executivo: P11 endurecida, selo RFC 3161 da S5, P12.6 pronta para um comando; ver o checkpoint de 28/11, manhã) |
+| Data da última atualização | 28/11/2026, fim da tarde (validação sem clínica com XSD oficial e validador web, achado A1 corrigido, selo diário da S5 no servidor, P11 pronta para o Gemini real; ver o checkpoint de 28/11, fim da tarde) |
 | Fase atual | **P1 concluída**; P9 (lotes, XMLs, recurso) e P12 (armazenamento) validadas; ponte financeira (P1.10/P10.2/P10.3) pronta como candidata 0153; interface (P7.7/P9.9) implementada e testada; P9.5, P8.7/P6.2, P10.4 e P10.5 pendentes |
 | Tarefa em andamento | **25/11 (noite):** missão de conformidade concluída no #55 (`022063b0` + docs); à espera da consolidação #53 → #56 (agora no #64, `92363ef1`) para o rebase final; **CI bloqueada pela cobrança do GitHub Actions**; patch do Marco Civil para o #53 com prazo em 01/12/2026 05h UTC |
 | Última tarefa concluída | **P15.1** (20/11): ajuda do TISS na central de documentação existente (5 tópicos, categoria Financeiro, testes 18/18), além de runbooks, domínio e known-limitations. Mesmo ciclo: P9.4 no teto "Testado" (envio pelo conector com recibo conferido, 7/7), destino do conector só público (P15.5), benchmark do outbox (25 rodadas no runner) |
@@ -121,6 +121,21 @@
 | Progresso | **68 de 117 (58,1%)** |
 | Coordenação | UI: janela de testes pesados aceita e usada (23:33–00:10); terminologia de guias decidida pela UI e aplicada; títulos de página nas 13 telas; divisão de arquivos (handoff-ui.md §8). #53: release congela a cauda TISS do `4d0ed1d5` |
 | Próximo passo exato | ver "Próxima ação exata" acima |
+
+### Checkpoint de 28/11/2026, fim da tarde — validação sem clínica, selo diário da S5, P11 pronta para o Gemini real
+
+| Item | Estado |
+| --- | --- |
+| Versão ANS | página de **setembro/2026** continua a vigente (lida em 28/11). Os 7 XSD do 04.03.00 do pacote baixado são **idênticos byte a byte** aos do repositório; Organizacional, Conteúdo e Estrutura e Comunicação com os mesmos SHA-256 registrados. O 01.06.00 é o Monitoramento (operadora → ANS) e não se aplica ao prestador |
+| Validação sem clínica | matriz em `docs/convenios/validacao-tecnica-sem-clinica.md`. **XSD oficial:** libxml2, .NET e Voa sem divergência no corpus c1 (38) + c2 (14). **Validador web independente:** Salutem (XSD 4.03.00 oficial) concorda **52/52**; o OAZEZ aceita XML truncado, namespace e hash errados (inutilizável); o validadortiss.com.br é o programa Windows vetado na B7 |
+| Achado A1 (corrigido, `7df7aa9c`) | o Salutem calcula o hash sobre o texto cru (`&amp;`), o Qoro e o Voa sobre o valor decodificado. `tissText` tira `&`, `<` e `>` do texto das folhas (preserva o tamanho); o arquivo nunca tem entidade e as duas leituras dão o mesmo hash. Suíte TISS 525/525; corpus regenerado e conferido nos três motores |
+| B5 | **pacote técnico: PASS** (16 itens com prova executável: stub de operadora, autorização, envio, recebimento, glosa, recurso, rejeição, tempo esgotado, retransmissão, idempotência, protocolo, divergência). **Homologação real: BLOCKED** (só uma operadora prova os 7 itens da seção 4 da matriz) |
+| **S5 / P12.10** | decisão do fundador: RFC 3161, **diário**, server-side. Feito: verificador RFC 3161 em **JS puro** (`audit-anchor-tsp.ts`, sem openssl), validado com tokens reais da DigiCert e da Sectigo; cron da Vercel `audit-anchor-seal` (03:30 UTC, desligado por padrão) que refaz os últimos 7 dias selados (divergência = alerta), encadeia os novos, sela, confere, guarda no bucket privado `audit-seals` e manda a 2ª cópia por e-mail (`AUDIT_SEAL_COPY_TO`). Testes 9/9, 6/6 e 4/4 (`de67ec0c`). Segue **PARCIAL**: operação só depois do release (bucket, variáveis, endereço da cópia), #59 e 0171 no DEV |
+| P11 com o Gemini real | **autorizado (seção 24) e pronto, NOT RUN**: harness `agent-insurance-gemini-real-db.ts` + workflow manual `convenios-gemini-real.yml` (8 jornadas, teto de custo, tokens e custo por turno). A chave existente é a da Production (vetada em pipeline público) e a criação de uma chave de teste foi recusada pela política de permissões desta sessão. Falta o fundador gravar o segredo `GEMINI_API_KEY_P11_TEST` |
+| Snyk | CLI pela org `joaomarcos-techia`: #55 sozinho com 15 IDs, todos do `next@15.5.28` e de transitivas do `@sentry/nextjs` da main antiga; **composição: 0 em 459 dependências**. Snyk Code: nenhum achado explorável nos arquivos do TISS. O check integrado do PR segue sem cota (**NOT RUN**) |
+| P15.6 | revisão técnica delegada concluída: **APROVAR** (seção 10 do roteiro). Aceite formal **pendente com o fundador** (critério pessoal) |
+| CI | #55 `5417e3ea`: CI 46178435834 PASS (761/761, ramos 82,54%), provas 46178430816 e legado 46178430775 PASS, Voa 46178430875 PASS |
+| Contagem | **97/117**. Nenhuma tarefa nova fechou: as abertas dependem do comercial, do DEV, do release ou de terceiros |
 
 ### Checkpoint de 28/11/2026, manhã — GO mestre executivo: P11 endurecida, S5 com selo verificável
 

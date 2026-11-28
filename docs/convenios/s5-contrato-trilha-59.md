@@ -226,3 +226,31 @@ num Drive ou num e-mail da mesma identidade não prova nada contra esse adversá
    - quem guarda a segunda cópia;
    - onde roda o selo diário. Rodar um workflow com segredo de leitura de Production num repositório PÚBLICO não é
      recomendado. As opções são o computador do operador ou um workflow quando o repositório voltar a ser privado.
+
+## Atualização de 28/11/2026 (fim da tarde): selo DIÁRIO no servidor
+
+**Decisões do fundador (ordem de 28/11):** RFC 3161 aprovado como base; execução **diária**, server-side, por
+mecanismo já existente e sem custo novo; nada de workflow público com credencial de Production.
+
+**Escolha técnica (delegada):** cron da Vercel, que já roda 21 crons do produto com `CRON_SECRET`, em vez do GitHub
+Actions (repositório público). Só depois do release: até lá, nada muda em Production.
+
+| Peça | Onde | Prova |
+| --- | --- | --- |
+| Carimbo RFC 3161 em JS puro (pedido DER, resposta, assinatura CMS, `messageDigest`, nonce, uso "timeStamping", validade no instante, cadeia até as raízes embutidas do Node) | `src/lib/db/audit-anchor-tsp.ts` | 9/9 com tokens REAIS da DigiCert e da Sectigo (offline); adulteração de assinatura e de instante, outro hash, raiz não confiável, nonce e lixo recusados |
+| Selo diário (refaz os últimos 7 dias selados; encadeia até 31 dias novos; sela; guarda; copia) | `src/lib/db/audit-anchor-daily.ts` | 6/6: primeira execução, continuidade, já selado, divergência retroativa, autoridade fora do ar (uma basta; nenhuma = nada guardado), cópia falhou, atraso longo |
+| Cron | `src/app/api/cron/audit-anchor-seal/route.ts`, `vercel.json` (03:30 UTC) | 4/4: desligado por padrão, só leitura (`BEGIN READ ONLY`), divergência = `audit.anchor.divergence` + heartbeat de erro + 500, sem token = falha |
+| Cópia principal | bucket PRIVADO `audit-seals` (`src/lib/storage/audit-seals.ts`), um arquivo por dia, sem sobrescrever | — |
+| Segunda cópia | e-mail para `AUDIT_SEAL_COPY_TO` (pelo Resend já contratado), com o JSON do selo e o comando `openssl ts -verify` | — |
+
+**Sobre a segunda cópia:** o e-mail fica fora do Supabase e da Vercel: quem administra a plataforma não apaga a
+caixa do destinatário. Nem o e-mail nem o bucket são imutáveis por si; a imutabilidade **verificável** vem do token
+assinado pela autoridade de terceiro (uma trilha reescrita não consegue um token com data antiga). As cópias só dão
+disponibilidade. Não declaro imutabilidade absoluta.
+
+**Para ligar no release:** criar o bucket privado `audit-seals` no Supabase Storage (sem SQL), definir
+`AUDIT_SEAL_COPY_TO` (endereço fora da administração da plataforma) e `AUDIT_ANCHOR_SEAL_ENABLED=true`. O primeiro selo
+começa da gênese no dia anterior; os dias antes dele ficam só com a barreira append-only (0171).
+
+**S5 EXTERNAL ANCHOR: PARCIAL** até a operação verificada no ambiente exigido (Production, depois do release), com
+o #59 integrado e a 0171 aplicada.
