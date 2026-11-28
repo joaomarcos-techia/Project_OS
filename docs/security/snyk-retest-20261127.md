@@ -1,5 +1,9 @@
 # Snyk: reteste e reconciliação de 27/11/2026
 
+## 28/11/2026 — Code no candidato com proteção de checkout limpo
+
+O CLI da organização antiga executou Snyk Code no SHA `d65fef48c250ff68e615fbce5ca17e9400b61e4e`: **611 resultados, 49 HIGH, 340 MEDIUM e 222 LOW**. A comparação com a matriz encontrou **608 fingerprints iguais e três deslocados** apenas por linhas inseridas em duas fixtures sintéticas; os três registros foram atualizados. A matriz novamente corresponde **611/611** ao SARIF local não versionado `dist/snyk-code-d65fef48.json`, SHA256 `3C57A1B82A00D4659E2BAE27EF0BD2A5AB2A70FE1278FCEC4DB99F82A39F780B`. Nenhum resultado adicional ou removido foi observado. Essa triagem técnica preserva os alertas no Snyk; não é uma aprovação automática de todas as regras. O novo check integrado `security/snyk (joaomarcosrodduarte)` passou também nesse SHA, e o check antigo não foi criado após a desativação do webhook antigo. A cobertura exata do teste integrado novo e o plano da organização nova ainda exigem conferência no painel.
+
 ## 28/11/2026 — duas organizações e novo check integrado
 
 O fundador conectou a conta nova `joaomarcosrodduarte` ao repositório. No PR #68, o check integrado `security/snyk (joaomarcosrodduarte)` passou no SHA `ca722b03133b3310366ea8094dbe449b4270e412`, com a mensagem **“1 security test has passed”**. Isso comprova um teste integrado bem-sucedido nessa organização; a mensagem não identifica por si só cobertura de Snyk Code, plano pago ou todos os projetos. O check antigo `security/snyk (joaomarcos-techia)` continuou falhando antes de testar por limite de testes privados. Após conferir os dois webhooks ativos e suas datas de criação, o webhook antigo do repositório, ID `717556687`, foi desativado; o novo, ID `718084307`, permaneceu ativo. A desativação é reversível. Um novo SHA ainda precisa confirmar que só o check novo é criado.
