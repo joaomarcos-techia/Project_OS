@@ -88,6 +88,8 @@ const deps = {
 };
 
 /** Atendimento de convênio com coparticipação de 30% confirmada (R$ 45 de R$ 150), pelo caminho real. */
+/** Slot do atendimento: sequencial (o sorteio de 0–499 colidia em `appointments_doctor_slot_uniq` de vez em quando). */
+let slotSeq = 0;
 async function confirmedCopay(c: Clinic, label: string, opts: { confirm?: boolean } = {}) {
   // Procedimento com contrato próprio de coparticipação de 30% (o da fixture não tem).
   let [proc] =
@@ -109,7 +111,7 @@ async function confirmedCopay(c: Clinic, label: string, opts: { confirm?: boolea
   const [ap] =
     await sql`insert into public.appointments (clinic_id, doctor_id, patient_id, procedure_id, scheduled_at, duration_min, status, valor,
       snapshot_procedure_name, snapshot_procedure_valor, snapshot_procedure_duracao_min, snapshot_doctor_nome, created_via, billing_mode)
-    values (${c.clinicId}::uuid, ${c.doctorId}::uuid, ${pt!.id}::uuid, ${proc!.id}::uuid, ${'2026-11-11T12:00:00Z'}::timestamptz + ${Math.floor(Math.random() * 500)} * interval '31 minutes',
+    values (${c.clinicId}::uuid, ${c.doctorId}::uuid, ${pt!.id}::uuid, ${proc!.id}::uuid, ${'2026-11-11T12:00:00Z'}::timestamptz + ${slotSeq++} * interval '31 minutes',
       30, 'agendado', 150, 'Consulta', 150, 30, 'Dra. Sintética', 'attendant', 'convenio') returning id`;
   const appointmentId = ap!.id as string;
   await withTenant(
