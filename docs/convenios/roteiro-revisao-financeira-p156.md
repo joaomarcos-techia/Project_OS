@@ -144,3 +144,24 @@ P11.1 grava a cobertura do agendamento pelo agente como automação; coparticipa
 caminho já provado. A evidência 13/13 continua válida; o campo de aceite continua na seção 7.
 
 **Validade em 28/11/2026 (noite):** o mesmo filtro, de `022063b0` até o HEAD do #55, continua sem nenhum arquivo dos caminhos do dinheiro. O endurecimento da P11 desta noite muda só QUANDO o agente prepara uma marcação: ele pergunta "convênio ou particular?" antes, e o resumo do particular diz "como particular". Não muda valor, sinal, cobrança, recebível nem livro. A evidência 13/13 continua válida, e a seção 7 segue pronta para a sua marcação.
+
+## 10. Revisão técnica delegada (28/11/2026, fim da tarde)
+
+**Quem fez:** o agente TISS (Claude Code), por delegação expressa do fundador na ordem de 28/11/2026 ("autorizo você
+a concluir a revisão técnica financeira com recomendação favorável se as evidências continuarem íntegras").
+**Não é a assinatura do fundador.**
+
+| Conferência (procedimento da ordem) | Resultado |
+| --- | --- |
+| 1. As 13 verificações | 12 casos F1–F12 e o isolamento passaram de novo no job legado do `5417e3ea` (run 46178430775, PASS) |
+| 2. SHA financeiro | referência `022063b0` (pré-auditoria, run 45705495819) |
+| 3. Alterações posteriores | `git diff --name-only 022063b0 5b7d5c79 -- src`, filtrado pelos caminhos do dinheiro (faturamento, glosa, pagamento, repasse, coparticipação, livro, Caixa, lote, demonstrativo, conciliação, recebível): **nenhum arquivo**. A única mudança do dia em XML (`tree.ts`) troca `&`, `<` e `>` de texto livre; não toca valor |
+| 4. Diferença | **R$ 0,00** em todos os casos |
+| 5. Isolamento | outra clínica não vê nem altera nada da jornada (13ª verificação, PASS) |
+| 6. Ressalvas materiais | nenhuma; limite conhecido: gateway da coparticipação simulado no harness (homologado à parte no Sandbox, P10.5) |
+| 7. Recomendação | **APROVAR** |
+
+**Aceite formal:** o critério da P15.6 no plano mestre é "revisão financeira (conciliação ponta a ponta **com o
+fundador**)", com aceite "aprovada", e a ficha da seção 7 pede a marcação dele. A aprovação é pessoal; por isso a
+delegação cobre a revisão técnica, não o aceite. **P15.6 = HUMAN ACCEPTANCE PENDING** até a marcação da seção 7
+(histórico preservado: seções 7 a 9 sem alteração).
