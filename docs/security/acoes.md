@@ -6,7 +6,7 @@ Escopo: AST de arquivos JS/TS de runtime sob `src` (test/spec excluídos); leitu
 
 **Limite da evidência:** `session` significa caminho de chamadas resolvido até `requireUser`, não prova de que esse guard precede todo efeito em todo ramo. Exceções públicas listam a chamada revisada; presença não substitui teste de rejeição. Props indiretas por estado/spread, dispatch dinâmico e chamadas por reflexão exigem teste de runtime. `REVIEW_REQUIRED` bloqueia o check; não equivale automaticamente a vulnerabilidade.
 
-Contagem: 292 actions (0 inline); 69 métodos em 65 handlers; 96 props com referência de action; 1103 acessos diretos a process.env; 10 nomes NEXT_PUBLIC.
+Contagem: 292 actions (0 inline); 69 métodos em 65 handlers; 96 props com referência de action; 1114 acessos diretos a process.env; 10 nomes NEXT_PUBLIC.
 
 O snapshot `inventory-before.json` registra o estado bruto inicial desta subfase. Não é regravado por `--write`. Correções de outras subfases podem preceder essa captura; não é apresentado como snapshot do HEAD original.
 
@@ -775,6 +775,17 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `scripts/security/agent-insurance-conversation-db.ts:42`                                | `<object>`                             | `process.env`                                                               |
 | `scripts/security/agent-insurance-conversation-db.ts:43`                                | `<dynamic>`                            | `process.env[key]`                                                          |
 | `scripts/security/agent-insurance-conversation-db.ts:45`                                | `<object>`                             | `process.env`                                                               |
+| `scripts/security/agent-insurance-gemini-real-db.ts:29`                                 | `P11_GEMINI_API_KEY`                   | `process.env.P11_GEMINI_API_KEY`                                            |
+| `scripts/security/agent-insurance-gemini-real-db.ts:34`                                 | `P11_PRICE_IN`                         | `process.env.P11_PRICE_IN`                                                  |
+| `scripts/security/agent-insurance-gemini-real-db.ts:35`                                 | `P11_PRICE_OUT`                        | `process.env.P11_PRICE_OUT`                                                 |
+| `scripts/security/agent-insurance-gemini-real-db.ts:36`                                 | `P11_REAL_MAX_USD`                     | `process.env.P11_REAL_MAX_USD`                                              |
+| `scripts/security/agent-insurance-gemini-real-db.ts:37`                                 | `P11_REAL_MAX_CALLS`                   | `process.env.P11_REAL_MAX_CALLS`                                            |
+| `scripts/security/agent-insurance-gemini-real-db.ts:46`                                 | `PORT`                                 | `process.env.PORT`                                                          |
+| `scripts/security/agent-insurance-gemini-real-db.ts:52`                                 | `<object>`                             | `process.env`                                                               |
+| `scripts/security/agent-insurance-gemini-real-db.ts:53`                                 | `<dynamic>`                            | `process.env[key]`                                                          |
+| `scripts/security/agent-insurance-gemini-real-db.ts:55`                                 | `<object>`                             | `process.env`                                                               |
+| `scripts/security/agent-insurance-gemini-real-db.ts:69`                                 | `P11_GEMINI_API_KEY`                   | `process.env.P11_GEMINI_API_KEY`                                            |
+| `scripts/security/agent-insurance-gemini-real-db.ts:813`                                | `GITHUB_SHA`                           | `process.env.GITHUB_SHA`                                                    |
 | `scripts/security/agent-insurance-journeys-db.ts:26`                                    | `PORT`                                 | `process.env.PORT`                                                          |
 | `scripts/security/agent-insurance-journeys-db.ts:29`                                    | `DATABASE_URL`                         | `process.env.DATABASE_URL`                                                  |
 | `scripts/security/agent-insurance-journeys-db.ts:30`                                    | `DATABASE_URL_RUNTIME`                 | `process.env.DATABASE_URL_RUNTIME`                                          |
