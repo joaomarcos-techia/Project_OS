@@ -10,7 +10,7 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { z } from 'zod';
 
 import { startScratchSchema } from './scratch-schema';
-import { buildAtomicPixSql } from '../abacatepay-pix-prod-apply';
+import { assertCleanReleaseCheckout, buildAtomicPixSql } from '../abacatepay-pix-prod-apply';
 import { readFrozenRelease } from '../abacatepay-release-validation';
 
 const generated = process.env.QORO_PIX_MIGRATION_FOLDER
@@ -28,6 +28,8 @@ const generated = process.env.QORO_PIX_MIGRATION_FOLDER
       );
 const folder = path.resolve(generated.migrationFolder);
 assert.ok(folder.startsWith(path.resolve('dist') + path.sep));
+assert.doesNotThrow(() => assertCleanReleaseCheckout(''));
+assert.throws(() => assertCleanReleaseCheckout(' M drizzle/migrations/0168.sql'));
 const rawJournal = z
   .object({
     version: z.string(),

@@ -145,6 +145,10 @@ export function applyAtomicPixSql(env: NodeJS.ProcessEnv, sql: string, psql = 'p
     throw new Error('Apply outcome requires read-only journal verification; details suppressed');
 }
 
+export function assertCleanReleaseCheckout(status: string): void {
+  assert.equal(status.trim(), '', 'Reviewed release checkout must be clean');
+}
+
 async function readPixFacts(env: NodeJS.ProcessEnv): Promise<{
   present: boolean;
   secured: boolean;
@@ -345,6 +349,13 @@ async function main(parent: NodeJS.ProcessEnv) {
     parent,
   );
   assert.equal(connection.PGPORT, '5432', 'Session pooler required');
+  assertCleanReleaseCheckout(
+    execFileSync('git', ['status', '--porcelain=v1', '--untracked-files=all'], {
+      encoding: 'utf8',
+      windowsHide: true,
+      maxBuffer: 64 << 10,
+    }),
+  );
   const release = await loadComposedRelease();
   assert.equal(release.appHead, sha, 'Candidate SHA differs');
   const backup = await assertReviewedBackup(
