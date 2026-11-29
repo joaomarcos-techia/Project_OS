@@ -444,3 +444,28 @@ banco (legado)". **Resultado: 13/13 PASS no `022063b0` (run 45705495819), sem di
 
 **P15.6 HUMAN ACCEPTANCE: PENDING.** O critério pede a sua aprovação. A sessão fica curta: conferir o dossiê e abrir o
 Preview só nos casos que quiser ver com os próprios olhos.
+
+## 22. B6 — decisões do fundador e política técnica (29/11/2026)
+
+**Decisões (ordem de 29/11/2026), registradas como política de produto, não como parecer jurídico:**
+
+1. **Carteirinha:** aprovada a eliminação do número da carteirinha que deixou de ter finalidade depois da
+   anonimização, só com todas as condições (paciente anonimizado; nenhuma guia; nenhuma autorização, cobrança,
+   cobertura ou solicitação aberta; nenhum recurso, litígio, obrigação legal ou contratual; nenhum vínculo com
+   prontuário; auditoria e aprovação humana). **Nenhuma exclusão irreversível de dado real neste ciclo.**
+2. **Cobrança:** cinco anos é **referência inicial** de política para documentos de cobrança, não prazo legal
+   universal nem autorização de descarte automático. O catálogo mantém a certeza `interpretacao` e a trava continua
+   recusando o descarte até a revisão jurídica. Prontuário: 20 anos do último registro, sem descarte automático ao
+   término. Nenhuma purga automática de documento clínico ou financeiro.
+
+**Implementado:**
+
+| Peça | Arquivo | Prova |
+| --- | --- | --- |
+| Política por classe documental (guia, lote, autorização, demonstrativo, glosa, recurso, prontuário, registro de acesso, comprovante financeiro): prazo aplicável = maior entre catálogo, política da clínica e contrato da operadora (só estendem); marco e contagem; base normativa; bloqueios por litígio, obrigação legal, fiscalização e contrato; dry-run; trava final | `src/lib/compliance/retention-policy.ts` | 8 testes |
+| Elegibilidade da minimização da carteirinha, dry-run e portão de execução (elegível + aprovação humana + execução ligada; desligada em ambiente com dado real) | `src/lib/compliance/card-minimization.ts` | 12 testes |
+| Relatório dry-run da clínica, só leitura e sob RLS (sem número nem cifra da carteirinha) | `src/contexts/health-insurance/internal/card-minimization-report.ts` | harness `health-insurance-retention-db.ts`, provas 6–8 (runner do CI) |
+
+**Limites:** os bloqueios entram como dado de entrada (não há tabela de bloqueio persistida; ela exige migration
+nova, quando houver o primeiro caso real); não existe rotina de execução da minimização nem de anonimização de
+documento vencido. **B6 TECHNICAL POLICY: PASS** quando o harness passar no CI. **B6 LEGAL REVIEW: PENDING.**
