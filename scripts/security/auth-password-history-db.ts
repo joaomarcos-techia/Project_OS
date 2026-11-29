@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
+import { chainWithCandidate } from './dev-order-chain';
 import { startScratchSchema } from './scratch-schema';
 
 const PORT = Number(process.env.PORT ?? 55611);
@@ -33,7 +34,7 @@ const base = await (async () => {
 const cluster = await startScratchSchema({
   port: PORT,
   maxConnections: 6,
-  ...(base ? { migrations: [...base, { file: CANDIDATE, body }] } : {}),
+  ...(base ? { migrations: chainWithCandidate(base, '0170_auth_password_history', body) } : {}),
 });
 const { sql } = cluster;
 if (!base) await sql.unsafe(body);
@@ -194,7 +195,10 @@ try {
 
   // Recuperação: reaplicar depois da reversão (replay) recria a tabela com RLS forçado.
   await sql.unsafe(body);
-  const [{ forced }] = (await sql`select relforcerowsecurity as forced from pg_class where oid = 'public.auth_password_history'::regclass`) as unknown as [{ forced: boolean }];
+  const [{ forced }] =
+    (await sql`select relforcerowsecurity as forced from pg_class where oid = 'public.auth_password_history'::regclass`) as unknown as [
+      { forced: boolean },
+    ];
   assert.equal(forced, true);
   pass('recuperação: a 0170 reaplica limpa depois da reversão, com RLS forçado');
 

@@ -40,7 +40,11 @@ export async function readDevOrderChain(
     for (const p of pins) {
       const m = local.find((x) => x.file === `${p.tag}.sql`);
       assert.ok(m, `integrada sem ${p.tag} do #53 (composição parcial)`);
-      assert.equal(createHash('sha256').update(m.body).digest('hex'), p.sha256, `${p.tag} difere do fixado`);
+      assert.equal(
+        createHash('sha256').update(m.body).digest('hex'),
+        p.sha256,
+        `${p.tag} difere do fixado`,
+      );
     }
     const sorted = [...local].sort((a, b) => a.file.localeCompare(b.file));
     sorted.forEach((m, i) =>
@@ -90,4 +94,23 @@ export function functionText(body: string, name: string): string {
   assert.ok(start >= 0, `função ${name} ausente`);
   const end = body.indexOf('END $$;', start);
   return body.slice(start, end + 'END $$;'.length);
+}
+
+/**
+ * A cadeia com uma migration candidata do #55. Depois da promoção (29/11/2026: 0169–0171 no journal, sobre a 0168 da
+ * frente comercial), a cadeia do repositório JÁ a contém: devolve a cadeia sem aplicar de novo, conferindo que o
+ * arquivo promovido tem os mesmos bytes da candidata. Antes da promoção, acrescenta a candidata no fim.
+ */
+export function chainWithCandidate(
+  chain: readonly { file: string; body: string }[],
+  tag: string,
+  candidateBody: string,
+): { file: string; body: string }[] {
+  const promoted = chain.find((m) => m.file === `${tag}.sql`);
+  if (promoted) {
+    const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+    assert.equal(sha(promoted.body), sha(candidateBody), `${tag} promovida difere da candidata`);
+    return [...chain];
+  }
+  return [...chain, { file: `${tag}.candidate.sql`, body: candidateBody }];
 }

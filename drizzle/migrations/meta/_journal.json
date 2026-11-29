@@ -1177,6 +1177,27 @@
       "when": 1795728173857,
       "tag": "0167_hi_appointment_extra_items",
       "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1795814573857,
+      "tag": "0168_saas_pix_replacement_intents",
+      "breakpoints": true
+    },
+    {
+      "idx": 169,
+      "version": "7",
+      "when": 1795900973857,
+      "tag": "0169_hi_historical_coverages",
+      "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1795987373857,
+      "tag": "0170_auth_password_history",
+      "breakpoints": true
     }
   ]
 }

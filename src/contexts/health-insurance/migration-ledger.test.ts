@@ -61,6 +61,16 @@ const PR53_0159_APPLIED_IN_DEV: Entry = {
   when: 1795036973858,
   tag: '0159_saas_period_snapshot',
 };
+/**
+ * A 0168 do Pix (frente comercial, PR #64/#68) está APLICADA no DEV desde 26/11 pelo operador do Pix (sha256
+ * 844cf2f2…, `created_at` = `when` abaixo) e fixada pelo dono depois da cauda 0160–0167. Entra no journal na
+ * integração do #55 sobre a `main` (scripts/integrate-pix-0168.ts); a faixa do convênio pula também o 168.
+ */
+const COMMERCIAL_0168_APPLIED_IN_DEV: Entry = {
+  idx: 168,
+  when: 1795814573857,
+  tag: '0168_saas_pix_replacement_intents',
+};
 /** Última linha do DEV antes da cauda: o catálogo TISS. Número, conteúdo e versão lógica não mudam. */
 const TISS_0143_APPLIED_IN_DEV = { idx: 143, when: 1794330000000, tag: '0143_tiss_catalog' };
 
@@ -93,12 +103,14 @@ describe('ordem das migrations na composição com o #53 (D22)', () => {
     expect(pr53Pinned(MANIFEST).map(({ idx, when, tag }) => ({ idx, when, tag }))).toEqual([
       ...PR53_APPLIED_IN_DEV,
       PR53_0159_APPLIED_IN_DEV,
+      COMMERCIAL_0168_APPLIED_IN_DEV,
     ]);
   });
 
-  it('a faixa do convênio começa na 0143 e é contígua, pulando só a 0159 do #53', () => {
-    const expected = Array.from({ length: tiss.length + 1 }, (_, i) => 143 + i).filter(
-      (idx) => idx !== 159,
+  it('a faixa do convênio começa na 0143 e é contígua, pulando só a 0159 e a 0168 da frente comercial', () => {
+    const skipped = [159, 168].filter((idx) => idx <= 143 + tiss.length);
+    const expected = Array.from({ length: tiss.length + skipped.length }, (_, i) => 143 + i).filter(
+      (idx) => !skipped.includes(idx),
     );
     expect(tiss.map((e) => e.idx)).toEqual(expected);
     // Exceções nominais: a 0155 corrige a função compartilhada do livro (R38, autorizada pelo
@@ -107,6 +119,9 @@ describe('ordem das migrations na composição com o #53 (D22)', () => {
     expect(tiss.filter((e) => !/^01\d\d_(?:tiss|hi)_/u.test(e.tag)).map((e) => e.tag)).toEqual([
       '0155_ledger_payment_sum_by_clinic',
       '0160_patient_external_refunds',
+      // S4 (requisitos de senha da ANS valem para o login da plataforma): histórico de verificadores, decisão do
+      // fundador de 11/11 (B10/N.8.1) e GO das migrations do DEV de 29/11.
+      '0170_auth_password_history',
     ]);
   });
 
@@ -138,7 +153,11 @@ describe('ordem das migrations na composição com o #53 (D22)', () => {
   it('uma migration nova do #53 com número da faixa do convênio quebraria a ordem', () => {
     // Exemplo do risco: o #53 cria "0143_x" hoje (when atual) sem trazer a faixa do convênio.
     const collision = { idx: 143, when: Date.UTC(2026, 10, 11, 15), tag: '0143_saas_example' };
-    const withCollision = [...union.filter((e) => e.idx < 143), collision, ...union.filter((e) => e.idx >= 143)];
+    const withCollision = [
+      ...union.filter((e) => e.idx < 143),
+      collision,
+      ...union.filter((e) => e.idx >= 143),
+    ];
     expect(orderProblems(withCollision).length).toBeGreaterThan(0);
   });
 });
@@ -151,7 +170,11 @@ describe('o gate continua pegando os erros reais (mutações da união real)', (
   });
 
   it('migration duplicada (a 0150 aparece duas vezes)', () => {
-    const dup = [...union.filter((e) => e.idx <= 150), at(150), ...union.filter((e) => e.idx > 150)];
+    const dup = [
+      ...union.filter((e) => e.idx <= 150),
+      at(150),
+      ...union.filter((e) => e.idx > 150),
+    ];
     expect(orderProblems(dup).length).toBeGreaterThan(0);
     expect(journalShape(dup, MANIFEST).problems).toContain('idx 150 aparece 2 vezes no journal');
   });
@@ -182,6 +205,8 @@ describe('o gate continua pegando os erros reais (mutações da união real)', (
     const partial = union.filter((e) => e.idx !== 159);
     const s = journalShape(partial, MANIFEST);
     expect(s.mode).toBeNull();
-    expect(s.problems.join(' ')).toMatch(/composição parcial: tem 136, 137, 138, 139, 140, 141, 142 do #53 e falta 159/u);
+    expect(s.problems.join(' ')).toMatch(
+      /composição parcial: tem 136, 137, 138, 139, 140, 141, 142, 168 do #53 e falta 159/u,
+    );
   });
 });

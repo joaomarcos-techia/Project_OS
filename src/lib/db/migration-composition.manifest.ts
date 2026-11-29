@@ -304,5 +304,39 @@ export const MIGRATION_COMPOSITION_MANIFEST: CompositionManifest = {
       requires: ['0166_hi_authorization_alerts'],
       sentinel: 'relation:public.hi_appointment_extra_items',
     },
+    {
+      // Pix (frente comercial, PR #64/#68): aplicada no DEV pelo operador do Pix com este hash e `created_at`
+      // (ledger 169, 26/11) e fixada no `pix-release-manifest.json` do dono DEPOIS da cauda 0160–0167. Entra no
+      // journal na integração do #55 sobre a `main` (scripts/integrate-pix-0168.ts). Mesmo dono das 0136–0142 e da
+      // 0159 (a frente comercial): a composição traz todas ou nenhuma.
+      tag: '0168_saas_pix_replacement_intents',
+      idx: 168,
+      when: 1795814573857,
+      sha256: '844cf2f2592edba659bbcc84fa2d9ab3b265b7e688ce60112307db5815be2520',
+      owner: 'PR #53 (billing AbacatePay)',
+      requires: ['0167_hi_appointment_extra_items'],
+      sentinel: 'relation:billing_gateway.pix_replacement_intents',
+    },
+    {
+      // P4.7-b: cobertura histórica importada (nunca vira guia nem cobrança). Promovida em 29/11 depois do merge do
+      // comercial; bytes iguais à candidata do manifesto de 26/11 (`manifesto-migrations-2026-11-26.md`).
+      tag: '0169_hi_historical_coverages',
+      idx: 169,
+      when: 1795900973857,
+      sha256: '522a4b5b559bc8943e4f83b023862a346af975c205d548897da3c48f3f53e91c',
+      owner: 'PR #55 (convênios)',
+      requires: ['0168_saas_pix_replacement_intents'],
+      sentinel: 'relation:public.hi_historical_coverages',
+    },
+    {
+      // S4: histórico de verificadores de senha (scrypt), reuso e vencimento. Promovida em 29/11.
+      tag: '0170_auth_password_history',
+      idx: 170,
+      when: 1795987373857,
+      sha256: 'f1f127fc2fe8ca141eebc599d6f16c8ffe8ac4b3afe0acc622c3dc72b8bc76a6',
+      owner: 'PR #55 (convênios)',
+      requires: ['0169_hi_historical_coverages'],
+      sentinel: 'relation:public.auth_password_history',
+    },
   ],
 };

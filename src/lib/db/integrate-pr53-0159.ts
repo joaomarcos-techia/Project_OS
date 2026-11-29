@@ -58,12 +58,15 @@ const releaseManifestSchema = z.object({
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
 /** Mesmo critério do `assertMigrationJournalOrder` do #53. */
-export function journalOrderProblems(entries: readonly { idx: number; when: number; tag: string }[]): string[] {
+export function journalOrderProblems(
+  entries: readonly { idx: number; when: number; tag: string }[],
+): string[] {
   const out: string[] = [];
   entries.forEach((e, i) => {
     const prev = entries[i - 1];
     if (e.idx !== i) out.push(`idx ${e.idx} na posição ${i}`);
-    if (!e.tag.startsWith(`${String(i).padStart(4, '0')}_`)) out.push(`prefixo de ${e.tag} na posição ${i}`);
+    if (!e.tag.startsWith(`${String(i).padStart(4, '0')}_`))
+      out.push(`prefixo de ${e.tag} na posição ${i}`);
     if (prev && e.when <= prev.when) out.push(`when de ${e.tag} não é maior que o de ${prev.tag}`);
   });
   return out;
@@ -83,29 +86,38 @@ export function integratePr53Successor(input: {
     throw new Integrate0159Error(m);
   };
   const parsed = releaseManifestSchema.safeParse(input.releaseManifest);
-  if (!parsed.success) fail(`release-manifest do #53 inválido: ${parsed.error.issues[0]?.message ?? ''}`);
+  if (!parsed.success)
+    fail(`release-manifest do #53 inválido: ${parsed.error.issues[0]?.message ?? ''}`);
   const rm = parsed.data!;
-  const pin = input.manifest.pinned.find((p) => p.tag === T0159) ?? fail('0159 ausente do manifesto de composição');
+  const pin =
+    input.manifest.pinned.find((p) => p.tag === T0159) ??
+    fail('0159 ausente do manifesto de composição');
 
   const body = input.frozenSql;
-  if (body.includes('\r')) fail('o SQL congelado tem CR: o hash do Drizzle mudaria (bytes do #53 são LF)');
+  if (body.includes('\r'))
+    fail('o SQL congelado tem CR: o hash do Drizzle mudaria (bytes do #53 são LF)');
   const bodySha = sha(body);
-  if (bodySha !== rm.financialSql.sha256) fail(`sha256 do SQL (${bodySha}) ≠ release-manifest do #53`);
-  if (bodySha !== pin.sha256) fail(`sha256 do SQL (${bodySha}) ≠ fixado no manifesto de composição`);
+  if (bodySha !== rm.financialSql.sha256)
+    fail(`sha256 do SQL (${bodySha}) ≠ release-manifest do #53`);
+  if (bodySha !== pin.sha256)
+    fail(`sha256 do SQL (${bodySha}) ≠ fixado no manifesto de composição`);
   if (rm.financialEntry.when !== pin.when || rm.financialEntry.idx !== pin.idx)
     fail('linha do release-manifest do #53 difere da fixada (idx/when)');
 
   const entries = input.journal.entries;
-  for (const p of pr53Pinned(input.manifest).filter((x) => x.tag !== T0159)) {
+  // As 0136–0142 (a 0168 da mesma frente vem DEPOIS da 0159, por `integrate-pix-0168.ts`).
+  for (const p of pr53Pinned(input.manifest).filter((x) => x.idx < 159)) {
     const e = entries.find((x) => x.idx === p.idx);
     if (!e || e.tag !== p.tag || e.when !== p.when)
       fail(`a 0159 só entra com ${p.tag} do #53 no journal, como fixada (integre o #53 antes)`);
-    if (input.fileSha256.get(p.tag) !== p.sha256) fail(`${p.tag}: arquivo ausente ou diferente do fixado`);
+    if (input.fileSha256.get(p.tag) !== p.sha256)
+      fail(`${p.tag}: arquivo ausente ou diferente do fixado`);
   }
   for (const idx of [158, 160]) {
     const p = input.manifest.pinned.find((x) => x.idx === idx);
     const e = entries.find((x) => x.idx === idx);
-    if (!p || !e || e.tag !== p.tag || e.when !== p.when) fail(`a 0159 precisa da ${p?.tag ?? idx} do #55 em volta`);
+    if (!p || !e || e.tag !== p.tag || e.when !== p.when)
+      fail(`a 0159 precisa da ${p?.tag ?? idx} do #55 em volta`);
   }
 
   const existing = entries.filter((x) => x.idx === 159 || x.tag === T0159);
@@ -113,7 +125,8 @@ export function integratePr53Successor(input: {
     const e = existing[0]!;
     if (existing.length > 1 || e.tag !== T0159 || e.idx !== 159 || e.when !== pin.when)
       fail(`idx 159 já ocupado: ${existing.map((x) => `${x.idx}:${x.tag}`).join(', ')}`);
-    if (input.fileSha256.get(T0159) !== pin.sha256) fail('a 0159 já está no journal com outro conteúdo');
+    if (input.fileSha256.get(T0159) !== pin.sha256)
+      fail('a 0159 já está no journal com outro conteúdo');
     const order = journalOrderProblems(entries);
     if (order.length > 0) fail(`journal fora do gate de ordem: ${order[0]}`);
     return { journal: input.journal, sql: body, changed: false };

@@ -29,7 +29,7 @@ import {
   sealAuditPartitionsIfInstalled,
 } from '../../src/lib/db/append-only-barrier';
 
-import { readDevOrderChain } from './dev-order-chain';
+import { chainWithCandidate, readDevOrderChain } from './dev-order-chain';
 import { startScratchSchema } from './scratch-schema';
 
 const PORT = Number(process.env.PORT ?? 55612);
@@ -37,7 +37,7 @@ const CANDIDATE = '0171_audit_trails_append_only.candidate.sql';
 const body = readFileSync(`docs/convenios/migrations/${CANDIDATE}`, 'utf8');
 const rollback = readFileSync('docs/convenios/migrations/0171_audit_trails_append_only.rollback.sql', 'utf8');
 const chain = await readDevOrderChain();
-const cluster = await startScratchSchema({ port: PORT, maxConnections: 6, migrations: [...chain, { file: CANDIDATE, body }] });
+const cluster = await startScratchSchema({ port: PORT, maxConnections: 6, migrations: chainWithCandidate(chain, '0171_audit_trails_append_only', body) });
 const { sql } = cluster;
 if (!new RegExp(`@(?:127\\.0\\.0\\.1|localhost):${PORT}/`, 'u').test(cluster.url)) throw new Error('não é o cluster local');
 process.env.DATABASE_URL = cluster.url;

@@ -221,7 +221,8 @@ describe('journal REAL desta branch (sozinha ou integrada sobre o #53)', () => {
   /** O estado da branch sozinha (sem as do #53), nos dois modos: é o que nunca pode migrar. */
   const alone = withoutPr53(journal, MIGRATION_COMPOSITION_MANIFEST);
   /** A união na ordem do DEV: esta branch + as fixadas do #53 que ela ainda não tem. */
-  const composed = (): CompositionJournalEntry[] => withPr53(journal, MIGRATION_COMPOSITION_MANIFEST);
+  const composed = (): CompositionJournalEntry[] =>
+    withPr53(journal, MIGRATION_COMPOSITION_MANIFEST);
   const allowancesFor = (tags: readonly string[]) =>
     tags.map((tag) => ({
       tag,
@@ -229,7 +230,8 @@ describe('journal REAL desta branch (sozinha ou integrada sobre o #53)', () => {
     }));
 
   it('as fixadas do #53 são exatamente 0136–0142 e 0159, e o journal tem todas ou nenhuma', () => {
-    expect(pr53.map((p) => p.idx)).toEqual([136, 137, 138, 139, 140, 141, 142, 159]);
+    // Frente comercial (#53 → #64 → #68): 0136–0142, a 0159 e a 0168 do Pix (29/11/2026).
+    expect(pr53.map((p) => p.idx)).toEqual([136, 137, 138, 139, 140, 141, 142, 159, 168]);
     expect(new Set(pr53.map((p) => p.owner))).toEqual(new Set(['PR #53 (billing AbacatePay)']));
     expect(shape.problems).toEqual([]);
     expect(shape.mode === 'standalone' ? shape.absent : shape.present).toEqual(pr53);
@@ -247,6 +249,8 @@ describe('journal REAL desta branch (sozinha ou integrada sobre o #53)', () => {
       '0165_hi_guide_cancellations',
       '0166_hi_authorization_alerts',
       '0167_hi_appointment_extra_items',
+      '0169_hi_historical_coverages',
+      '0170_auth_password_history',
       // As do #53, quando a branch já está integrada (iguais às congeladas pelo dono).
       ...shape.present.map((p) => p.tag),
     ]) {
@@ -279,6 +283,8 @@ describe('journal REAL desta branch (sozinha ou integrada sobre o #53)', () => {
       ...pr53.map((p) => `JOURNAL_IDX_GAP:${p.tag}`),
       'REQUIRED_MISSING:0142_saas_review_replays',
       'REQUIRED_MISSING:0159_saas_period_snapshot',
+      // A 0169 (P4.7-b) vem depois da 0168 do Pix, da mesma frente comercial.
+      'REQUIRED_MISSING:0168_saas_pix_replacement_intents',
     ]);
     // E o journal real, no estado em que está: sozinho é exatamente esse caso; integrado, passa.
     const real = planComposition({ journal, manifest: MIGRATION_COMPOSITION_MANIFEST });

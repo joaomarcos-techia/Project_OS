@@ -112,6 +112,43 @@ describe('scanSql — TRUNCATE: privilégio vs comando', () => {
     ).toEqual(['TRUNCATE']);
   });
 
+  // 0171 (trilhas append-only): o REVOKE dentro de DO/EXECUTE e o EVENTO de gatilho BEFORE TRUNCATE (que existe
+  // para RECUSAR o TRUNCATE) não são comandos que apagam.
+  it('NÃO acusa REVOKE ... TRUNCATE dentro de DO $$ nem dentro de EXECUTE/format', () => {
+    expect(
+      kinds(
+        'DO $$\nBEGIN\n  REVOKE UPDATE, DELETE, TRUNCATE ON public.audit_events FROM PUBLIC, anon;\n' +
+          "  EXECUTE 'REVOKE UPDATE, DELETE, TRUNCATE ON public.audit_events FROM qoro_runtime';\n" +
+          "  EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON %s FROM %s', part, roles);\nEND $$;",
+      ),
+    ).toEqual([]);
+  });
+
+  it('NÃO acusa o evento de gatilho BEFORE TRUNCATE (nem INSERT OR TRUNCATE)', () => {
+    expect(
+      kinds(
+        'CREATE TRIGGER t_stmt BEFORE TRUNCATE ON public.audit_events\n' +
+          '  FOR EACH STATEMENT EXECUTE FUNCTION public.clinic_audit_append_only();\n' +
+          'CREATE TRIGGER t2 AFTER INSERT OR TRUNCATE ON public.t FOR EACH STATEMENT EXECUTE FUNCTION f();',
+      ),
+    ).toEqual([]);
+  });
+
+  it('AINDA acusa o TRUNCATE-comando dentro de DO/EXECUTE, mesmo ao lado de um REVOKE ou de um gatilho', () => {
+    expect(
+      kinds(
+        "DO $$\nBEGIN\n  REVOKE TRUNCATE ON public.t FROM anon;\n  EXECUTE 'TRUNCATE public.patients';\nEND $$;",
+      ),
+    ).toEqual(['TRUNCATE']);
+    expect(
+      kinds(
+        "DO $$ BEGIN EXECUTE format('CREATE TRIGGER x BEFORE TRUNCATE ON %s', t); TRUNCATE public.t; END $$;",
+      ),
+    ).toEqual(['TRUNCATE']);
+    // Um OR de outra expressão não isenta o TRUNCATE-comando do statement seguinte.
+    expect(kinds('SELECT 1 WHERE false OR true;\nTRUNCATE public.t;')).toEqual(['TRUNCATE']);
+  });
+
   it('ALTER DEFAULT PRIVILEGES não isenta DROP (não existe privilégio DROP)', () => {
     expect(
       kinds(

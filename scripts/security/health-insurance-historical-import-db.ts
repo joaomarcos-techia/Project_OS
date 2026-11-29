@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-import { readDevOrderChain } from './dev-order-chain';
+import { chainWithCandidate, readDevOrderChain } from './dev-order-chain';
 import { startScratchSchema } from './scratch-schema';
 
 const PORT = Number(process.env.PORT ?? 55610);
@@ -27,7 +27,7 @@ const CANDIDATE = '0169_hi_historical_coverages.candidate.sql';
 const candidateBody = readFileSync(`docs/convenios/migrations/${CANDIDATE}`, 'utf8');
 const rollbackBody = readFileSync('docs/convenios/migrations/0169_hi_historical_coverages.rollback.sql', 'utf8');
 const chain = await readDevOrderChain();
-const cluster = await startScratchSchema({ port: PORT, maxConnections: 8, migrations: [...chain, { file: CANDIDATE, body: candidateBody }] });
+const cluster = await startScratchSchema({ port: PORT, maxConnections: 8, migrations: chainWithCandidate(chain, '0169_hi_historical_coverages', candidateBody) });
 const { sql } = cluster;
 if (!new RegExp(`@(?:127\\.0\\.0\\.1|localhost):${PORT}/`, 'u').test(cluster.url)) throw new Error('não é o cluster local');
 process.env.DATABASE_URL = cluster.url;

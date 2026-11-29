@@ -888,3 +888,42 @@ Por isso a composição da ordem real parava em `Migration journal order invalid
 A 0159 já está aplicada no DEV com o mesmo hash e `when`; em produção, a aplicação exige autorização própria.
 
 **Numeração depois disso:** 0167 é a próxima livre (candidata da P8.4, `go-0167-dev.md`). A candidata do #59 ainda se chama 0165 e precisa ir para 0168 ou acima.
+
+## 29/11/2026 — integração com a `main` (#68) e promoção de 0168, 0169 e 0170
+
+**Base:** a `main` em `dc094dcf` (#68 + #69). O journal dela vai só até a 0142. A cauda 0143–0167 e a 0159 existem
+só no #55, e a 0168 do Pix está aplicada no DEV pelo operador, fora de journal.
+
+**Integração (`0aee73bf`, por merge, sem force push):** a 0159 entrou por `scripts/integrate-pr53-0159.ts`, e o
+journal ficou idêntico ao da composição #65.
+
+**Promoção (este passo):**
+
+| idx | tag | dono | sha256 | `when` | como |
+| --- | --- | --- | --- | --- | --- |
+| 168 | `0168_saas_pix_replacement_intents` | frente comercial (#64/#68) | `844cf2f2…` | 1795814573857 | `scripts/integrate-pix-0168.ts`: confere o `pix-release-manifest.json` do dono (cauda 0160–0167 arquivo a arquivo, linha 168, bytes) e copia o SQL sem mudar nada |
+| 169 | `0169_hi_historical_coverages` | #55 (P4.7-b) | `522a4b5b…` | 1795900973857 | bytes iguais à candidata do manifesto de 26/11 |
+| 170 | `0170_auth_password_history` | #55 (S4) | `f1f127fc…` | 1795987373857 | idem |
+
+- Os `when` seguem o passo diário da cauda (+86.400.000), sempre maiores que o último do DEV.
+- A 0168 fica fixada como da frente comercial (o mesmo dono das 0136–0142 e da 0159): o journal tem todas ou nenhuma.
+- Isto **não** aplica nada na Production. A 0168 lá continua com o operador do Pix e o GO do dono; as 0169 e 0170 só
+  com GO do release TISS.
+
+**A 0171 continua CANDIDATA.** Ela torna `audit_events` e `hi_account_events` append-only. No DEV compartilhado,
+isso quebraria limpezas que rodam do código das outras frentes:
+
+| Arquivo | O que faz | Efeito com a 0171 |
+| --- | --- | --- |
+| `scripts/e2e-mutation-fixture.ts:345` (usado por `e2e/mutation-global-setup.ts`) | `DELETE FROM public.audit_events` da fixture | recusado (a limpeza da suíte de mutação falha) |
+| `scripts/smoke-c4.ts:307,354`, `smoke-c6.ts:434`, `smoke-c7.ts:431`, `smoke-c8.ts:402`, `smoke-c9.ts:671` | `DELETE FROM audit_events` das clínicas de smoke | recusado |
+| `scripts/smoke-payment-account-pause-race-db.ts:383` | idem | recusado (num descartável: o harness precisa da mesma adaptação) |
+| `scripts/security/tenant-isolation.ts:617` (CI principal) | teardown com `DELETE FROM audit_events` | recusado no descartável |
+| `scripts/security/audit-anchor-db.ts:147–151` | simula a adulteração do dono | precisa retirar a barreira por DDL antes (é o modelo de ameaça) |
+| exclusão de clínica com `hi_account_events` (reset/limpeza de E2E do TISS) | `DELETE FROM clinics` em cascata | recusado (prova 6 do harness da 0171) |
+
+**Para aplicar a 0171:** adaptar essas limpezas para não apagar a trilha (ela é append-only por desenho; o DEV
+guarda linhas órfãs sem FK) e o teardown/simulação dos dois harnesses. As limpezas da `main` são das outras frentes,
+então a adaptação delas entra na `main` antes, combinada com os donos. Depois disso, a 0171 é promovida com os bytes
+`db0aaf0c…` (o gate anti-DROP já reconhece o `REVOKE … TRUNCATE` dentro de `DO`/`EXECUTE` e o evento
+`BEFORE TRUNCATE`, com testes). A candidata do #59 continua como 0172, depois da 0171.
