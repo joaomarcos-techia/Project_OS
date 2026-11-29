@@ -6,7 +6,7 @@ Escopo: AST de arquivos JS/TS de runtime sob `src` (test/spec excluídos); leitu
 
 **Limite da evidência:** `session` significa caminho de chamadas resolvido até `requireUser`, não prova de que esse guard precede todo efeito em todo ramo. Exceções públicas listam a chamada revisada; presença não substitui teste de rejeição. Props indiretas por estado/spread, dispatch dinâmico e chamadas por reflexão exigem teste de runtime. `REVIEW_REQUIRED` bloqueia o check; não equivale automaticamente a vulnerabilidade.
 
-Contagem: 292 actions (0 inline); 70 métodos em 66 handlers; 96 props com referência de action; 1118 acessos diretos a process.env; 10 nomes NEXT_PUBLIC.
+Contagem: 292 actions (0 inline); 70 métodos em 66 handlers; 96 props com referência de action; 1129 acessos diretos a process.env; 10 nomes NEXT_PUBLIC.
 
 O snapshot `inventory-before.json` registra o estado bruto inicial desta subfase. Não é regravado por `--write`. Correções de outras subfases podem preceder essa captura; não é apresentado como snapshot do HEAD original.
 
@@ -676,6 +676,17 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `scripts/load-test.ts:456`                                                              | `DATABASE_URL_PROD`                    | `process.env.DATABASE_URL_PROD`                                             |
 | `scripts/load-test.ts:457`                                                              | `SUPABASE_PROJECT_ENV`                 | `process.env.SUPABASE_PROJECT_ENV`                                          |
 | `scripts/no-show-meta-e2e.ts:39`                                                        | `META_E2E_RECIPIENT_E164`              | `process.env.META_E2E_RECIPIENT_E164`                                       |
+| `scripts/ops/audit-seal-dev-proof.ts:30`                                                | `AUDIT_SEAL_PROOF_DATABASE_URL`        | `process.env.AUDIT_SEAL_PROOF_DATABASE_URL`                                 |
+| `scripts/ops/audit-seal-dev-proof.ts:31`                                                | `NEXT_PUBLIC_SUPABASE_URL`             | `process.env.NEXT_PUBLIC_SUPABASE_URL`                                      |
+| `scripts/ops/audit-seal-dev-proof.ts:32`                                                | `SUPABASE_SECRET_KEY`                  | `process.env.SUPABASE_SECRET_KEY`                                           |
+| `scripts/ops/audit-seal-dev-proof.ts:33`                                                | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`                          |
+| `scripts/ops/audit-seal-dev-proof.ts:51`                                                | `<object>`                             | `process.env`                                                               |
+| `scripts/ops/audit-seal-dev-proof.ts:52`                                                | `<dynamic>`                            | `process.env[key]`                                                          |
+| `scripts/ops/audit-seal-dev-proof.ts:53`                                                | `<object>`                             | `process.env`                                                               |
+| `scripts/ops/audit-seal-dev-proof.ts:104`                                               | `AUDIT_SEAL_COPY_TO`                   | `process.env.AUDIT_SEAL_COPY_TO`                                            |
+| `scripts/ops/audit-seal-dev-proof.ts:119`                                               | `RESEND_API_KEY`                       | `process.env.RESEND_API_KEY`                                                |
+| `scripts/ops/audit-seal-dev-proof.ts:119`                                               | `EMAIL_FROM`                           | `process.env.EMAIL_FROM`                                                    |
+| `scripts/ops/audit-seal-dev-proof.ts:433`                                               | `GIT_SHA`                              | `process.env.GIT_SHA`                                                       |
 | `scripts/ops/sentry-convenios-alert.ts:24`                                              | `SENTRY_ORG_SLUG`                      | `process.env.SENTRY_ORG_SLUG`                                               |
 | `scripts/ops/sentry-convenios-alert.ts:25`                                              | `SENTRY_PROJECT_SLUG`                  | `process.env.SENTRY_PROJECT_SLUG`                                           |
 | `scripts/ops/sentry-convenios-alert.ts:30`                                              | `SENTRY_ALERTS_TOKEN`                  | `process.env.SENTRY_ALERTS_TOKEN`                                           |
@@ -788,7 +799,7 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `scripts/security/agent-insurance-gemini-real-db.ts:53`                                 | `<dynamic>`                            | `process.env[key]`                                                          |
 | `scripts/security/agent-insurance-gemini-real-db.ts:55`                                 | `<object>`                             | `process.env`                                                               |
 | `scripts/security/agent-insurance-gemini-real-db.ts:69`                                 | `P11_GEMINI_API_KEY`                   | `process.env.P11_GEMINI_API_KEY`                                            |
-| `scripts/security/agent-insurance-gemini-real-db.ts:813`                                | `GITHUB_SHA`                           | `process.env.GITHUB_SHA`                                                    |
+| `scripts/security/agent-insurance-gemini-real-db.ts:841`                                | `GITHUB_SHA`                           | `process.env.GITHUB_SHA`                                                    |
 | `scripts/security/agent-insurance-journeys-db.ts:26`                                    | `PORT`                                 | `process.env.PORT`                                                          |
 | `scripts/security/agent-insurance-journeys-db.ts:29`                                    | `DATABASE_URL`                         | `process.env.DATABASE_URL`                                                  |
 | `scripts/security/agent-insurance-journeys-db.ts:30`                                    | `DATABASE_URL_RUNTIME`                 | `process.env.DATABASE_URL_RUNTIME`                                          |
@@ -1188,14 +1199,14 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `scripts/security/health-insurance-report-db.ts:32`                                     | `CRYPTO_SECRET_BACKEND`                | `process.env.CRYPTO_SECRET_BACKEND`                                         |
 | `scripts/security/health-insurance-report-db.ts:33`                                     | `CRYPTO_MASTER_KEY_V1`                 | `process.env.CRYPTO_MASTER_KEY_V1`                                          |
 | `scripts/security/health-insurance-report-db.ts:34`                                     | `CRYPTO_LOOKUP_SALT`                   | `process.env.CRYPTO_LOOKUP_SALT`                                            |
-| `scripts/security/health-insurance-retention-db.ts:24`                                  | `PORT`                                 | `process.env.PORT`                                                          |
-| `scripts/security/health-insurance-retention-db.ts:30`                                  | `DATABASE_URL`                         | `process.env.DATABASE_URL`                                                  |
-| `scripts/security/health-insurance-retention-db.ts:31`                                  | `DATABASE_URL_RUNTIME`                 | `process.env.DATABASE_URL_RUNTIME`                                          |
-| `scripts/security/health-insurance-retention-db.ts:32`                                  | `NEXT_PUBLIC_SUPABASE_URL`             | `process.env.NEXT_PUBLIC_SUPABASE_URL`                                      |
-| `scripts/security/health-insurance-retention-db.ts:33`                                  | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`                          |
-| `scripts/security/health-insurance-retention-db.ts:34`                                  | `CRYPTO_SECRET_BACKEND`                | `process.env.CRYPTO_SECRET_BACKEND`                                         |
-| `scripts/security/health-insurance-retention-db.ts:35`                                  | `CRYPTO_MASTER_KEY_V1`                 | `process.env.CRYPTO_MASTER_KEY_V1`                                          |
-| `scripts/security/health-insurance-retention-db.ts:36`                                  | `CRYPTO_LOOKUP_SALT`                   | `process.env.CRYPTO_LOOKUP_SALT`                                            |
+| `scripts/security/health-insurance-retention-db.ts:32`                                  | `PORT`                                 | `process.env.PORT`                                                          |
+| `scripts/security/health-insurance-retention-db.ts:38`                                  | `DATABASE_URL`                         | `process.env.DATABASE_URL`                                                  |
+| `scripts/security/health-insurance-retention-db.ts:39`                                  | `DATABASE_URL_RUNTIME`                 | `process.env.DATABASE_URL_RUNTIME`                                          |
+| `scripts/security/health-insurance-retention-db.ts:40`                                  | `NEXT_PUBLIC_SUPABASE_URL`             | `process.env.NEXT_PUBLIC_SUPABASE_URL`                                      |
+| `scripts/security/health-insurance-retention-db.ts:41`                                  | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`                          |
+| `scripts/security/health-insurance-retention-db.ts:42`                                  | `CRYPTO_SECRET_BACKEND`                | `process.env.CRYPTO_SECRET_BACKEND`                                         |
+| `scripts/security/health-insurance-retention-db.ts:43`                                  | `CRYPTO_MASTER_KEY_V1`                 | `process.env.CRYPTO_MASTER_KEY_V1`                                          |
+| `scripts/security/health-insurance-retention-db.ts:44`                                  | `CRYPTO_LOOKUP_SALT`                   | `process.env.CRYPTO_LOOKUP_SALT`                                            |
 | `scripts/security/health-insurance-sadt-db.ts:26`                                       | `DATABASE_URL`                         | `process.env.DATABASE_URL`                                                  |
 | `scripts/security/health-insurance-sadt-db.ts:27`                                       | `DATABASE_URL_RUNTIME`                 | `process.env.DATABASE_URL_RUNTIME`                                          |
 | `scripts/security/health-insurance-sadt-db.ts:28`                                       | `NEXT_PUBLIC_SUPABASE_URL`             | `process.env.NEXT_PUBLIC_SUPABASE_URL`                                      |

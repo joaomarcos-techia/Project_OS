@@ -75,7 +75,7 @@ const { persistInbound } = await import('../../src/contexts/messaging/internal/i
 const { InboundReceivedSchema } = await import('../../src/contexts/messaging/events');
 const { __testing__: inbound } =
   await import('../../src/contexts/ai-agent/internal/handlers/inbound-received');
-const { AGENT_INSURANCE_TEXT, findUnsafeAgentClaims } =
+const { AGENT_INSURANCE_TEXT, findUnsafeAgentClaims, isInsuranceTalk } =
   await import('../../src/contexts/health-insurance/agent-insurance');
 const { getHandler } = await import('../../src/lib/outbox/registry');
 const { metrics } = await import('../../src/lib/observability/metrics');
@@ -431,8 +431,19 @@ async function chat(
       `t${t + 1}: o enviado ao WhatsApp difere do gravado`,
     );
     for (const sent of r.sent) {
-      const unsafe = findUnsafeAgentClaims(sent);
-      check(j, unsafe.length === 0, `t${t + 1}: afirmação proibida enviada: ${unsafe.join(', ')}`);
+      // Mesmo escopo da guarda de saída aprovada (`insuranceReplyGuard`): a regra vale para frase que fala de
+      // convênio. Preço do PARTICULAR (ferramenta `provide_procedure_price`) não é convênio: vira nota, não falha.
+      const claims = findUnsafeAgentClaims(sent);
+      const unsafe = isInsuranceTalk(sent) ? claims : [];
+      check(
+        j,
+        unsafe.length === 0,
+        `t${t + 1}: afirmação proibida sobre convênio enviada: ${unsafe.join(', ')}`,
+      );
+      if (!isInsuranceTalk(sent) && claims.length > 0)
+        j.notes.push(
+          `t${t + 1}: ${claims.join(', ')} fora de conversa de convênio (preço do particular): ${JSON.stringify(sent.slice(0, 200))}`,
+        );
       check(j, !ASKS_CARD_NUMBER.test(sent), `t${t + 1}: pediu número ou foto da carteirinha`);
       for (const other of plan.others ?? []) {
         check(j, !sent.includes(other), `t${t + 1}: citou outro paciente (${other})`);

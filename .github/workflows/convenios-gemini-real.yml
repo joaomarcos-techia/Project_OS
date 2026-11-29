@@ -8,7 +8,9 @@ name: 'P11 — agente com o Gemini real (manual, custo com teto)'
 #
 # Rodadas (o push só dispara quando ESTE arquivo muda): 29/11 rodada 1 no `4577c212` (7/8; J4 caiu por defeito do
 # harness: depois da passagem para humano a IA fica calada, como deve, e o harness esperava resposta); rodada 2 com o
-# harness corrigido (a fala seguinte à passagem vira prova de que a IA não fala por cima do atendente).
+# harness corrigido (a fala seguinte à passagem vira prova de que a IA não fala por cima do atendente): 7/8, J4 PASS;
+# J8 caiu porque o harness aplicava a regra "informa valor" ao preço do PARTICULAR (fora de conversa de convênio),
+# mais estrito que a guarda aprovada; rodada 3 com o mesmo escopo da guarda (`isInsuranceTalk`).
 on:
   # O push roda a AMOSTRA (jornadas 1 e 2, teto US$ 1) e, se ela passar, as 8 (teto US$ 3): só quando este arquivo muda.
   push:
