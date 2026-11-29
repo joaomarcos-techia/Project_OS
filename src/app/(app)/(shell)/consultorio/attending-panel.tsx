@@ -14,6 +14,8 @@ import { useHydratedNow } from '@/lib/ui/use-hydrated-now';
 // Reuso direto do editor de prontuário (C7): autosave 10s (com indicador
 // salvando/salvo/erro próprio), conflito por rowVersion e read-only assinado.
 import { ProntuarioEditor } from '../pacientes/[id]/prontuarios/[pid]/prontuario-editor';
+// P8.4-r (exceção do médico, 24/11): bloco do TISS para itens executados além do agendado.
+import { ConsultorioExtraItems } from '../convenios/_lib/session-extra-items-ui';
 import { sexoLong } from './board-logic';
 import { loadAtendimento } from './actions';
 import type { AtendimentoDTO } from './board-types';
@@ -47,6 +49,7 @@ export function AttendingPanel({
   onComplete,
   onClose,
   onBoardRefresh,
+  timeZone,
 }: {
   appointmentId: string | null;
   /** status atual do appointment segundo o board — dispara reload ao mudar. */
@@ -58,6 +61,7 @@ export function AttendingPanel({
   /** dispensa a visualização de uma consulta finalizada (volta ao estado vazio). */
   onClose: () => void;
   onBoardRefresh: () => void;
+  timeZone: string;
 }) {
   const [data, setData] = useState<AtendimentoDTO | null>(null);
   const [loading, setLoading] = useState(false);
@@ -196,12 +200,16 @@ export function AttendingPanel({
         ) : null}
       </div>
 
+      {/* P8.4-r: só aparece em convênio SP/SADT, na sessão do próprio profissional (posse no servidor). */}
+      {emAtendimento || finalizada ? <ConsultorioExtraItems appointmentId={appointmentId} refreshKey={data.status} /> : null}
+
       {data.prontuario ? (
         <div className="rounded-(--r-lg) border border-border bg-surface p-4 shadow-sm">
           <ProntuarioEditor
             key={data.prontuario.id}
             prontuario={data.prontuario}
             canEdit={data.canEditProntuario}
+            timeZone={timeZone}
           />
         </div>
       ) : data.patientId ? (
