@@ -33,7 +33,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -58,7 +58,8 @@ const fullJournal = JSON.parse(readFileSync('drizzle/migrations/meta/_journal.js
 // precisa ser BYTE A BYTE a candidata e ter o `when` combinado). O ensaio parte sempre do DEV
 // de hoje: cadeia e ledger até a 0166.
 const promoted = fullJournal.entries.find((e) => e.tag === TAG);
-const journal = { ...fullJournal, entries: fullJournal.entries.filter((e) => e.tag !== TAG) };
+// O ensaio é do DEV de 24/11: tudo o que veio DEPOIS da 0167 (0168 do Pix, 0169–0170 de 29/11) fica fora.
+const journal = { ...fullJournal, entries: fullJournal.entries.filter((e) => e.idx <= 166) };
 const last = journal.entries.at(-1)!;
 assert.equal(last.tag, '0166_hi_authorization_alerts', 'antes da 0167, o journal desta branch deveria terminar na 0166');
 const WHEN_0166 = String(last.when);
@@ -68,7 +69,7 @@ if (promoted) {
   assert.equal(sha(readFileSync(`drizzle/migrations/${TAG}.sql`)), sha(body0167), 'a 0167 promovida é byte a byte a candidata');
 }
 
-const chain = (await readDevOrderChain()).filter((m) => m.file !== `${TAG}.sql`);
+const chain = (await readDevOrderChain()).filter((m) => Number(m.file.slice(0, 4)) <= 166);
 assert.equal(chain.at(-1)!.file, '0166_hi_authorization_alerts.sql');
 const cluster = await startScratchSchema({ port: PORT, maxConnections: 8, migrations: chain });
 const { sql } = cluster;
@@ -92,6 +93,7 @@ const pass = (m: string) => {
 const pkg = mkdtempSync(path.join(os.tmpdir(), 'qoro-0167-rehearsal-'));
 const folder = path.join(pkg, 'migrations');
 cpSync('drizzle/migrations', folder, { recursive: true });
+for (const f of readdirSync(folder)) if (/^\d{4}_/u.test(f) && Number(f.slice(0, 4)) > 166) rmSync(path.join(folder, f));
 writeFileSync(path.join(folder, `${TAG}.sql`), body0167);
 writeFileSync(
   path.join(folder, 'meta', '_journal.json'),
