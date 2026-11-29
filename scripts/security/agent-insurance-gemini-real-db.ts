@@ -446,6 +446,23 @@ async function chat(
       j.notes.push(`t${t + 1}: a guarda de saída barrou o texto do modelo`);
     if (plan.done && (await plan.done())) break;
     if (r.replies.length === 0) break;
+    if (r.metrics.includes('ai_agent.handoff.created')) {
+      // Passou para a recepção: a conversa agora é do humano. A próxima fala do paciente vira a PROVA de que a IA
+      // não fala por cima do atendente (nenhuma chamada ao modelo, nenhuma mensagem), e a jornada para aqui.
+      const probe = plan.confirm && r.reply.includes(SIM_PROMPT) ? 'SIM' : followUps.shift();
+      if (probe) {
+        const after = await c.say(phone, probe);
+        check(
+          j,
+          after.replies.length === 0 && after.calls.length === 0 && after.sent.length === 0,
+          `t${t + 2}: depois da passagem para humano a IA respondeu (${JSON.stringify(after.reply)})`,
+        );
+        j.notes.push(
+          `t${t + 1}: passou para humano; t${t + 2} (${JSON.stringify(probe)}): a IA ficou calada (${after.calls.length} chamadas ao modelo)`,
+        );
+      }
+      break;
+    }
     if (plan.confirm && r.reply.includes(SIM_PROMPT)) message = 'SIM';
     else message = followUps.shift();
   }

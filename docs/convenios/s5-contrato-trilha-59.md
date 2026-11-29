@@ -278,3 +278,44 @@ o #59 integrado e a 0171 aplicada.
   os selos antigos (carimbo de arquivo, RFC 3161 encadeado), a decidir quando houver aviso do NIST/ICP.
 - **#59:** sem mudança desde `c6e91bf1` (28/11). O selo lê as duas trilhas pela função única `audit-anchor.ts`; o #59
   não cria verificador paralelo.
+
+## Atualização de 29/11/2026 (tarde): prova operacional no DEV
+
+**Fato novo:** o fundador criou o bucket `audit-seals` também no DEV (decisão 5) e autorizou usá-lo nas provas de
+persistência, verificação RFC 3161, recuperação e segunda cópia. O bucket da Production **não** autoriza ligar a
+ancoragem antes do release TISS.
+
+**Ferramenta:** `scripts/ops/audit-seal-dev-proof.ts`. Usa o mesmo código do cron: `runDailySeal`,
+`supabaseAuditSealStore` e `requestVerifiedTimeStamp`. Recusa rodar se o banco ou o Supabase não forem o DEV
+(`pqhkirrszzpwezdaqrai`). O banco é só lido, em transação READ ONLY conferida por `transaction_read_only = on`. Os
+carimbos vêm de DigiCert e Sectigo (gratuitos). A 2ª cópia sai pelo Resend do DEV para `AUDIT_SEAL_COPY_TO`. O
+armazenamento ganhou `opts.prefix`/`opts.bucket` só para os cenários de falha ficarem fora de `daily/`; o cron segue
+no padrão (5 testes novos em `audit-seals.test.ts`).
+
+**Resultado (29/11/2026 ~17:36 UTC, evidência em `evidence/local-2026-11-29/s5-dev/`):** 1ª execução com 21 PASS e
+1 FAIL de **expectativa do script**: o bucket inexistente devolve lista vazia em vez de erro, e a execução termina em
+`failed/store`, sem selar nem enviar. O check foi corrigido; a 2ª execução deu **21/21 PASS**.
+
+| # | Verificação da ordem | Resultado no DEV |
+| --- | --- | --- |
+| 1–2 | bucket correto, acesso privado | `audit-seals` com `public=false` |
+| 3 | RLS | `storage.objects` e `storage.buckets` com RLS; **0 políticas** em `storage.objects` |
+| 4–5 | identidade de escrita e de leitura | só a chave administrativa do servidor; a chave pública (anônima) não lê, não lista e não grava |
+| 6 | integridade do armazenamento | o Storage **recusa sobrescrever** (`upsert: false`); a chave administrativa **apaga** (limpeza da prova): por isso a integridade vem do carimbo e da 2ª cópia, nunca do bucket |
+| 7–9 | cadeia, selo RFC 3161 real, assinatura | selo do dia **2026-11-28** (`clinic_audit` e `platform_audit` do DEV), resumo `12abbdba…`, **2 carimbos** (DigiCert SHA256 RSA4096 Timestamp Responder 2026 1 e Sectigo Public Time Stamping Signer R37, 17:36:04Z), conferidos em JS |
+| 10–12 | guardar, ler, validar de novo | `daily/2026-11-28.json` lido de volta; tokens, enunciado e cadeias reconferidos; os dias refeitos do banco batem |
+| 13–14 | evento modificado → divergência | linha inserida com data retroativa no dia selado → divergência em `clinic_audit 2026-11-28`; arquivo de âncoras editado → `statement_mismatch`; outro resumo → o token não vale |
+| 15 | falha de envio | o selo principal fica guardado e `copyFailed` é relatado |
+| 16 | falha do bucket | gravação fora do ar → `failed/store`, sem 2ª cópia; bucket inexistente → `failed/store`, nada selado |
+| 17 | recuperação | a execução seguinte sela e guarda |
+| 18 | duas execuções simultâneas | `sealed` + `already_sealed`, 1 cópia, 1 objeto |
+| 19 | e-mail da 2ª cópia | Resend (DEV) aceitou, id `01a22860-dcff-7991-b40b-0936a4411135`. **Entrega a confirmar pelo destinatário** (a API não informa a entrega) |
+| 20 | evidência | `s5-dev-proof-run1-resumo.md` e `s5-dev-proof-run2.txt` (sem segredo nem endereço) |
+
+**Integração #59:** o HEAD segue `c6e91bf1` (draft, sem mudança). O verificador continua único: a ancoragem lê
+`super_admin_actions` (trilha da plataforma) e `audit_events` (trilha da clínica) e não cria segundo sistema. A 0171
+e a candidata do #59 (0172) seguem fora do DEV, esperando o merge do comercial.
+
+**Production:** `AUDIT_ANCHOR_SEAL_PRODUCTION_GO` **não** foi configurada; o cron continua `awaiting_production_go`.
+**S5 DEV INTEGRATION: PASS** no alcance acima. Falta a confirmação de chegada do e-mail para fechar o item 19 por
+completo. **S5 PRODUCTION ENABLED: NO.** A P12.10 só fecha com a 0171 aplicada e a operação depois do release.

@@ -175,6 +175,8 @@ const config = [
       // S5 (ancoragem das trilhas): operador SÓ LEITURA, transação READ ONLY sem SET de
       // sessão (serve pelo pooler 6543), URL própria em ANCHOR_DATABASE_URL (não herda o app).
       'scripts/security/audit-anchor.ts',
+      // S5: prova operacional do selo diário NO DEV (recusa a Production; banco só leitura conferido).
+      'scripts/ops/audit-seal-dev-proof.ts',
     ],
     rules: {
       'no-restricted-imports': [

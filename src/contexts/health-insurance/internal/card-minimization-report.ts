@@ -1,7 +1,8 @@
 /**
  * B6 — dry-run da minimização da carteirinha (`src/lib/compliance/card-minimization.ts`). SÓ LEITURA, só metadados:
  * nenhum número de carteirinha, nenhum conteúdo cifrado. Roda na sessão da clínica (RLS): outra clínica não vê nada.
- * Nada é apagado: não existe rotina de execução neste ciclo.
+ * Nada é apagado aqui: a execução é o procedimento do operador em `card-minimization-execute.ts`, que relê estes fatos
+ * dentro da própria transação, com as linhas travadas.
  *
  * Vínculo com prontuário: no esquema atual nenhum registro clínico referencia a carteirinha (o documento de cobrança
  * que a usa é a guia, contada à parte); o campo existe para a regra continuar valendo se isso mudar.
@@ -24,6 +25,8 @@ const OPEN_AUTHORIZATION = [
 ];
 const CLOSED_COPAY = ['paid', 'refunded', 'waived', 'cancelled'];
 const CLOSED_SADT = ['completed', 'cancelled', 'expired', 'denied'];
+const CLOSED_AUTHORIZATION = ['denied', 'expired', 'cancelled'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 /**
  * Lista CONSTANTE de status como literal SQL (`'a', 'b'`). Parâmetros soltos dentro de `ARRAY[...]` não têm tipo
@@ -43,10 +46,23 @@ export async function readCardMinimizationFactsTx(
     /** Bloqueios ativos (litígio, obrigação legal, fiscalização, contrato) por paciente ou por carteirinha. */
     holds?: { patientIds?: ReadonlySet<string>; membershipIds?: ReadonlySet<string> };
     limit?: number;
+    /** Só estas carteirinhas (a execução relê os fatos das que travou). */
+    membershipIds?: readonly string[];
   } = {},
 ): Promise<CardMinimizationFacts[]> {
   const onlyAnonymized = (opts.scope ?? 'anonymized') === 'anonymized';
   const limit = Math.min(Math.max(opts.limit ?? 500, 1), 2000);
+  if (opts.membershipIds && !opts.membershipIds.every((id) => UUID.test(id)))
+    throw new Error('identificador de carteirinha inválido');
+  const onlyIds =
+    opts.membershipIds === undefined
+      ? sql``
+      : opts.membershipIds.length === 0
+        ? sql`AND false`
+        : sql`AND m.id IN (${sql.join(
+            opts.membershipIds.map((id) => sql`${id}::uuid`),
+            sql`, `,
+          )})`;
   const rows = (await tx.execute(sql`
     SELECT m.id, m.patient_id, (p.anonymized_at IS NOT NULL) AS anonymized,
       (SELECT count(*)::int FROM public.hi_guides g WHERE g.clinic_id = m.clinic_id AND g.membership_id = m.id) AS guides,
@@ -59,11 +75,18 @@ export async function readCardMinimizationFactsTx(
         WHERE cp.clinic_id = m.clinic_id AND c.membership_id = m.id
           AND cp.status NOT IN (${statusList(CLOSED_COPAY)})) AS open_copayments,
       (SELECT count(*)::int FROM public.hi_sadt_requests s WHERE s.clinic_id = m.clinic_id AND s.membership_id = m.id
-         AND s.status NOT IN (${statusList(CLOSED_SADT)})) AS open_sadt
+         AND s.status NOT IN (${statusList(CLOSED_SADT)})) AS open_sadt,
+      (SELECT count(*)::int FROM public.hi_authorizations a WHERE a.clinic_id = m.clinic_id AND a.membership_id = m.id
+         AND a.status IN (${statusList(CLOSED_AUTHORIZATION)})) AS retained_authorizations,
+      (SELECT count(*)::int FROM public.hi_appointment_coverages c WHERE c.clinic_id = m.clinic_id AND c.membership_id = m.id
+         AND c.status = 'cancelled') AS retained_coverages,
+      (SELECT count(*)::int FROM public.hi_sadt_requests s WHERE s.clinic_id = m.clinic_id AND s.membership_id = m.id
+         AND s.status IN (${statusList(CLOSED_SADT)})) AS retained_sadt
       FROM public.hi_memberships m
       JOIN public.patients p ON p.id = m.patient_id AND p.clinic_id = m.clinic_id
      WHERE m.clinic_id = ${clinicId}::uuid
        AND (${!onlyAnonymized}::boolean OR p.anonymized_at IS NOT NULL)
+       ${onlyIds}
      ORDER BY m.created_at, m.id
      LIMIT ${limit}::int`)) as unknown as Array<Record<string, unknown>>;
   return rows.map((r) => {
@@ -83,6 +106,9 @@ export async function readCardMinimizationFactsTx(
       openSadtRequests: Number(r.open_sadt),
       holds: held,
       medicalRecordLink: false,
+      retainedAuthorizations: Number(r.retained_authorizations),
+      retainedCoverages: Number(r.retained_coverages),
+      retainedSadtRequests: Number(r.retained_sadt),
     };
   });
 }

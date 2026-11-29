@@ -14,6 +14,8 @@ on:
       - src/lib/premium-access/**
       - scripts/security/health-insurance-*-db.ts
       - scripts/security/hi-*.ts
+      # B6: política de retenção e minimização da carteirinha (provadas pelo harness de retenção).
+      - src/lib/compliance/**
       - scripts/security/scratch-schema.ts
       - scripts/security/dev-order-chain.ts
       - drizzle/migrations/**

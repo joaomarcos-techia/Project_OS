@@ -68,6 +68,9 @@ const ALLOWED_POSTGRES_IMPORTS = new Set([
   // S5: ancoragem das trilhas, ferramenta do operador SÓ LEITURA (sql.begin('READ ONLY'),
   // sem SET de sessão, URL própria em ANCHOR_DATABASE_URL, nenhuma escrita).
   'scripts/security/audit-anchor.ts',
+  // S5: prova operacional do selo diário NO DEV (recusa a Production pelo ref; banco SÓ LEITURA por
+  // transação READ ONLY conferida; URL própria em AUDIT_SEAL_PROOF_DATABASE_URL).
+  'scripts/ops/audit-seal-dev-proof.ts',
 ]);
 // O migrador guardado do DEV usa o migrador do Drizzle (o mesmo código do `drizzle-kit migrate`).
 const ALLOWED_DRIZZLE_PG_IMPORTS = new Set([

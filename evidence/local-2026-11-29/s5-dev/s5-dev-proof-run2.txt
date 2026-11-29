@@ -1,0 +1,182 @@
+PASS bucket_privado: public=false, limite=sem, tipos=null
+PASS rls_storage: [{"relname":"buckets","rls":true},{"relname":"objects","rls":true}]
+PASS politicas_nao_abrem_audit_seals: 0 política(s) em storage.objects; nenhuma cita audit-seals nem vale para todos os buckets
+PASS selo_diario: {"status":"already_sealed","day":"2026-11-28","divergences":[]}
+PASS banco_so_leitura: 4 consultas, todas com transaction_read_only=on
+PASS leitura_de_volta: daily/2026-11-28.json
+PASS carimbos_conferidos_de_novo: 2 token(s); C=US, O=DigiCert\, Inc., CN=DigiCert SHA256 RSA4096 Timestamp Responder 2026 1 2026-11-29T17:36:04Z | C=GB, ST=Greater London, O=Sectigo Limited, CN=Sectigo Public Time Stamping Signer R37 2026-11-29T17:36:04Z
+PASS selo_estrutural: enunciado, resumo e cadeias conferem
+PASS banco_de_agora_bate: os dias selados refeitos do banco batem
+PASS adulteracao_detectada: linha inserida com data retroativa em clinic_audit 2026-11-28: 1 divergência(s)
+PASS arquivo_editado_detectado: ["statement_mismatch"]
+PASS resumo_trocado_recusado_pelo_carimbo: o token não vale para outro resumo
+PASS falha_bucket_inexistente: bucket inexistente → failed/store; nada selado nem enviado
+PASS falha_bucket_gravacao: failed/store; segunda cópia não enviada
+PASS recuperacao: a execução seguinte selou e guardou proof/2026-11-29-08ad7dd7/gravacao/2026-11-28.json
+PASS falha_segunda_copia: o selo principal fica guardado e a falha da cópia é relatada (copyFailed)
+PASS execucoes_simultaneas: already_sealed + sealed; 1 cópia; 1 objeto (o Storage recusou sobrescrever)
+PASS anonimo_nao_le: download recusado
+PASS anonimo_nao_lista: 0 objeto(s) visíveis
+PASS anonimo_nao_grava: gravação recusada
+PASS limpeza_e_limite_do_administrador: 3 objeto(s) de prova apagados pela chave administrativa (por isso a integridade vem do carimbo e da 2ª cópia)
+S5_DEV_PROOF_BEGIN
+{
+  "sha": "4577c212",
+  "at": "2026-11-29T17:37:08.201Z",
+  "environment": "dev",
+  "project_ref": "pqhkirrszzpwezdaqrai",
+  "bucket": "audit-seals",
+  "tsa": [
+    "http://timestamp.digicert.com",
+    "http://timestamp.sectigo.com"
+  ],
+  "run_prefix": "proof/2026-11-29-08ad7dd7",
+  "daily_seal": {
+    "path": "daily/2026-11-28.json",
+    "digest": "12abbdbad40a0af7585508027879161af510907b404bc74eed5b4c03ce534037",
+    "heads": [
+      {
+        "trail": "clinic_audit",
+        "from": "2026-11-28",
+        "to": "2026-11-28",
+        "head": "944e417e03b714b68f3ef805d11db143b5bf80c90d6fe711bf8fca54cfdcf7e2"
+      },
+      {
+        "trail": "platform_audit",
+        "from": "2026-11-28",
+        "to": "2026-11-28",
+        "head": "1d6ac01f23a199b0f18e5673539d01b2ceb0d74ad24fe5903eccfe9f13aae5ec"
+      }
+    ],
+    "verified": [
+      {
+        "tsa": "http://timestamp.digicert.com",
+        "genTime": "2026-11-29T17:36:04Z",
+        "signer": "C=US, O=DigiCert\\, Inc., CN=DigiCert SHA256 RSA4096 Timestamp Responder 2026 1",
+        "signerFingerprint": "2D:A0:9D:A7:F4:13:1F:9F:E7:2D:B6:C5:E6:E9:C9:65:67:55:AF:04:3F:1E:A7:42:CC:0D:21:20:E1:41:EB:FC",
+        "serialNumber": "39bb023a37daeb0df10d32dc575cde2f",
+        "policy": "2.16.840.1.114412.7.1"
+      },
+      {
+        "tsa": "http://timestamp.sectigo.com",
+        "genTime": "2026-11-29T17:36:04Z",
+        "signer": "C=GB, ST=Greater London, O=Sectigo Limited, CN=Sectigo Public Time Stamping Signer R37",
+        "signerFingerprint": "D1:47:51:BA:71:CD:88:83:E5:60:16:64:06:CF:62:CD:22:9A:5F:E9:1E:30:8D:30:19:76:FE:B2:3E:A9:01:56",
+        "serialNumber": "17f0c256f42007045d8db78c13b453ba108b52d7",
+        "policy": "1.3.6.1.4.1.6449.2.1.1"
+      }
+    ]
+  },
+  "email_copy": "não enviado",
+  "results": [
+    {
+      "id": "bucket_privado",
+      "ok": true,
+      "detail": "public=false, limite=sem, tipos=null"
+    },
+    {
+      "id": "rls_storage",
+      "ok": true,
+      "detail": "[{\"relname\":\"buckets\",\"rls\":true},{\"relname\":\"objects\",\"rls\":true}]"
+    },
+    {
+      "id": "politicas_nao_abrem_audit_seals",
+      "ok": true,
+      "detail": "0 política(s) em storage.objects; nenhuma cita audit-seals nem vale para todos os buckets"
+    },
+    {
+      "id": "selo_diario",
+      "ok": true,
+      "detail": "{\"status\":\"already_sealed\",\"day\":\"2026-11-28\",\"divergences\":[]}"
+    },
+    {
+      "id": "banco_so_leitura",
+      "ok": true,
+      "detail": "4 consultas, todas com transaction_read_only=on"
+    },
+    {
+      "id": "leitura_de_volta",
+      "ok": true,
+      "detail": "daily/2026-11-28.json"
+    },
+    {
+      "id": "carimbos_conferidos_de_novo",
+      "ok": true,
+      "detail": "2 token(s); C=US, O=DigiCert\\, Inc., CN=DigiCert SHA256 RSA4096 Timestamp Responder 2026 1 2026-11-29T17:36:04Z | C=GB, ST=Greater London, O=Sectigo Limited, CN=Sectigo Public Time Stamping Signer R37 2026-11-29T17:36:04Z"
+    },
+    {
+      "id": "selo_estrutural",
+      "ok": true,
+      "detail": "enunciado, resumo e cadeias conferem"
+    },
+    {
+      "id": "banco_de_agora_bate",
+      "ok": true,
+      "detail": "os dias selados refeitos do banco batem"
+    },
+    {
+      "id": "adulteracao_detectada",
+      "ok": true,
+      "detail": "linha inserida com data retroativa em clinic_audit 2026-11-28: 1 divergência(s)"
+    },
+    {
+      "id": "arquivo_editado_detectado",
+      "ok": true,
+      "detail": "[\"statement_mismatch\"]"
+    },
+    {
+      "id": "resumo_trocado_recusado_pelo_carimbo",
+      "ok": true,
+      "detail": "o token não vale para outro resumo"
+    },
+    {
+      "id": "falha_bucket_inexistente",
+      "ok": true,
+      "detail": "bucket inexistente → failed/store; nada selado nem enviado"
+    },
+    {
+      "id": "falha_bucket_gravacao",
+      "ok": true,
+      "detail": "failed/store; segunda cópia não enviada"
+    },
+    {
+      "id": "recuperacao",
+      "ok": true,
+      "detail": "a execução seguinte selou e guardou proof/2026-11-29-08ad7dd7/gravacao/2026-11-28.json"
+    },
+    {
+      "id": "falha_segunda_copia",
+      "ok": true,
+      "detail": "o selo principal fica guardado e a falha da cópia é relatada (copyFailed)"
+    },
+    {
+      "id": "execucoes_simultaneas",
+      "ok": true,
+      "detail": "already_sealed + sealed; 1 cópia; 1 objeto (o Storage recusou sobrescrever)"
+    },
+    {
+      "id": "anonimo_nao_le",
+      "ok": true,
+      "detail": "download recusado"
+    },
+    {
+      "id": "anonimo_nao_lista",
+      "ok": true,
+      "detail": "0 objeto(s) visíveis"
+    },
+    {
+      "id": "anonimo_nao_grava",
+      "ok": true,
+      "detail": "gravação recusada"
+    },
+    {
+      "id": "limpeza_e_limite_do_administrador",
+      "ok": true,
+      "detail": "3 objeto(s) de prova apagados pela chave administrativa (por isso a integridade vem do carimbo e da 2ª cópia)"
+    }
+  ]
+}
+S5_DEV_PROOF_END
+
+21/21 PASS
+[exit 0]

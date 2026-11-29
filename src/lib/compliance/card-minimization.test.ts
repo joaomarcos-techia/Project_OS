@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   assertCardMinimizationAllowed,
+  assertCardMinimizationExecutionGate,
   CardMinimizationBlocked,
   cardMinimizationDryRun,
+  cardMinimizationExecutionEnabled,
   evaluateCardMinimization,
   type CardMinimizationFacts,
 } from './card-minimization';
@@ -93,5 +95,77 @@ describe('minimização da carteirinha (B6, decisão 1)', () => {
     expect(() =>
       assertCardMinimizationAllowed(ok, { approval, executionEnabled: true }),
     ).not.toThrow();
+  });
+
+  it('documento ENCERRADO que referencia a carteirinha também bloqueia (a FK da autorização é em cascata)', () => {
+    expect(evaluateCardMinimization({ ...clean, retainedAuthorizations: 1 }).bloqueios).toEqual([
+      'autorizacao_retida',
+    ]);
+    expect(evaluateCardMinimization({ ...clean, retainedCoverages: 2 }).bloqueios).toEqual([
+      'cobertura_historica',
+    ]);
+    expect(evaluateCardMinimization({ ...clean, retainedSadtRequests: 1 }).bloqueios).toEqual([
+      'solicitacao_retida',
+    ]);
+    expect(
+      evaluateCardMinimization({
+        ...clean,
+        retainedAuthorizations: 0,
+        retainedCoverages: 0,
+        retainedSadtRequests: 0,
+      }).elegivel,
+    ).toBe(true);
+  });
+
+  it('portão sem carteirinha: aprovação com quem e referência, e a chave ligada', () => {
+    expect(() =>
+      assertCardMinimizationExecutionGate({
+        approval: { approvedBy: ' ', reference: 'T' },
+        executionEnabled: true,
+      }),
+    ).toThrow(/aprovação humana/u);
+    expect(() =>
+      assertCardMinimizationExecutionGate({
+        approval: { approvedBy: 'gestão', reference: 'T' },
+        executionEnabled: false,
+      }),
+    ).toThrow(CardMinimizationBlocked);
+  });
+
+  it('chave por ambiente: fora da Production só a flag; na Production só com a janela do dia (UTC)', () => {
+    const now = new Date('2026-11-29T23:30:00Z');
+    const base = { vercelEnv: undefined, productionWindow: undefined, now };
+    expect(cardMinimizationExecutionEnabled({ ...base, flag: undefined })).toEqual({
+      enabled: false,
+      reason: 'flag_desligada',
+    });
+    expect(cardMinimizationExecutionEnabled({ ...base, flag: ' TRUE ' }).enabled).toBe(true);
+    expect(
+      cardMinimizationExecutionEnabled({ ...base, flag: 'true', vercelEnv: 'preview' }).enabled,
+    ).toBe(true);
+    const prod = { flag: 'true', vercelEnv: 'production', now };
+    expect(cardMinimizationExecutionEnabled({ ...prod, productionWindow: undefined }).reason).toBe(
+      'production_sem_janela_do_dia',
+    );
+    expect(
+      cardMinimizationExecutionEnabled({ ...prod, productionWindow: 'janela-2026-11-28' }).enabled,
+    ).toBe(false);
+    expect(
+      cardMinimizationExecutionEnabled({ ...prod, productionWindow: 'janela-2026-11-29' }).enabled,
+    ).toBe(true);
+    expect(
+      cardMinimizationExecutionEnabled({
+        ...prod,
+        productionWindow: 'janela-2026-11-29',
+        now: new Date('2026-11-30T00:00:01Z'),
+      }).enabled,
+    ).toBe(false);
+    expect(
+      cardMinimizationExecutionEnabled({
+        ...prod,
+        flag: 'false',
+        productionWindow: 'janela-2026-11-29',
+      }).enabled,
+    ).toBe(false);
   });
 });

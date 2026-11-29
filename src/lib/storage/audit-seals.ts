@@ -17,11 +17,22 @@ import {
 import { createAdminClient } from '@/lib/auth/supabase-admin';
 
 export const AUDIT_SEALS_BUCKET = 'audit-seals';
-const PREFIX = 'daily';
+const DEFAULT_PREFIX = 'daily';
 const ALREADY_EXISTS = /already exists|duplicate|409/iu;
+const SAFE_PREFIX = /^[a-z0-9][a-z0-9/_-]{0,80}$/u;
 
-export function supabaseAuditSealStore(client: () => SupabaseClient = createAdminClient) {
-  const bucket = () => client().storage.from(AUDIT_SEALS_BUCKET);
+/**
+ * `opts.prefix`/`opts.bucket` só para a prova operacional no DEV (`scripts/ops/audit-seal-dev-proof.ts`), que roda
+ * os cenários de falha numa pasta própria sem tocar em `daily/`. O cron usa sempre o padrão.
+ */
+export function supabaseAuditSealStore(
+  client: () => SupabaseClient = createAdminClient,
+  opts: { prefix?: string; bucket?: string } = {},
+) {
+  const PREFIX = opts.prefix ?? DEFAULT_PREFIX;
+  if (!SAFE_PREFIX.test(PREFIX) || PREFIX.endsWith('/'))
+    throw new Error('prefixo de selo inválido');
+  const bucket = () => client().storage.from(opts.bucket ?? AUDIT_SEALS_BUCKET);
   return {
     async recent(limit: number): Promise<DailySealFile[]> {
       const { data, error } = await bucket().list(PREFIX, {

@@ -128,6 +128,41 @@ depois de o arquivo ser aceito pelo portal.
 6. Marcar P9.4, P2.5 (C1–C10), P13.6, P15.3 e P15.4 conforme o resultado.
 7. Pedir o GO de produção (P15.8). Nada vai para produção por este roteiro.
 
+## 5.1 Piloto opt-in quando houver release (decisão 6 do fundador, 29/11/2026)
+
+**Decisão:** não há clínica piloto agora. O fundador pretende pedir a um usuário que teste depois de um release
+adequado em Production. A validação técnica com os schemas oficiais e os validadores independentes está **concluída
+nos limites comprovados**: XSD em três motores, Salutem 52/52, Voa e A1. Os 52 XMLs não se repetem sem mudança do
+gerador. **Homologação de operadora real: BLOCKED até o piloto autorizado.** Um validador gratuito, por mais
+concordante que seja, não substitui o aceite da operadora.
+
+**Ficha do piloto (preencher quando houver o usuário):**
+
+| # | Item | O que precisa | Onde fica |
+| --- | --- | --- | --- |
+| 1 | Clínica voluntária | assinatura paga e ativa, aceite **opt-in** por escrito, interruptor `convenios.available` ligado **só para ela** (P1.13) | registro do piloto |
+| 2 | Responsável técnico | nome e contato na clínica e no Qoro; quem assina o aceite de cada cenário | registro do piloto |
+| 3 | Operadora credenciadora | uma em que a clínica **já fatura**, com TISS 4.03.00 e ambiente de homologação | §1 |
+| 4 | Contrato aplicável | tabela TUSS × valor × vigência, autorização, retorno e coparticipação (R5); base do repasse da clínica (`payout_eligibility`) | contrato da operadora no módulo Convênios; base do repasse em Convênios › Repasses |
+| 5 | Manual | regras próprias da operadora além do Padrão (R6) | checklist §4.3 |
+| 6 | Ambiente de homologação | endpoint e WSDL **separados** dos de produção (C1); credencial só desse ambiente | §1 e §4.1 |
+| 7 | Beneficiários de teste | carteirinhas **sintéticas** da operadora (C9); nunca paciente real nesta fase | §1 |
+| 8 | Roteiro | H26 → H22 → H23 → H24 → H25 (§5) | `homologacao-operadora.md` |
+| 9 | Perguntas técnicas | as 19 da §4, com a **19** (convenção e codificação do hash do epílogo: literal × decodificado) respondida **antes** do primeiro lote | §4 |
+| 10 | Critérios de aceite | por cenário: resultado esperado de `homologacao-operadora.md`, evidência guardada (SHA-256 dos recibos), **documento de aceite da operadora** | registro do piloto |
+
+**Estratégia combinada:**
+
+1. Começar com a clínica opt-in e o ambiente de homologação da operadora.
+2. Se a operadora permitir, mandar o **primeiro lote de teste pelo portal** (upload manual do XML gerado pelo Qoro).
+   É o caminho com menos variáveis: XSD, hash e regras próprias, sem SOAP.
+3. Depois, validar a integração direta pelo webservice (H22–H25).
+4. Obter o documento de aceite da operadora. Sem ele não há "homologado".
+5. Registrar as diferenças por operadora (`hashConvention`, limites de lote, campos obrigatórios próprios) no
+   cadastro da operadora e no checklist §4.3.
+
+**Estado:** **B5 TECHNICAL PACKAGE: PASS.** **B5 REAL OPERATOR HOMOLOGATION: BLOCKED** (sem operadora e sem piloto).
+
 ## 6. Limites
 
 - nenhuma operadora inventada;

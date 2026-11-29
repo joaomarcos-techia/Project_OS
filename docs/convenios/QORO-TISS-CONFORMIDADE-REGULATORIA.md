@@ -469,3 +469,50 @@ Preview só nos casos que quiser ver com os próprios olhos.
 **Limites:** os bloqueios entram como dado de entrada (não há tabela de bloqueio persistida; ela exige migration
 nova, quando houver o primeiro caso real); não existe rotina de execução da minimização nem de anonimização de
 documento vencido. **B6 TECHNICAL POLICY: PASS** quando o harness passar no CI. **B6 LEGAL REVIEW: PENDING.**
+
+### 22.1 B6 — execução autorizada da minimização da carteirinha (29/11/2026, tarde)
+
+**Decisões novas do fundador (ordem "GO mestre definitivo — conclusão total da engenharia"):**
+
+- **Decisão 7:** "AUTORIZO A EXCLUSÃO DOS DADOS DE CARTEIRINHA ELEGÍVEIS, CONFORME AS CONDIÇÕES DE MINIMIZAÇÃO JÁ
+  DEFINIDAS." Execução autorizada em ambiente de teste com dado sintético. Na Production, a execução destrutiva fica
+  desativada até uma **janela controlada**, com escopo, backup e conferência dos elegíveis. **Nenhuma purga geral.**
+- **Decisão 8:** "ACEITO CINCO ANOS COMO REFERÊNCIA INICIAL PARA OS DOCUMENTOS DE COBRANÇA DE CONVÊNIOS." Isso já
+  está registrado no §22 (`COBRANCA_REFERENCIA_INICIAL`, certeza `interpretacao`). Não autoriza descarte automático.
+  Prazos maiores, bloqueios e revisão jurídica prevalecem.
+
+**Defeito evitado antes da primeira exclusão:** a FK `hi_authorizations → hi_memberships` é `ON DELETE CASCADE`
+(0146). Pela regra antiga, só autorizações **abertas** bloqueavam. Uma carteirinha com autorização **cancelada,
+negada ou vencida** seria elegível, e apagá-la levaria junto a autorização, que é documento retido. Agora **qualquer**
+autorização, cobertura ou solicitação SP/SADT que referencie a carteirinha bloqueia. Os novos motivos são
+`autorizacao_retida`, `cobertura_historica` e `solicitacao_retida`.
+
+**Implementado:**
+
+| Peça | Arquivo | Prova |
+| --- | --- | --- |
+| Execução do operador: lista nomeada do dry-run, lote máximo de 50, portão (aprovação humana com quem e referência, chave ligada) antes de ler, `FOR UPDATE` em ordem estável, reavaliação depois da trava, `DELETE` com `clinic_id` explícito, auditoria `health_insurance.membership.minimized` sem número, hash, cifra nem 4 últimos, idempotente | `src/contexts/health-insurance/internal/card-minimization-execute.ts` | harness provas 9–13 |
+| Documentos encerrados bloqueiam; chave por ambiente (fora da Production: flag; na Production: flag + `janela-AAAA-MM-DD` do dia UTC, que vence sozinha) | `src/lib/compliance/card-minimization.ts` | 15 testes |
+| Relatório dry-run com os documentos retidos e filtro por lista | `card-minimization-report.ts` | provas 6, 9 e 10 |
+
+**Controles de autorização:** a sessão de usuário (`authenticated`) **não tem DELETE** em `hi_memberships` (0145).
+Nenhuma tela, rota ou action apaga carteirinha; só o procedimento do operador, na transação administrativa. Não existe
+execução agendada.
+
+**Provas no Postgres descartável** (`health-insurance-retention-db.ts`, 13 provas, job sintético do CI):
+
+- 9: só a elegível sai, com 1 auditoria limpa;
+- 10: a carteirinha com guia, com litígio, de paciente ativo e com autorização cancelada fica, e a guia e a
+  autorização continuam;
+- 11: repetir não apaga nem audita de novo, e o id de outra clínica não alcança;
+- 12: duas execuções simultâneas apagam cada carteirinha uma vez; uma autorização gravada ao mesmo tempo faz a
+  execução esperar a trava e bloquear;
+- 13: lote de 51, lista vazia, sem aprovação e chave desligada são recusados sem mudar nada; na Production, sem a
+  janela do dia, a chave fica desligada.
+
+**DEV compartilhado:** não executei exclusão no DEV. As carteirinhas do DEV são das fixtures das outras frentes, e o
+Postgres descartável do runner é o ambiente de teste com dado sintético que a ordem pede. **Production:** nenhuma
+execução e nenhuma janela configurada.
+
+**Classificação:** **B6 TECHNICAL POLICY: PASS** quando as 13 provas passarem no CI. **B6 LEGAL REVIEW: PENDING.**
+A referência de cinco anos e a minimização são política de produto, não parecer jurídico.

@@ -5,6 +5,10 @@ name: 'P11 — agente com o Gemini real (manual, custo com teto)'
 # 28/11/2026 (tokens pagos com teto) e de 29/11/2026 (teto total US$ 5). A chave é um segredo de TESTE, chave GCP
 # própria (`GEMINI_API_KEY_P11_TEST`, restrita à Generative Language API): nunca a chave da Production. O banco é o Postgres descartável do runner, com dados sintéticos; só o modelo sai da
 # máquina. O harness para sozinho antes do teto em US$ (`max_usd`).
+#
+# Rodadas (o push só dispara quando ESTE arquivo muda): 29/11 rodada 1 no `4577c212` (7/8; J4 caiu por defeito do
+# harness: depois da passagem para humano a IA fica calada, como deve, e o harness esperava resposta); rodada 2 com o
+# harness corrigido (a fala seguinte à passagem vira prova de que a IA não fala por cima do atendente).
 on:
   # O push roda a AMOSTRA (jornadas 1 e 2, teto US$ 1) e, se ela passar, as 8 (teto US$ 3): só quando este arquivo muda.
   push:

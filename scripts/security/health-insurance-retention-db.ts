@@ -12,11 +12,19 @@
  *      guia, sem pendência e sem bloqueio é elegível; as outras saem com o motivo; NENHUMA linha muda;
  *   7. isolamento do dry-run: a sessão da clínica B não vê as carteirinhas da A;
  *   8. travas: execução da minimização recusada sem aprovação humana ou com a execução desligada; política de
- *      retenção com litígio ativo suspende a revisão e recusa o descarte.
+ *      retenção com litígio ativo suspende a revisão e recusa o descarte;
+ *   9. EXECUÇÃO (decisão 7 do fundador, 29/11/2026): só a elegível é apagada, com auditoria sem número, cifra, hash
+ *      nem 4 últimos;
+ *  10. protegidas ficam: guia, litígio, paciente ativo e autorização CANCELADA (a FK é ON DELETE CASCADE);
+ *  11. idempotência (repetir não apaga nem audita de novo) e isolamento (id de outra clínica não alcança);
+ *  12. concorrência: duas execuções simultâneas apagam uma vez; autorização gravada ao mesmo tempo faz esperar e
+ *      bloquear;
+ *  13. lote máximo, lista vazia, sem aprovação, execução desligada e a janela do dia na Production.
  *
  *   SECURITY_PG_BIN=... PORT=55606 NODE_OPTIONS=--conditions=react-server npx tsx scripts/security/health-insurance-retention-db.ts
  */
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 
 import { readDevOrderChain } from './dev-order-chain';
 import { startScratchSchema } from './scratch-schema';
@@ -72,7 +80,7 @@ async function counts() {
       (select count(*)::int from public.hi_account_events) as events,
       (select count(*)::int from public.lancamentos) as lancamentos,
       (select count(*)::int from public.patients) as patients`;
-  return r;
+  return r!;
 }
 
 try {
@@ -278,8 +286,235 @@ try {
     'travas: minimização recusada sem aprovação e com a execução desligada; litígio ativo suspende a revisão da guia e recusa o descarte até do prontuário com prazo e termo',
   );
 
-  console.log(`\n${passed}/8 provas de retenção (B6) passaram.`);
-  assert.equal(passed, 8);
+  // ── 9. Execução: só a elegível sai, com auditoria sem o número ─────
+  const exec =
+    await import('../../src/contexts/health-insurance/internal/card-minimization-execute');
+  const { dbAdmin } = await import('../../src/lib/db');
+  const gate = {
+    approval: { approvedBy: 'fundador (prova sintética)', reference: 'B6 decisão 7 de 29/11/2026' },
+    executionEnabled: cardMin.cardMinimizationExecutionEnabled({
+      flag: 'true',
+      vercelEnv: undefined,
+      productionWindow: undefined,
+      now: today,
+    }).enabled,
+  };
+  const ctx = { ip: null, userAgent: null, requestId: 'b6-card-minimization-proof' };
+  const runExec = (
+    clinicId: string,
+    membershipIds: string[],
+    holds?: { patientIds: Set<string> },
+  ) =>
+    dbAdmin.transaction((tx) =>
+      exec.executeCardMinimizationAdminTx(tx, clinicId, {
+        ...gate,
+        membershipIds,
+        ...(holds ? { holds } : {}),
+        actorUserId: null,
+        now: today,
+        requestContext: ctx,
+      }),
+    );
+  const membershipExists = async (id: string) =>
+    (await sql`select count(*)::int as n from public.hi_memberships where id = ${id}::uuid`)[0]!
+      .n === 1;
+  const auditFor = async (id: string) =>
+    sql`select action, before, after from public.audit_events
+         where resource_type = 'hi_membership' and resource_id = ${id} and action = ${exec.CARD_MINIMIZED_ACTION}`;
+  // Anonimizado e sem pendência, mas com uma autorização CANCELADA: a FK é ON DELETE CASCADE, apagar levaria junto.
+  const retainedAuth = await newPatient('anonimizado-autorizacao-cancelada', true);
+  const [authRow] = await sql`insert into public.hi_authorizations
+      (clinic_id, insurer_id, membership_id, guide_type, status, origin, created_by)
+    values (${A.clinicId}::uuid, ${A.insurerId}::uuid, ${retainedAuth.membershipId}::uuid, 'consulta', 'cancelled',
+      'manual', ${A.doctorId}::uuid) returning id`;
+  const candidates = [
+    free.membershipId,
+    withGuideCard,
+    held.membershipId,
+    active.membershipId,
+    retainedAuth.membershipId,
+  ];
+  const r1 = await runExec(A.clinicId, candidates, { patientIds: new Set([held.patientId]) });
+  assert.deepEqual(r1.removidas, [free.membershipId]);
+  assert.equal(await membershipExists(free.membershipId), false);
+  const audit1 = await auditFor(free.membershipId);
+  assert.equal(audit1.length, 1);
+  const auditText = JSON.stringify(audit1);
+  const auditValues: Array<[string, unknown]> = [];
+  for (const row of audit1)
+    for (const part of [row.before, row.after])
+      for (const [k, v] of Object.entries((part ?? {}) as Record<string, unknown>))
+        auditValues.push([k, v]);
+  assert.ok(
+    !auditText.includes(SYNTHETIC_CARD) &&
+      !/AQAAAA/u.test(auditText) &&
+      auditValues.every(([k, v]) => !/card|last4|hash|cipher|number/iu.test(k) && v !== '9876'),
+    `a auditoria não leva número, cifra, hash nem 4 últimos: ${auditText}`,
+  );
+  assert.match(auditText, /B6 decisão 7/u);
+  pass(
+    'execução: só a carteirinha elegível foi apagada; 1 evento de auditoria com aprovação e referência, sem número, cifra, hash nem 4 últimos',
+  );
+
+  // ── 10. Registros protegidos ficam ────────────────────────────────
+  const blocked = new Map(r1.bloqueadas.map((x) => [x.membershipId, x.bloqueios]));
+  assert.deepEqual(blocked.get(withGuideCard), ['referenciada_por_guia']);
+  assert.deepEqual(blocked.get(held.membershipId), ['bloqueio_ativo']);
+  assert.deepEqual(blocked.get(active.membershipId), ['paciente_nao_anonimizado']);
+  assert.deepEqual(blocked.get(retainedAuth.membershipId), ['autorizacao_retida']);
+  for (const id of [
+    withGuideCard,
+    held.membershipId,
+    active.membershipId,
+    retainedAuth.membershipId,
+  ])
+    assert.equal(await membershipExists(id), true, `carteirinha protegida apagada: ${id}`);
+  assert.equal(
+    (
+      await sql`select count(*)::int as n from public.hi_authorizations where id = ${authRow!.id}::uuid`
+    )[0]!.n,
+    1,
+  );
+  assert.equal(
+    (await sql`select count(*)::int as n from public.hi_guides where id = ${g}::uuid`)[0]!.n,
+    1,
+  );
+  pass(
+    'protegidas: guia → referenciada_por_guia; litígio → bloqueio_ativo; paciente ativo → paciente_nao_anonimizado; autorização cancelada → autorizacao_retida (a cascata não acontece); guia e autorização intactas',
+  );
+
+  // ── 11. Idempotência e isolamento ─────────────────────────────────
+  const beforeRepeat = await counts();
+  const r2 = await runExec(A.clinicId, candidates, { patientIds: new Set([held.patientId]) });
+  assert.deepEqual(r2.removidas, []);
+  assert.deepEqual(r2.ausentes, [free.membershipId]);
+  assert.equal((await auditFor(free.membershipId)).length, 1);
+  const otherClinic = await newPatient('anonimizado-para-isolamento', true);
+  const rB = await runExec(B.clinicId, [otherClinic.membershipId, withGuideCard]);
+  assert.deepEqual([rB.removidas, rB.bloqueadas], [[], []]);
+  assert.deepEqual(new Set(rB.ausentes), new Set([otherClinic.membershipId, withGuideCard]));
+  assert.equal(await membershipExists(otherClinic.membershipId), true);
+  assert.equal((await counts()).memberships, beforeRepeat.memberships + 1);
+  pass(
+    'idempotência: repetir a execução não apaga nem audita de novo (a já removida sai em "ausentes"); isolamento: com o id da clínica B, as carteirinhas da A ficam intactas',
+  );
+
+  // ── 12. Concorrência ──────────────────────────────────────────────
+  const c1 = await newPatient('anonimizado-concorrencia-1', true);
+  const c2 = await newPatient('anonimizado-concorrencia-2', true);
+  const [e1, e2] = await Promise.all([
+    runExec(A.clinicId, [c1.membershipId, c2.membershipId]),
+    runExec(A.clinicId, [c2.membershipId, c1.membershipId]),
+  ]);
+  assert.deepEqual(
+    [...e1!.removidas, ...e2!.removidas].sort(),
+    [c1.membershipId, c2.membershipId].sort(),
+  );
+  assert.equal(
+    (await auditFor(c1.membershipId)).length + (await auditFor(c2.membershipId)).length,
+    2,
+  );
+  // Uma autorização gravada AO MESMO TEMPO: a FK dela trava a linha (KEY SHARE); a execução espera e, ao reler os
+  // fatos, encontra a autorização e bloqueia.
+  const c3 = await newPatient('anonimizado-concorrencia-3', true);
+  let releaseInsert!: () => void;
+  const insertHeld = new Promise<void>((resolve) => (releaseInsert = resolve));
+  const writer = sql.begin(async (t) => {
+    await t`insert into public.hi_authorizations (clinic_id, insurer_id, membership_id, guide_type, status, origin, created_by)
+      values (${A.clinicId}::uuid, ${A.insurerId}::uuid, ${c3.membershipId}::uuid, 'consulta', 'cancelled', 'manual', ${A.doctorId}::uuid)`;
+    await insertHeld;
+  });
+  await new Promise((r) => setTimeout(r, 200));
+  const racing = runExec(A.clinicId, [c3.membershipId]);
+  let waited = false;
+  for (let i = 0; i < 50 && !waited; i++) {
+    const [w] = await sql`select count(*)::int as n from pg_stat_activity
+       where wait_event_type = 'Lock' and query ilike '%FOR UPDATE%'`;
+    waited = w!.n > 0;
+    if (!waited) await new Promise((r) => setTimeout(r, 100));
+  }
+  releaseInsert();
+  await writer;
+  const e3 = await racing;
+  assert.ok(waited, 'a execução não esperou a trava da autorização concorrente');
+  assert.deepEqual(e3.removidas, []);
+  assert.deepEqual(e3.bloqueadas, [
+    { membershipId: c3.membershipId, bloqueios: ['autorizacao_retida'] },
+  ]);
+  assert.equal(await membershipExists(c3.membershipId), true);
+  pass(
+    'concorrência: duas execuções simultâneas apagam cada carteirinha uma vez (2 auditorias); uma autorização gravada ao mesmo tempo faz a execução esperar a trava e bloquear (autorizacao_retida)',
+  );
+
+  // ── 13. Lote máximo, lista vazia e chaves ─────────────────────────
+  const beforeGuards = await counts();
+  const many = Array.from({ length: exec.MAX_CARD_MINIMIZATION_BATCH + 1 }, () =>
+    crypto.randomUUID(),
+  );
+  await assert.rejects(runExec(A.clinicId, many), /acima do máximo/u);
+  await assert.rejects(runExec(A.clinicId, []), /lista vazia/u);
+  const c4 = await newPatient('anonimizado-portao', true);
+  await assert.rejects(
+    dbAdmin.transaction((tx) =>
+      exec.executeCardMinimizationAdminTx(tx, A.clinicId, {
+        approval: null,
+        executionEnabled: true,
+        membershipIds: [c4.membershipId],
+        actorUserId: null,
+        now: today,
+        requestContext: ctx,
+      }),
+    ),
+    /aprovação humana/u,
+  );
+  const prodOff = cardMin.cardMinimizationExecutionEnabled({
+    flag: 'true',
+    vercelEnv: 'production',
+    productionWindow: undefined,
+    now: today,
+  });
+  const prodYesterday = cardMin.cardMinimizationExecutionEnabled({
+    flag: 'true',
+    vercelEnv: 'production',
+    productionWindow: 'janela-2026-11-24',
+    now: today,
+  });
+  const prodToday = cardMin.cardMinimizationExecutionEnabled({
+    flag: 'true',
+    vercelEnv: 'production',
+    productionWindow: 'janela-2026-11-25',
+    now: today,
+  });
+  assert.deepEqual(
+    [prodOff.reason, prodYesterday.reason, prodToday.enabled],
+    ['production_sem_janela_do_dia', 'production_sem_janela_do_dia', true],
+  );
+  await assert.rejects(
+    dbAdmin.transaction((tx) =>
+      exec.executeCardMinimizationAdminTx(tx, A.clinicId, {
+        ...gate,
+        executionEnabled: prodOff.enabled,
+        membershipIds: [c4.membershipId],
+        actorUserId: null,
+        now: today,
+        requestContext: ctx,
+      }),
+    ),
+    /execução desligada/u,
+  );
+  assert.equal(await membershipExists(c4.membershipId), true);
+  assert.deepEqual(await counts(), {
+    ...beforeGuards,
+    memberships: beforeGuards.memberships + 1,
+    patients: beforeGuards.patients + 1,
+  });
+  pass(
+    `travas: lote de ${many.length} e lista vazia recusados antes de ler; sem aprovação ou com a execução desligada nada muda; na Production a chave só liga com a janela do dia (sem janela ou com a de ontem: desligada)`,
+  );
+
+  console.log(`\n${passed}/13 provas de retenção (B6) passaram.`);
+  assert.equal(passed, 13);
+  await dbAdmin.$client.end({ timeout: 5 });
 } finally {
   await cluster.stop();
 }
