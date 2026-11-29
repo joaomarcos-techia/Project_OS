@@ -1,5 +1,11 @@
 # AbacatePay SaaS — decisão final de release e piloto
 
+## Checkpoint de recuperação após o merge #69 — 29/11/2026
+
+`main` permanece em `dc094dcfe78df26a98f393e478f1f27f4f147a5f`; a CI do PR #69, [run 46295342061](https://github.com/joaomarcos-techia/Project_OS/actions/runs/46295342061), terminou com sucesso no SHA documental `626f2816e498d2d08fd45fa432755fbe0b0da3ca`. O deployment `dpl_A26WSLDXYgPUdvh3opxV3vra5Qai` está `READY`, sem `app.qoro.dev`; a atribuição automática de domínio permanece desativada. O [handoff atualizado ao TISS](https://github.com/joaomarcos-techia/Project_OS/pull/55#issuecomment-7261373802) libera sua frente de DEV sob preflight próprio, sem liberar TISS Production.
+
+O [runbook de recuperação](../../runbooks/disaster-recovery.md#gate-de-recuperação-comercial--conferência-de-29112026) registra a leitura atual: seis buckets/42 objetos (2.551.377 bytes de metadados), com `audit-seals` como novo bucket vazio; Production com 160 migrations até 0159, DEV com 169 até 0168; nove SQLs 0160–0168 iguais aos hashes do manifesto. A comparação direta entre os históricos DEV/Production revela 32 diferenças antigas de hash, explicadas por LF/CRLF e pela exceção versionada da `0124`; usar o validador de hashes aceitos no preflight. Nenhum byte do Storage foi copiado, nenhum backup atual foi restaurado e nenhum RPO/RTO foi medido. **DDL e promoção continuam NO-GO** até a prova de recuperação em destino protegido; não há nova autorização de gasto ou de risco implícita.
+
 ## Checkpoint prevalente — integração sem promoção, 29/11/2026
 
 O PR [#68](https://github.com/joaomarcos-techia/Project_OS/pull/68) foi integrado à `main` no commit `409b02e081d15884847e4094dd4c07eb8a824cf0`. Sua árvore Git é idêntica à do HEAD validado `d0f24dbebc659fb312f4b1cb458fe4d4889c7e4c`. Nesse HEAD passaram a [CI 46289713158](https://github.com/joaomarcos-techia/Project_OS/actions/runs/46289713158), o [schema 46289713170](https://github.com/joaomarcos-techia/Project_OS/actions/runs/46289713170), Preview, Snyk integrado e Semgrep. O merge não foi tratado como autorização de publicação.
