@@ -1,5 +1,9 @@
 # Gate B — proposta de deploy técnico com aquisição fechada
 
+## Checkpoint de recuperação — 29/11/2026
+
+A consulta administrativa somente leitura listou oito backups físicos `COMPLETED` de `qoro-prod`, com o mais recente em **29/11/2026 às 09:13:24 UTC**; PITR permanece desligado. Isso comprova a disponibilidade listada do backup, não sua restauração. O banco de Production continua com 160 migrations e sem a tabela da 0168; DEV tem 169. A recuperação real permanece sem ensaio em destino aprovado. Segundo a [documentação da Supabase](https://supabase.com/docs/guides/platform/backups), os backups do banco não contêm os arquivos do Storage. A [restauração para novo projeto](https://supabase.com/docs/guides/platform/clone-project) acrescenta custo e pode iniciar imediatamente jobs `pg_cron` copiados. Com a restrição atual de nenhum gasto novo e nenhuma cópia de dados reais para destino sem isolamento aprovado, **não foi iniciado restore real**. Antes de um release que exija recuperação comprovada, faltam destino protegido e orçamento/autorização próprios, contenção de jobs, plano para Storage e medição efetiva de RPO/RTO. O ensaio sintético da cadeia SQL não substitui essas provas. Nenhum dado foi exportado ou alterado neste checkpoint.
+
 ## Checkpoint vigente — troca de plano Pix publicada em 24/11/2026
 
 Por autorização expressa do fundador, o deployment Production `dpl_HFDyevnCy4j2DTBupq9xatKqX65s` publicou a revisão exata `dddc650b33cedf8c69a6de9bd2f7c976643a7651` em `app.qoro.dev`, partindo de `cf712ab4b8ad581f6561dd7b7bf3caf242befa37`. A Vercel confirmou `READY`, alias e SHA. A [CI do SHA publicado](https://github.com/joaomarcos-techia/Project_OS/actions/runs/45448939884) passou; a [qualificação financeira sintética do último commit de código](https://github.com/joaomarcos-techia/Project_OS/actions/runs/45445749338) passou. As alterações posteriores à qualificação foram documentais e de inventário, sem mudança no código financeiro.
