@@ -1,5 +1,26 @@
 # Recuperação de banco — Qoro
 
+## Inventário e decisão de recuperação — 29/11/2026
+
+Consulta somente leitura de `qoro-prod`: oito backups físicos `COMPLETED` de 22 a 29/11, último às **09:13:24 UTC de 29/11**; PITR desabilitado. Para o plano Pro registrado anteriormente, a [Supabase documenta acesso aos últimos sete dias de backups diários](https://supabase.com/docs/guides/platform/backups); oito datas inclusivas na listagem não comprovam retenção contratual superior. A existência do backup está verificada, mas seu restore, RPO e RTO atuais não foram medidos. O workflow `db-backup.yml` está `disabled_manually`; a listagem atual de 102 artefatos GitHub não contém nome de backup/dump. Isso não prova que não houve exposição anterior, nem cria uma cópia independente. Não iniciar nova rotina com dados reais em Actions enquanto o repositório estiver público.
+
+Inventário de **metadados** de Storage, sem listar nomes nem baixar conteúdo:
+
+| Bucket | Objetos | Acesso configurado | Uso observado no código | Recuperação necessária |
+| --- | ---: | --- | --- | --- |
+| `admin-exports` | 0 | Privado | Exportações administrativas por URL assinada | Recriar bucket/configuração; nenhum byte atual |
+| `audit-seals` | 0 | Privado | Nenhuma referência operacional encontrada nesta revisão | Recriar bucket/configuração; confirmar proprietário antes de descontinuar |
+| `clinic-logos` | 3 PNG | Público | Logotipos de clínica | Restaurar bytes, visibilidade e limite de 5 MiB/tipos de imagem |
+| `clinical-pdfs` | 36 PDF | Privado | Documentos clínicos por URL assinada | Restaurar bytes cifrados e verificar acesso restrito |
+| `lgpd-exports` | 2 JSON/PDF | Privado | Exportações LGPD por URL assinada | Restaurar bytes cifrados e verificar acesso restrito |
+| `logo_qoro` | 1 PNG | Público | Logotipo em templates de e-mail | Restaurar byte e leitura pública |
+
+`storage.buckets` e `storage.objects` têm RLS habilitado; a consulta a `pg_policies` não retornou policies nessas duas tabelas. O servidor usa cliente administrativo e URLs assinadas para os buckets privados. A leitura de metadados não equivale a um novo teste externo de autorização por identidade. O backup físico do banco contém metadados do Storage, **não os 42 corpos dos arquivos**. Os limites e MIME permitidos dos buckets devem ser recriados pela API, junto das permissões; não restaurar com `INSERT` direto em `storage.objects`.
+
+O [drill real de 29/10](#drill-real-de-storage--29102026) restaurou os cinco buckets e 42 objetos daquela data em contêineres isolados e conferiu hashes e acesso público/privado. O arquivo cifrado e a chave DPAPI ainda existem neste host; o `manifest.enc` manteve SHA256 `043A66F68862FF974A654A7E010415F86EB4C7A811041C23A606AA31E17C077C`. Essa é **prova histórica daquele snapshot**, sem cópia independente do perfil Windows e sem prova dos bytes atuais. Não repetir o drill com dados reais neste notebook. O helper de backup de Storage e o teste sintético já estão documentados abaixo; não constituem rotina atual.
+
+Para completar o gate de recuperação em uma única janela futura: aprovar destino protegido isolado e custódia da chave independente do host; obter antes da operação o custo efetivo exibido pela Supabase; impedir jobs `pg_cron`, `pg_net`, webhooks e integrações financeiras copiados de operar contra serviços reais; autorizar especificamente a cópia dos dados reais; restaurar o backup físico em destino seguro; verificar schema, Auth, integridade e tempo; criar snapshot cifrado atual do Storage com o helper existente e restaurá-lo via API em destino isolado; conferir contagem, hash, visibilidade e acesso; registrar RPO/RTO medidos; descartar apenas os recursos dessa execução conforme retenção aprovada. A [restauração física para projeto novo](https://supabase.com/docs/guides/platform/clone-project) tem custo adicional e inicia jobs copiados automaticamente, portanto **não foi executada** sob a atual proibição de novos gastos e ausência de contenção comprovada. Nenhum restore real recente nem mutação em Production foi feito neste checkpoint.
+
 ## Decisão vigente — B1-B adiado com risco aceito, 16/11/2026
 
 Classificação obrigatória: **DEFERRED / RISK ACCEPTED / NOT VERIFIED**. Não reabrir pedido de AWS/Linux/cofre para B1-B; não processar dados reais nem executar restore. O aceite não autoriza desativar a rotina atual, perder históricos ou ocultar falha atual de backup.
