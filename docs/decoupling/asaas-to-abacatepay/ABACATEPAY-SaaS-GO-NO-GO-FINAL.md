@@ -1,5 +1,9 @@
 # AbacatePay SaaS — decisão final de release e piloto
 
+## Decisão de infraestrutura de recuperação — 29/11/2026
+
+A busca por capacidade já disponível não encontrou um destino independente, protegido e acessível para dados reais: notebook com cerca de 0,8 GiB livres e criptografia não comprovada; Docker Engine indisponível; nenhum host/cofre remoto configurado. Não foram exportados dados, criados recursos pagos ou alterada Production. A [proposta única com preço público, condições de segurança e próxima decisão](../../runbooks/disaster-recovery.md#busca-de-infraestrutura-independente--29112026) é uma instância AWS Lightsail Linux de 4 GiB em São Paulo (**US$ 24/mês**) com uma snapshot (**até US$ 4/mês para 80 GiB ocupados**). O custo final da conta, impostos e tráfego excedente exigem cotação autenticada antes de contratação; nenhum valor foi aprovado. Backup lógico e Storage atuais: **não executados**; restore físico: **não comprovado**. Migrations 0160–0168 permanecem prontas, sem aplicação; deployment comercial permanece apenas em estágio; **Production NO-GO**. O TISS pode seguir no DEV por seus próprios gates.
+
 ## Checkpoint de recuperação após o merge #69 — 29/11/2026
 
 `main` permanece em `dc094dcfe78df26a98f393e478f1f27f4f147a5f`; a CI do PR #69, [run 46295342061](https://github.com/joaomarcos-techia/Project_OS/actions/runs/46295342061), terminou com sucesso no SHA documental `626f2816e498d2d08fd45fa432755fbe0b0da3ca`. O deployment `dpl_A26WSLDXYgPUdvh3opxV3vra5Qai` está `READY`, sem `app.qoro.dev`; a atribuição automática de domínio permanece desativada. O [handoff atualizado ao TISS](https://github.com/joaomarcos-techia/Project_OS/pull/55#issuecomment-7261373802) libera sua frente de DEV sob preflight próprio, sem liberar TISS Production.
