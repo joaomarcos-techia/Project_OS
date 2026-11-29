@@ -87,15 +87,12 @@ describe('mensagem ENVIO_LOTE_GUIAS com Guia de Consulta (4.03.00)', () => {
     }
   });
 
-  it('o hash bate com um cálculo independente sobre o texto gerado', () => {
+  it('o hash bate com um cálculo independente sobre o conteúdo literal do texto gerado (item 148)', () => {
     const { xml, hash } = buildLoteGuiasMessage(input([guide(1), guide(2)]));
     const text = xml
       .replace(/^<\?xml[^>]*\?>/u, '')
       .replace(/<ans:epilogo>[\s\S]*<\/ans:epilogo>/u, '')
-      .replace(/<[^>]+>/gu, '')
-      .replace(/&lt;/gu, '<')
-      .replace(/&gt;/gu, '>')
-      .replace(/&amp;/gu, '&');
+      .replace(/<[^>]+>/gu, '');
     expect(hash).toBe(createHash('md5').update(Buffer.from(text, 'latin1')).digest('hex'));
   });
 

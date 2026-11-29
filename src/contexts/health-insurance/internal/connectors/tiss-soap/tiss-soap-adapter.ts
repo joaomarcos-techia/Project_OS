@@ -35,7 +35,11 @@ import {
 } from '../../../tiss/connector/connector';
 import { child, textAt, type XmlNode } from '../../../tiss/xml/reader';
 import type { TissXsdEngine } from '../../../tiss/xml/xsd-engine';
-import { OPERATOR_OPERATIONS, type OperatorOperation, type OperatorRequest } from '../operator-connector';
+import {
+  OPERATOR_OPERATIONS,
+  type OperatorOperation,
+  type OperatorRequest,
+} from '../operator-connector';
 import type { HomologatedTransport } from '../resolve-connector';
 import { guardedPost, isBlockedAddress } from './guarded-post';
 import { TISS_FAULTS, TISS_WS_OPERATIONS } from './operations';
@@ -43,10 +47,11 @@ import {
   buildWsRequest,
   firstText,
   parseSoapResponse,
-  tissWsHash,
+  tissWsHashMatches,
   TissSoapRequestError,
   type SoapVersion,
 } from './ws-message';
+import type { TissHashConvention } from '../../../tiss/xml/hash';
 
 export interface TissSoapConfig {
   /** Identificador do adaptador (resultado e tela), ex.: `tiss-soap:<registroANS>`. */
@@ -61,6 +66,11 @@ export interface TissSoapConfig {
   soapVersion: SoapVersion;
   /** Como a senha vai em `senhaPrestador`, conforme o manual da operadora (confirmado na homologação). */
   passwordEncoding: 'md5_hex' | 'plain';
+  /**
+   * Convenção do hash da mensagem (ver `tiss/xml/hash.ts`). Sem valor: a regra literal da ANS. `decoded` só quando a
+   * operadora o confirmar na homologação (pacote B5, pergunta 19). O texto enviado é o mesmo nas duas.
+   */
+  hashConvention?: TissHashConvention;
   /** A operadora deduplica envios repetidos? Só então lote, solicitação e recurso são repetidos após falha. */
   deduplicatesSubmissions: boolean;
   timeoutMs?: number;
@@ -108,13 +118,21 @@ function checkEndpoint(raw: string, allowLoopbackHttp: boolean): URL {
   } catch {
     throw new TissSoapConfigError('endereço de webservice inválido');
   }
-  if (url.username || url.password) throw new TissSoapConfigError('endereço de webservice com usuário ou senha embutidos');
-  if (url.protocol !== 'https:' && !(allowLoopbackHttp && url.protocol === 'http:' && LOOPBACK.has(url.hostname))) {
+  if (url.username || url.password)
+    throw new TissSoapConfigError('endereço de webservice com usuário ou senha embutidos');
+  if (
+    url.protocol !== 'https:' &&
+    !(allowLoopbackHttp && url.protocol === 'http:' && LOOPBACK.has(url.hostname))
+  ) {
     throw new TissSoapConfigError('o webservice da operadora precisa de HTTPS');
   }
   // IP literal de rede interna é recusado já na configuração; nomes são conferidos na conexão.
   const literal = url.hostname.replace(/^\[|\]$/gu, '');
-  if (isIP(literal) && isBlockedAddress(literal) && !(allowLoopbackHttp && LOOPBACK.has(url.hostname))) {
+  if (
+    isIP(literal) &&
+    isBlockedAddress(literal) &&
+    !(allowLoopbackHttp && LOOPBACK.has(url.hostname))
+  ) {
     throw new TissSoapConfigError('o webservice da operadora não pode apontar para rede interna');
   }
   return url;
@@ -129,26 +147,40 @@ function nodeAt(n: XmlNode | undefined, path: string): XmlNode | undefined {
 }
 const INVALID: ConnectorOutcome = { kind: 'unavailable', reason: 'invalid_response' };
 
-export function createTissSoapTransport(config: TissSoapConfig, deps: TissSoapDeps): HomologatedTransport {
+export function createTissSoapTransport(
+  config: TissSoapConfig,
+  deps: TissSoapDeps,
+): HomologatedTransport {
   const endpoints = new Map<OperatorOperation, URL>();
   for (const op of OPERATOR_OPERATIONS) {
     const raw = config.endpoints[op];
     if (raw) endpoints.set(op, checkEndpoint(raw, config.allowLoopbackHttp === true));
   }
-  if (endpoints.size === 0) throw new TissSoapConfigError('nenhuma operação com endereço homologado');
-  if (!/^\d{6}$/u.test(config.registroANS)) throw new TissSoapConfigError('registro ANS da operadora inválido');
+  if (endpoints.size === 0)
+    throw new TissSoapConfigError('nenhuma operação com endereço homologado');
+  if (!/^\d{6}$/u.test(config.registroANS))
+    throw new TissSoapConfigError('registro ANS da operadora inválido');
   // R61: o envio roda dentro da janela do cron compartilhado. Uma configuração de operadora
   // não pode esticar a chamada além do teto; ela é recusada na homologação, não cortada em silêncio.
   if (
     config.timeoutMs !== undefined &&
-    !(Number.isInteger(config.timeoutMs) && config.timeoutMs > 0 && config.timeoutMs <= CONNECTOR_TIMEOUT_MAX_MS)
+    !(
+      Number.isInteger(config.timeoutMs) &&
+      config.timeoutMs > 0 &&
+      config.timeoutMs <= CONNECTOR_TIMEOUT_MAX_MS
+    )
   ) {
-    throw new TissSoapConfigError(`tempo limite do webservice precisa ser de até ${CONNECTOR_TIMEOUT_MAX_MS / 1000} s`);
+    throw new TissSoapConfigError(
+      `tempo limite do webservice precisa ser de até ${CONNECTOR_TIMEOUT_MAX_MS / 1000} s`,
+    );
   }
   const post = deps.post ?? guardedPost;
   const maxResponseBytes = config.maxResponseBytes ?? 16 * 1024 * 1024;
   // Por pedido: o que conferir na resposta (lote enviado). Nunca guarda o envelope.
-  const pending = new WeakMap<ConnectorRequest, { operation: OperatorOperation; numeroLote: string | null }>();
+  const pending = new WeakMap<
+    ConnectorRequest,
+    { operation: OperatorOperation; numeroLote: string | null }
+  >();
 
   async function interpret(
     operation: OperatorOperation,
@@ -158,9 +190,11 @@ export function createTissSoapTransport(config: TissSoapConfig, deps: TissSoapDe
   ): Promise<ConnectorOutcome> {
     const op = TISS_WS_OPERATIONS[operation];
     const parsed = parseSoapResponse(bytes, config.soapVersion);
-    if (parsed.kind === 'invalid') return status >= 500 ? { kind: 'unavailable', reason: 'server_error' } : INVALID;
+    if (parsed.kind === 'invalid')
+      return status >= 500 ? { kind: 'unavailable', reason: 'server_error' } : INVALID;
     if (parsed.kind === 'fault') {
-      if (!parsed.fault || parsed.fault === 'ErroInesperadoServidor') return { kind: 'unavailable', reason: 'server_error' };
+      if (!parsed.fault || parsed.fault === 'ErroInesperadoServidor')
+        return { kind: 'unavailable', reason: 'server_error' };
       return { kind: 'rejected', code: parsed.fault, message: TISS_FAULTS[parsed.fault] };
     }
     if (status < 200 || status >= 300) return { kind: 'unavailable', reason: 'server_error' };
@@ -174,12 +208,22 @@ export function createTissSoapTransport(config: TissSoapConfig, deps: TissSoapDe
       return INVALID;
     }
     if (!validation.valid) return INVALID;
-    if (textAt(el, 'hash')?.toLowerCase() !== tissWsHash(el)) return INVALID;
+    if (!tissWsHashMatches(el, textAt(el, 'hash'))) return INVALID;
     const cab = child(el, 'cabecalho');
     if (textAt(cab, 'origem/registroANS') !== config.registroANS) return INVALID;
-    const receipt = { element: el.name, xml: new Uint8Array(parsed.document), sha256: sha256(parsed.document) };
+    const receipt = {
+      element: el.name,
+      xml: new Uint8Array(parsed.document),
+      sha256: sha256(parsed.document),
+    };
     const falha = textAt(cab, 'falhaNegocio');
-    if (falha) return { kind: 'rejected', code: falha, message: `A operadora recusou a transação (código ${falha}).`, receipt };
+    if (falha)
+      return {
+        kind: 'rejected',
+        code: falha,
+        message: `A operadora recusou a transação (código ${falha}).`,
+        receipt,
+      };
     const content = child(el, op.response.content);
     const choice = content?.children[0];
     if (!content || !choice) return INVALID;
@@ -226,7 +270,9 @@ export function createTissSoapTransport(config: TissSoapConfig, deps: TissSoapDe
         const headers: Record<string, string> =
           config.soapVersion === '1.1'
             ? { 'Content-Type': 'text/xml; charset=ISO-8859-1', SOAPAction: `"${action}"` }
-            : { 'Content-Type': `application/soap+xml; charset=ISO-8859-1${action ? `; action="${action}"` : ''}` };
+            : {
+                'Content-Type': `application/soap+xml; charset=ISO-8859-1${action ? `; action="${action}"` : ''}`,
+              };
         // Destino recusado (rede interna) vira falha de transporte: nada sai e o manual segue valendo.
         const res = await post(url, {
           headers,
@@ -247,12 +293,18 @@ export function createTissSoapTransport(config: TissSoapConfig, deps: TissSoapDe
     operations: new Set(endpoints.keys()),
     async submit(request: OperatorRequest): Promise<ConnectorOutcome> {
       if (request.insurerId !== config.insurerId) {
-        throw new TissSoapRequestError('WRONG_OPERATOR', 'pedido de outra operadora neste adaptador');
+        throw new TissSoapRequestError(
+          'WRONG_OPERATOR',
+          'pedido de outra operadora neste adaptador',
+        );
       }
       const op = TISS_WS_OPERATIONS[request.operation];
       if (!endpoints.has(request.operation)) return { kind: 'not_configured' };
       if (!request.xml) {
-        throw new TissSoapRequestError('MISSING_CONTENT', `a operação ${request.operation} exige a mensagemTISS validada`);
+        throw new TissSoapRequestError(
+          'MISSING_CONTENT',
+          `a operação ${request.operation} exige a mensagemTISS validada`,
+        );
       }
       const credential = await deps.credentials();
       if (!credential) return { kind: 'not_configured' };
@@ -267,11 +319,15 @@ export function createTissSoapTransport(config: TissSoapConfig, deps: TissSoapDe
         login: credential.login,
         senhaPrestador,
         soapVersion: config.soapVersion,
+        hashConvention: config.hashConvention ?? 'literal',
       });
       const validation = await deps.xsd.validate({ bytes: built.document });
       if (!validation.valid) {
         // Mensagens do motor já mascaram valores; a senha nunca aparece.
-        throw new TissSoapRequestError('XSD', `o pedido não passa no XSD do webservice: ${validation.errors.slice(0, 3).join('; ')}`);
+        throw new TissSoapRequestError(
+          'XSD',
+          `o pedido não passa no XSD do webservice: ${validation.errors.slice(0, 3).join('; ')}`,
+        );
       }
       const connectorRequest: ConnectorRequest = {
         insurerId: request.insurerId,
@@ -284,4 +340,3 @@ export function createTissSoapTransport(config: TissSoapConfig, deps: TissSoapDe
     },
   };
 }
-

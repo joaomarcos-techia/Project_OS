@@ -51,25 +51,23 @@ function assertLatin1(text: string, path: string): void {
 }
 
 /**
- * Texto de folha sem nenhum caractere que exija entidade no XML. Motivo (28/11/2026, validação independente pelo
- * validador web Salutem): ele calcula o hash do epílogo sobre o texto CRU (`&amp;` literal), enquanto o Qoro e o Voa
- * calculam sobre o valor decodificado. Com `&`, `<` ou `>` num texto livre, a mesma guia teria dois hashes conforme a
- * leitura da operadora, e uma delas recusaria o arquivo. Sem entidades, as duas leituras dão o mesmo hash. A troca
- * preserva o tamanho (o limite do campo no XSD continua valendo): `&` → `e`, `<` → `(`, `>` → `)`.
+ * Forma LITERAL de um texto de folha no arquivo. O VALOR nunca muda: `SpO2 < 90%` continua `SpO2 < 90%` para quem lê o
+ * XML; a entidade é só a forma obrigatória de escrever o caractere. Só `&` e `<` exigem entidade no XML 1.0; `>` só
+ * dentro da sequência `]]>`. Quanto menos entidades, menos o hash literal (regra da ANS, abaixo) difere do hash do valor
+ * decodificado: com `>` cru, `Glicemia > 200` dá o mesmo hash nas duas leituras.
+ *
+ * Histórico (A1, 29/11/2026): até o `66b29b11` o gerador TROCAVA `&`, `<` e `>` por `e`, `(` e `)` para igualar as duas
+ * leituras do hash. Isso mudava o sentido de texto clínico (`SpO2 < 90%` virava `SpO2 ( 90%`) e foi removido.
  */
-export function tissText(text: string): string {
-  return text.replace(/&/gu, 'e').replace(/</gu, '(').replace(/>/gu, ')');
-}
-
-function escapeText(text: string): string {
-  return text.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');
+export function escapeTissText(text: string): string {
+  return text.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/\]\]>/gu, ']]&gt;');
 }
 
 function serialize(el: XmlElement, path: string, out: string[]): void {
   const here = `${path}/${el.name}`;
   if (el.text !== undefined) {
     assertLatin1(el.text, here);
-    out.push(`<${PREFIX}:${el.name}>${escapeText(tissText(el.text))}</${PREFIX}:${el.name}>`);
+    out.push(`<${PREFIX}:${el.name}>${escapeTissText(el.text)}</${PREFIX}:${el.name}>`);
     return;
   }
   out.push(`<${PREFIX}:${el.name}>`);
@@ -96,9 +94,17 @@ export function toLatin1Bytes(xml: string): Buffer {
   return Buffer.from(xml, 'latin1');
 }
 
-/** Valores das folhas em ordem de documento, opcionalmente pulando subárvores. */
+/** Valores (decodificados, exatamente os recebidos) das folhas em ordem de documento, opcionalmente pulando subárvores. */
 export function leafValuesInOrder(el: XmlElement, skip: ReadonlySet<string> = new Set()): string[] {
   if (skip.has(el.name)) return [];
-  if (el.text !== undefined) return [tissText(el.text)];
+  if (el.text !== undefined) return [el.text];
   return (el.children ?? []).flatMap((child) => leafValuesInOrder(child, skip));
+}
+
+/** Conteúdo LITERAL das folhas (como está escrito no arquivo, com as entidades), em ordem de documento. */
+export function leafLiteralsInOrder(
+  el: XmlElement,
+  skip: ReadonlySet<string> = new Set(),
+): string[] {
+  return leafValuesInOrder(el, skip).map(escapeTissText);
 }

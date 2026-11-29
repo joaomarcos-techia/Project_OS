@@ -9,7 +9,7 @@
  */
 import { consultaGuideElement, type ConsultaGuideData } from '../guides/consulta';
 import { spSadtGuideElement, type SpSadtGuideData } from '../guides/sp-sadt';
-import { tissEpilogueHash } from '../xml/hash';
+import { hashDependsOnConvention, tissEpilogueHash } from '../xml/hash';
 import { leaf, node, serializeDocument, toLatin1Bytes, type XmlElement } from '../xml/tree';
 
 export const TISS_MAX_GUIDES_PER_BATCH = 100;
@@ -48,8 +48,13 @@ export interface BuiltTissMessage {
   xml: string;
   /** Bytes ISO-8859-1 para gravar ou enviar. */
   bytes: Buffer;
-  /** Hash MD5 do epílogo. */
+  /** Hash MD5 do epílogo (regra literal da ANS). */
   hash: string;
+  /**
+   * Algum texto tem `&` ou `<`: o texto vai íntegro, mas uma operadora que calcule o hash sobre o valor decodificado
+   * chegaria a outro hash. Só informativo (auditoria da exportação); nunca troca o texto.
+   */
+  hashDependsOnConvention: boolean;
 }
 
 function guideElements(lote: BatchGuides): XmlElement[] {
@@ -103,8 +108,14 @@ export function assembleLoteGuiasMessage(
     ]),
   ];
   // O hash cobre cabeçalho e corpo; o epílogo entra depois, com ele.
-  const hash = tissEpilogueHash(node('mensagemTISS', body));
+  const unsigned = node('mensagemTISS', body);
+  const hash = tissEpilogueHash(unsigned);
   const message = node('mensagemTISS', [...body, node('epilogo', [leaf('hash', hash)])]);
   const xml = serializeDocument(message);
-  return { xml, bytes: toLatin1Bytes(xml), hash };
+  return {
+    xml,
+    bytes: toLatin1Bytes(xml),
+    hash,
+    hashDependsOnConvention: hashDependsOnConvention(unsigned),
+  };
 }

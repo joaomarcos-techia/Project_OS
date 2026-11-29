@@ -33,12 +33,40 @@ Nenhum dado real foi enviado: o corpus é gerado pelo construtor do Qoro com ide
 (`registroANS` 123456, carteira `0000000000000001`, CNES 9999999, "Profissional Teste"), sem credencial.
 Validação estrutural, por qualquer ferramenta, **não** garante o aceite de uma operadora específica.
 
-**Achado A1 (corrigido em `7df7aa9c`):** o Salutem calcula o hash do epílogo sobre o texto CRU (`&amp;` literal); o
-Qoro e o Voa, sobre o valor decodificado. Uma guia com `&`, `<` ou `>` em texto livre teria dois hashes conforme a
-leitura da operadora. Correção: `tissText` troca `&`→`e`, `<`→`(`, `>`→`)` antes de serializar e de calcular o hash
-(preserva o tamanho do campo), então o arquivo nunca tem entidade e as duas leituras dão o mesmo hash. O V1e
-regenerado fecha o hash no Salutem. **Resíduo:** a mensagem do webservice (SOAP) não é normalizada, porque leva a
-senha do prestador; uma senha com `&` reabre a ambiguidade (pergunta à operadora no pacote B5).
+**Achado A1 — revisto em 29/11/2026 (fidelidade clínica).** O Salutem calcula o hash do epílogo sobre o conteúdo
+literal (`&amp;` como está no arquivo); o Qoro e o Voa calculavam sobre o valor decodificado. A primeira correção
+(`7df7aa9c`, `tissText`) trocava `&`→`e`, `<`→`(`, `>`→`)` no texto antes de gerar o XML: igualava os hashes, mas
+**mudava o sentido de texto clínico** (`SpO2 < 90%` virava `SpO2 ( 90%`). Foi **removida**. A correção definitiva:
+
+- **Regra oficial lida na fonte.** O Componente Organizacional de setembro/2026, item 148, manda considerar o conteúdo
+  das tags "de forma literal, desde o primeiro caracter à esquerda até o último caracter à direita, sem qualquer
+  inserção, supressão, modificação ou ajuste", em ISO-8859-1. O documento técnico da ANS sobre o mesmo cálculo (Radar
+  TISS 2011) inclui expressamente as "seqüências de escape" nesse conteúdo. O Qoro passou a calcular o hash sobre o
+  **conteúdo literal** (a leitura do Salutem).
+- **Texto íntegro.** O valor de todo campo vai ao XML sem troca. Só `&` e `<` viram entidade, porque o XML exige; `>`
+  fica cru (só `]]>` vira `]]&gt;`), então `Glicemia > 200` dá o mesmo hash nas duas leituras. Caractere fora do
+  ISO-8859-1 (ex.: `≤`) continua **erro claro com o campo**, para correção supervisionada; nunca troca em silêncio.
+- **Campos afetados** (qualquer folha de texto; os de conteúdo clínico em negrito): **`indicacaoClinica`** (SP/SADT e
+  solicitação), **`observacao`** (consulta, SP/SADT, solicitação), **`descricaoProcedimento`**, **`justificativaItem`,
+  `justificativaGuia`, `justificativaProtocolo`** (recurso de glosa); administrativos: `nomeProfissional`, `nomeProf`,
+  `nomeContratado`, `nomeContratadoSolicitante`, `nomeOperadora`. Campos codificados (`indicacaoAcidente`,
+  `motivoEncerramento`, datas, valores, códigos) não têm esses caracteres.
+- **Convenção explícita por integração.** `tissEpilogueHash(msg, 'literal' | 'decoded')`: o padrão é `literal`;
+  `decoded` só por configuração da integração SOAP de uma operadora que o confirme na homologação
+  (`TissSoapConfig.hashConvention`, pergunta 19 do pacote B5). Arquivo RECEBIDO de operadora (demonstrativo, resposta
+  do webservice) é conferido pelas duas leituras e o resultado diz qual bateu; arquivo do próprio Qoro, só pela regra
+  da ANS. A exportação do lote registra na auditoria `hashDependsOnConvention` quando algum texto tem `&` ou `<`.
+- **Provas (29/11):** 8 textos clínicos de regressão (`SpO2 < 90%`, `Glicemia > 200 mg/dL`, `Dose < 5 mg`, `A & B`,
+  `]]>`…) voltam idênticos da leitura do XML e o hash confere pela regra literal (`xml.test.ts`); o mesmo pelo
+  webservice, com o XSD do webservice (`tiss-soap.test.ts`). Corpus regenerado (só o V1e mudou): libxml2 38/38 e
+  14/14, .NET 38/38, **Salutem 52/52** (V1e em Latin-1: XSD e hash aceitos). Sondas
+  `evidence/local-2026-11-29/a1-fidelidade` (observação, indicação clínica e descrição com `<`, `>` e `&`): os 3
+  arquivos do gerador passam no XSD (libxml2) e no **Salutem com hash aceito**; os 3 controles com o hash da leitura
+  decodificada são **recusados no hash** pelo Salutem, o que prova a convenção literal dele. A Voa (decodifica) acusa
+  o hash do V1e: registrado como divergência de convenção (`hashConventionDivergences`), fora da contagem 36/36.
+- **Resíduo:** qual convenção cada operadora usa só ela confirma (pacote B5, pergunta 19). A biblioteca comunitária
+  `tiss-hash` (PyPI) afirma, sem fonte pública, que o MD5 usaria UTF-8; o texto oficial diz ISO-8859-1, que o Qoro
+  segue e o Salutem e a Voa confirmam. Também vai como pergunta à operadora.
 
 ## 3. Matriz substitutiva
 
@@ -46,11 +74,12 @@ senha do prestador; uma senha com `&` reabre a ambiguidade (pergunta à operador
 | --- | --- | --- | --- | --- | --- | --- |
 | Estrutura XML | libxml2 (`xmllint-wasm` 5.3.0, integridade do lockfile) | `7df7aa9c` | corpus c1 (38) + c2 (14) | 0 divergência da expectativa | `data/tiss/corpus/4.03.00/c*/XSD_RESULTS.json`; `validate-xsd.ts` | — |
 | Estrutura XML, 2º motor | .NET `System.Xml.Schema` 4.0.30319.42000 | `7df7aa9c` | c1 (38), c2 (14) | 0 divergência | `XSD_RESULTS_DOTNET.json`; `validate-xsd-dotnet.ps1` | — |
-| Estrutura e hash, 3º | Voa `tiss` 0.5.0 (lxml/libxml2) | `7df7aa9c` | c1 (38) | XSD 38/38, hash 37/37 | `VOA_RESULTS.json`; CI `convenios-voa-tiss.yml` (PASS no `5417e3ea`) | mesmo motor de base (libxml2); falso positivo conhecido no `reducaoAcrescimo` |
+| Estrutura e hash, 3º | Voa `tiss` 0.5.0 (lxml/libxml2) | `7df7aa9c` | c1 (38) | XSD 38/38, hash 36/36 + 1 divergência de convenção (V1e: a Voa decodifica; a ANS manda o literal, A1) | `VOA_RESULTS.json`; CI `convenios-voa-tiss.yml` (PASS no `5417e3ea`) | mesmo motor de base (libxml2); falso positivo conhecido no `reducaoAcrescimo` |
 | Independência web | Salutem (API pública) | corpus do `7df7aa9c` | 52 arquivos | XSD 52/52; hash ok em Latin-1 | `evidence/local-2026-11-28/validacao-web/SALUTEM_RESULTS.json` | motor do servidor não declarado; não confere conteúdo |
 | Negativos estruturais | os 3 motores + Salutem | idem | 16 arquivos | todos recusados: obrigatório ausente (N14), domínio (N08, N09, R06, G06), tamanho (N07, N12, R03), formato (N06, N13, G05), casas decimais (N16a), namespace (M19), truncado (M21), lote misto ou acima de 100 (N23, N05) | idem | — |
 | Semântica (ANS/TUSS) | validador do Qoro + TUSS 202609 | `7df7aa9c` | 21 arquivos com defeito de conteúdo | todos recusados pelo Qoro: TUSS inexistente e vencido, valor negativo, datas, senha vencida, DV de CPF e CNPJ, operadora diferente do destino, guia duplicada, versão 4.02.00, terapia sem indicação, quantidade, procedimento repetido, total divergente, justificativa curta, forma trocada | `corpus.test.ts`, suíte TISS 525 testes | as regras próprias de cada operadora não são conhecidas |
 | Hash e codificação | Qoro + Voa + Salutem | idem | M20, M17, V18 | hash errado e UTF-8 declarado como ISO detectados; acento Latin-1 correto | idem | convenção de entidades: A1 |
+| Fidelidade clínica (A1, 29/11) | Qoro (regra literal, item 148) + libxml2 + Salutem | working tree de 29/11 (ver commit A1) | 8 textos clínicos de regressão, 3 sondas + 3 controles, corpus 52 | texto lido de volta idêntico; hash literal aceito pelo Salutem; controle decodificado recusado; XSD válido | `xml.test.ts`, `tiss-soap.test.ts`, `evidence/local-2026-11-29/a1-fidelidade`, `evidence/local-2026-11-29/validacao-web` | convenção de cada operadora: B5 |
 | Comunicação (SOAP/WSDL) | operadora stub P6.5 (`stub-operator.ts`), XSD oficial do webservice | CI do `5417e3ea` | 7 operações | envelope válido, `tissFault` (login, hash, schema), recusa de negócio, tempo esgotado sem reenvio do envio, reenvio só com deduplicação declarada, circuito por operadora, resposta adulterada nunca aceita, rede interna recusada | `tiss-soap.test.ts` (50 testes), `health-insurance-batch-connector-db.ts` | WSDL e URL reais de cada operadora |
 | Backend | Vitest | `5417e3ea` | suíte inteira | ver CI | `ci.yml` | — |
 | Banco | Postgres descartável do runner | `5417e3ea` | 45 harnesses + 24 legados | ver CI | `convenios-synthetic-db*.yml` | — |

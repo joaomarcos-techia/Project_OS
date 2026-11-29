@@ -20,7 +20,8 @@
 import { createHash } from 'node:crypto';
 
 import { child, readTissXml, type XmlNode } from '../../../tiss/xml/reader';
-import { TISS_NAMESPACE } from '../../../tiss/xml/tree';
+import type { TissHashConvention } from '../../../tiss/xml/hash';
+import { escapeTissText, TISS_NAMESPACE } from '../../../tiss/xml/tree';
 import { TISS_FAULTS, type TissFault, type TissWsOperation } from './operations';
 
 export const SOAP_ENVELOPE_NS = {
@@ -49,23 +50,43 @@ export class TissSoapRequestError extends Error {
 
 const SKIP_IN_HASH = new Set(['hash', 'Signature', 'Signatures']);
 
-/** Valores das folhas em ordem de documento (a regra do hash TISS), pulando hash e assinatura. */
+/** Valores (decodificados) das folhas em ordem de documento, pulando hash e assinatura. */
 export function leafValues(n: XmlNode): string[] {
   if (SKIP_IN_HASH.has(n.name)) return [];
   if (n.children.length === 0) return n.text === '' ? [] : [n.text];
   return n.children.flatMap(leafValues);
 }
 
-export function tissWsHash(n: XmlNode): string {
-  return createHash('md5').update(Buffer.from(leafValues(n).join(''), 'latin1')).digest('hex');
+/**
+ * Hash da mensagem do webservice, pela mesma regra do epílogo (`tiss/xml/hash.ts`): por padrão sobre o conteúdo LITERAL
+ * das folhas, exatamente como `canonicalWsDocument` as escreve; `decoded` só por configuração explícita da operadora.
+ */
+export function tissWsHash(n: XmlNode, convention: TissHashConvention = 'literal'): string {
+  const values = leafValues(n);
+  const parts = convention === 'literal' ? values.map(escapeTissText) : values;
+  return createHash('md5')
+    .update(Buffer.from(parts.join(''), 'latin1'))
+    .digest('hex');
 }
 
-const escapeText = (t: string) => t.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');
+/**
+ * Hash de uma RESPOSTA da operadora: o documento foi lido (entidades decodificadas) e regravado; vale a regra literal
+ * ou a decodificada. Conteúdo alterado não bate em nenhuma das duas.
+ */
+export function tissWsHashMatches(n: XmlNode, declared: string | null | undefined): boolean {
+  const d = declared?.trim().toLowerCase();
+  return !!d && (d === tissWsHash(n, 'literal') || d === tissWsHash(n, 'decoded'));
+}
+
+const escapeText = escapeTissText;
 
 function assertLatin1(text: string): void {
   for (const ch of text) {
     if (ch.codePointAt(0)! > 0xff) {
-      throw new TissSoapRequestError('INVALID_LOGIN', 'caractere fora do ISO-8859-1 na mensagem do webservice');
+      throw new TissSoapRequestError(
+        'INVALID_LOGIN',
+        'caractere fora do ISO-8859-1 na mensagem do webservice',
+      );
     }
   }
 }
@@ -115,12 +136,17 @@ export function buildWsRequest(args: {
   login: string;
   senhaPrestador: string;
   soapVersion: SoapVersion;
+  /** Convenção do hash da operadora; sem configuração explícita, a regra literal da ANS. */
+  hashConvention?: TissHashConvention;
 }): WsRequest {
   let root: XmlNode;
   try {
     root = readTissXml(args.mensagem);
   } catch {
-    throw new TissSoapRequestError('NOT_TISS_MESSAGE', 'o XML de entrada não é uma mensagem TISS legível');
+    throw new TissSoapRequestError(
+      'NOT_TISS_MESSAGE',
+      'o XML de entrada não é uma mensagem TISS legível',
+    );
   }
   if (root.name !== 'mensagemTISS') {
     throw new TissSoapRequestError('NOT_TISS_MESSAGE', 'o XML de entrada não é uma mensagemTISS');
@@ -134,20 +160,35 @@ export function buildWsRequest(args: {
     );
   }
   if (child(cabecalho, 'Padrao')?.text.trim() !== '4.03.00') {
-    throw new TissSoapRequestError('UNSUPPORTED_VERSION', 'o webservice homologado é o da versão 4.03.00');
+    throw new TissSoapRequestError(
+      'UNSUPPORTED_VERSION',
+      'o webservice homologado é o da versão 4.03.00',
+    );
   }
   if (child(child(cabecalho, 'destino'), 'registroANS')?.text.trim() !== args.registroANS) {
     // Mensagem de uma operadora pelo adaptador de outra: nada sai.
     throw new TissSoapRequestError('WRONG_OPERATOR', 'a mensagem é destinada a outra operadora');
   }
   const contents = child(root, 'prestadorParaOperadora')?.children ?? [];
-  const source = contents.length === 1 && contents[0]!.name === args.operation.source ? contents[0]! : null;
+  const source =
+    contents.length === 1 && contents[0]!.name === args.operation.source ? contents[0]! : null;
   if (!source) {
-    throw new TissSoapRequestError('MISSING_CONTENT', `a mensagem não traz ${args.operation.source}`);
+    throw new TissSoapRequestError(
+      'MISSING_CONTENT',
+      `a mensagem não traz ${args.operation.source}`,
+    );
   }
-  if (!args.login || args.login.length > 20 || !args.senhaPrestador || args.senhaPrestador.length > 32) {
+  if (
+    !args.login ||
+    args.login.length > 20 ||
+    !args.senhaPrestador ||
+    args.senhaPrestador.length > 32
+  ) {
     // `st_texto20` e `st_texto32`: fora disso a operadora recusaria no XSD.
-    throw new TissSoapRequestError('INVALID_LOGIN', 'o login da operadora não cabe no cabeçalho TISS');
+    throw new TissSoapRequestError(
+      'INVALID_LOGIN',
+      'o login da operadora não cabe no cabeçalho TISS',
+    );
   }
   const header = elementNode('cabecalho', [
     ...cabecalho!.children.filter((c) => c.name !== 'loginSenhaPrestador'),
@@ -161,7 +202,7 @@ export function buildWsRequest(args: {
   const element = elementNode(args.operation.request.element, [
     header,
     content,
-    leafNode('hash', tissWsHash(unsigned)),
+    leafNode('hash', tissWsHash(unsigned, args.hashConvention ?? 'literal')),
   ]);
   const document = canonicalWsDocument(element);
   const inner = document.toString('latin1').replace(/^<\?xml[^?]*\?>/u, '');
@@ -208,7 +249,9 @@ function boundToTissNamespace(text: string, localName: string): boolean {
   const prefix = open[1];
   const upTo = text.slice(0, open.index + open[0].length + 2048);
   const ns = TISS_NAMESPACE.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&');
-  const decl = prefix ? new RegExp(`xmlns:${prefix}\\s*=\\s*["']${ns}["']`, 'u') : new RegExp(`xmlns\\s*=\\s*["']${ns}["']`, 'u');
+  const decl = prefix
+    ? new RegExp(`xmlns:${prefix}\\s*=\\s*["']${ns}["']`, 'u')
+    : new RegExp(`xmlns\\s*=\\s*["']${ns}["']`, 'u');
   return decl.test(upTo);
 }
 

@@ -58,8 +58,11 @@
     "xsdEvaluated": 38,
     "xsdAgreement": 38,
     "hashEvaluated": 37,
-    "hashAgreement": 37,
-    "agreeValid": 12,
+    "hashAgreement": 36,
+    "hashConventionDivergences": [
+      "V1e-consulta-opcionais-valor-maximo"
+    ],
+    "agreeValid": 11,
     "agreeRejected": 15,
     "falsePositives": [
       "V2c-sadt-itens-variados"
@@ -95,6 +98,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -130,6 +135,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -165,6 +172,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -200,6 +209,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -221,7 +232,7 @@
     {
       "id": "V1e-consulta-opcionais-valor-maximo",
       "file": "V1e-consulta-opcionais-valor-maximo.xml",
-      "sha256": "72a552d143179e2e373089091c4ad07cdea2fef57c7b7c560fcf933323f4fcae",
+      "sha256": "e7420bbb452f94682740b308b77e9c56dc7d91f59d1cba69bdb44acdf3f7ba18",
       "expected": "valid",
       "rejectedBy": [],
       "qoroIssues": [],
@@ -234,24 +245,28 @@
       },
       "hash": {
         "evaluated": true,
-        "voaMismatch": false,
+        "voaMismatch": true,
+        "literalRuleOk": true,
+        "conventionDivergence": true,
         "agree": true
       },
       "voa": {
-        "valid": true,
+        "valid": false,
         "version": "4.03.00",
         "xsdValid": true,
         "xsdEvaluated": true,
         "hashEvaluated": true,
-        "hashMismatch": false,
+        "hashMismatch": true,
         "encodingIssue": false,
         "malformed": false,
         "versionIssue": false,
-        "errorCodes": [],
+        "errorCodes": [
+          "lote.hash_divergente"
+        ],
         "warningCodes": [],
         "ruleErrorCodes": []
       },
-      "outcome": "concorda: válido"
+      "outcome": "divergência de convenção do hash (Voa decodifica; a ANS manda o conteúdo literal)"
     },
     {
       "id": "V4-consulta-lote-100-guias",
@@ -270,6 +285,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -305,6 +322,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -340,6 +359,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -375,6 +396,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -410,6 +433,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -451,6 +476,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -486,6 +513,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -521,6 +550,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -561,6 +592,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -603,6 +636,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -645,6 +680,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -689,6 +726,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -731,6 +770,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -773,6 +814,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -815,6 +858,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -857,6 +902,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -898,6 +945,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -937,6 +986,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -976,6 +1027,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -1015,6 +1068,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -1054,6 +1109,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -1093,6 +1150,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -1132,6 +1191,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -1175,6 +1236,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -1214,6 +1277,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -1253,6 +1318,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -1292,6 +1359,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -1338,6 +1407,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -1377,6 +1448,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -1417,6 +1490,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": true,
+        "literalRuleOk": false,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -1456,6 +1531,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": false,
+        "literalRuleOk": true,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -1495,6 +1572,8 @@
       "hash": {
         "evaluated": true,
         "voaMismatch": true,
+        "literalRuleOk": false,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {
@@ -1535,6 +1614,8 @@
       "hash": {
         "evaluated": false,
         "voaMismatch": false,
+        "literalRuleOk": false,
+        "conventionDivergence": false,
         "agree": true
       },
       "voa": {

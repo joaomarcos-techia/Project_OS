@@ -1,0 +1,61 @@
+{
+  "engine": "https://validador.sistemasalutem.com.br/api/validate",
+  "xsdVersionId": "97ab202e-bf01-45cf-8c7f-f89a2c2e91de",
+  "date": "2026-11-29T15:02:42.440Z",
+  "rows": [
+    {
+      "file": "A1-consulta-observacao.decoded.xml",
+      "sha256": "23815580f63b2eb3c2e08866c6039c1b35a364272bd7eee291b98431c3c6d934",
+      "http": 200,
+      "isValid": true,
+      "hashValid": false,
+      "errorCount": 0,
+      "errors": []
+    },
+    {
+      "file": "A1-consulta-observacao.literal.xml",
+      "sha256": "e50f431ec2071386ac98faccaafe1bbf582dba7b0a35b38a1e97340c6d035577",
+      "http": 200,
+      "isValid": true,
+      "hashValid": true,
+      "errorCount": 0,
+      "errors": []
+    },
+    {
+      "file": "A1-sadt-descricao-procedimento.decoded.xml",
+      "sha256": "256babbd9336efcef088066d2622af35c02fa2e6fd926b955484b9e765891c4b",
+      "http": 200,
+      "isValid": true,
+      "hashValid": false,
+      "errorCount": 0,
+      "errors": []
+    },
+    {
+      "file": "A1-sadt-descricao-procedimento.literal.xml",
+      "sha256": "9317356b072a4564d85d8d07a82631e9032ba86b57dd984c4d96ae589b397a12",
+      "http": 200,
+      "isValid": true,
+      "hashValid": true,
+      "errorCount": 0,
+      "errors": []
+    },
+    {
+      "file": "A1-sadt-indicacao-clinica.decoded.xml",
+      "sha256": "4d979ba00fe161e6c0226e85fa78d4d908ada76fbbab80a7e40785ecf4a1c759",
+      "http": 200,
+      "isValid": true,
+      "hashValid": false,
+      "errorCount": 0,
+      "errors": []
+    },
+    {
+      "file": "A1-sadt-indicacao-clinica.literal.xml",
+      "sha256": "b5fcf3b1b73d9e3a45a1ecd3d5aad44093a96182bfb6583cbb4d8e10250097b6",
+      "http": 200,
+      "isValid": true,
+      "hashValid": true,
+      "errorCount": 0,
+      "errors": []
+    }
+  ]
+}

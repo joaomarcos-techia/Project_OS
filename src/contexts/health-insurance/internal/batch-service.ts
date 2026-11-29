@@ -107,7 +107,10 @@ async function loadTussLookups(
   const byVersion = new Map<string, Set<string>>();
   for (const u of uses) {
     if (u.table !== '22') continue;
-    byVersion.set(u.terminologyVersion, (byVersion.get(u.terminologyVersion) ?? new Set()).add(u.code));
+    byVersion.set(
+      u.terminologyVersion,
+      (byVersion.get(u.terminologyVersion) ?? new Set()).add(u.code),
+    );
   }
   const out = new Map<string, TerminologyLookup>();
   for (const [version, codes] of byVersion) {
@@ -126,7 +129,13 @@ async function loadTussLookups(
         implantationEndsOn: tissTerms.implantationEndsOn,
       })
       .from(tissTerms)
-      .where(and(eq(tissTerms.versionId, v.id), eq(tissTerms.tableCode, '22'), inArray(tissTerms.code, [...codes])));
+      .where(
+        and(
+          eq(tissTerms.versionId, v.id),
+          eq(tissTerms.tableCode, '22'),
+          inArray(tissTerms.code, [...codes]),
+        ),
+      );
     out.set(version, inMemoryLookup(version, { '22': rows }));
   }
   return out;
@@ -162,7 +171,10 @@ export async function createBatchInTx(
     .limit(1);
   const max = insurerRules(ins?.settings).maxGuidesPerBatch;
   if (args.guideIds.length > max) {
-    throw new BatchRuleError(`O contrato desta operadora aceita até ${max} guias por lote; escolha no máximo ${max}.`, 'MAX_GUIDES');
+    throw new BatchRuleError(
+      `O contrato desta operadora aceita até ${max} guias por lote; escolha no máximo ${max}.`,
+      'MAX_GUIDES',
+    );
   }
   const ids = sql.join(
     args.guideIds.map((id) => sql`${id}::uuid`),
@@ -217,7 +229,13 @@ export async function createBatchInTx(
 // ── 2/3. Validar e exportar ─────────────────────────────────────────────
 
 export type ExportOutcome =
-  | { kind: 'exported'; fileId: string; contentSha256: string; epilogueHash: string; version: number }
+  | {
+      kind: 'exported';
+      fileId: string;
+      contentSha256: string;
+      epilogueHash: string;
+      version: number;
+    }
   | { kind: 'already_exported'; fileId: string | null; status: string };
 
 export interface ExportArgs {
@@ -232,7 +250,11 @@ export interface ExportArgs {
   requestContext?: RequestContext;
 }
 
-const SYSTEM_CONTEXT: RequestContext = { ip: null, userAgent: null, requestId: 'health-insurance.batch-export' };
+const SYSTEM_CONTEXT: RequestContext = {
+  ip: null,
+  userAgent: null,
+  requestId: 'health-insurance.batch-export',
+};
 
 /** Cadastro da operadora → elemento do cabeçalho `identificacaoPrestador` (XSD). */
 const ORIGIN_KIND = {
@@ -253,10 +275,17 @@ function hhmmss(d: Date, tz: string): { date: string; time: string } {
     hourCycle: 'h23',
   }).formatToParts(d);
   const v = (t: string) => parts.find((p) => p.type === t)!.value;
-  return { date: `${v('year')}-${v('month')}-${v('day')}`, time: `${v('hour')}:${v('minute')}:${v('second')}` };
+  return {
+    date: `${v('year')}-${v('month')}-${v('day')}`,
+    time: `${v('hour')}:${v('minute')}:${v('second')}`,
+  };
 }
 
-export async function exportBatchInTx(tx: Tx, deps: BatchDeps, args: ExportArgs): Promise<ExportOutcome> {
+export async function exportBatchInTx(
+  tx: Tx,
+  deps: BatchDeps,
+  args: ExportArgs,
+): Promise<ExportOutcome> {
   const { clinicId, batchId } = args;
   // D24: operação nova de Convênios só com assinatura paga e ativa (o banco confere de novo).
   await assertConveniosOperableTx(tx, clinicId);
@@ -272,26 +301,60 @@ export async function exportBatchInTx(tx: Tx, deps: BatchDeps, args: ExportArgs)
   }
   if (!deps.validateXsd) {
     metrics.emit('insurance.xml.validation_failed', { layer: 'unavailable' });
-    throw new BatchExportError('validador XSD indisponível: nenhum lote sai sem o XSD oficial', 'unavailable');
+    throw new BatchExportError(
+      'validador XSD indisponível: nenhum lote sai sem o XSD oficial',
+      'unavailable',
+    );
   }
 
   const members = await tx
-    .select({ guideId: hiBatchGuides.guideId, revision: hiBatchGuides.revision, number: hiGuides.number })
+    .select({
+      guideId: hiBatchGuides.guideId,
+      revision: hiBatchGuides.revision,
+      number: hiGuides.number,
+    })
     .from(hiBatchGuides)
-    .innerJoin(hiGuides, and(eq(hiGuides.clinicId, hiBatchGuides.clinicId), eq(hiGuides.id, hiBatchGuides.guideId)))
-    .where(and(eq(hiBatchGuides.clinicId, clinicId), eq(hiBatchGuides.batchId, batchId), eq(hiBatchGuides.active, true)))
+    .innerJoin(
+      hiGuides,
+      and(eq(hiGuides.clinicId, hiBatchGuides.clinicId), eq(hiGuides.id, hiBatchGuides.guideId)),
+    )
+    .where(
+      and(
+        eq(hiBatchGuides.clinicId, clinicId),
+        eq(hiBatchGuides.batchId, batchId),
+        eq(hiBatchGuides.active, true),
+      ),
+    )
     .orderBy(asc(hiGuides.number));
   // Passo 1 — versão aprovada: exatamente as guias e revisões ativas do lote.
   const byId = new Map(args.contents.map((c) => [c.guideId, c]));
-  if (members.length !== args.contents.length || members.some((m) => byId.get(m.guideId)?.revision !== m.revision)) {
-    throw new BatchExportError('o conteúdo lido não corresponde às guias e revisões do lote', 'content');
+  if (
+    members.length !== args.contents.length ||
+    members.some((m) => byId.get(m.guideId)?.revision !== m.revision)
+  ) {
+    throw new BatchExportError(
+      'o conteúdo lido não corresponde às guias e revisões do lote',
+      'content',
+    );
   }
   // Passo 2 — integridade: o conteúdo é o do snapshot gravado na emissão (SHA-256 do JSON
   // canônico, recalculado aqui), nunca outra revisão nem conteúdo alterado ou montado.
   const snaps = await tx
-    .select({ guideId: hiGuideSnapshots.guideId, revision: hiGuideSnapshots.revision, sha: hiGuideSnapshots.contentSha256 })
+    .select({
+      guideId: hiGuideSnapshots.guideId,
+      revision: hiGuideSnapshots.revision,
+      sha: hiGuideSnapshots.contentSha256,
+    })
     .from(hiGuideSnapshots)
-    .where(and(eq(hiGuideSnapshots.clinicId, clinicId), inArray(hiGuideSnapshots.guideId, members.map((m) => m.guideId))));
+    .where(
+      and(
+        eq(hiGuideSnapshots.clinicId, clinicId),
+        inArray(
+          hiGuideSnapshots.guideId,
+          members.map((m) => m.guideId),
+        ),
+      ),
+    );
   const tampered = members.filter((m) => {
     const snap = snaps.find((s) => s.guideId === m.guideId && s.revision === m.revision);
     return !snap || snap.sha !== serializeGuideSnapshot(byId.get(m.guideId)!.content).sha256;
@@ -305,7 +368,9 @@ export async function exportBatchInTx(tx: Tx, deps: BatchDeps, args: ExportArgs)
     );
   }
   const contents = members.map((m) => byId.get(m.guideId)!.content);
-  if (contents.some((c) => c.guideType !== batch.guideType || c.tissVersion !== batch.tissVersion)) {
+  if (
+    contents.some((c) => c.guideType !== batch.guideType || c.tissVersion !== batch.tissVersion)
+  ) {
     throw new BatchExportError('guia de outro tipo ou versão TISS no conteúdo do lote', 'content');
   }
 
@@ -324,7 +389,10 @@ export async function exportBatchInTx(tx: Tx, deps: BatchDeps, args: ExportArgs)
   const tzRows = await tx.execute<{ timezone: string | null }>(
     sql`SELECT timezone FROM clinics WHERE id = ${clinicId} LIMIT 1`,
   );
-  const stamp = hhmmss((deps.now ?? (() => new Date()))(), tzRows[0]?.timezone ?? 'America/Sao_Paulo');
+  const stamp = hhmmss(
+    (deps.now ?? (() => new Date()))(),
+    tzRows[0]?.timezone ?? 'America/Sao_Paulo',
+  );
   const transactionNumber = await allocateTissNumber(tx, { clinicId, kind: 'transaction' });
 
   const input: LoteGuiasInput = {
@@ -339,11 +407,15 @@ export async function exportBatchInTx(tx: Tx, deps: BatchDeps, args: ExportArgs)
       batch.guideType === 'consulta'
         ? {
             type: 'consulta',
-            guides: contents.map((c) => (c as Extract<GuideSnapshotContent, { guideType: 'consulta' }>).data),
+            guides: contents.map(
+              (c) => (c as Extract<GuideSnapshotContent, { guideType: 'consulta' }>).data,
+            ),
           }
         : {
             type: 'sp_sadt',
-            guides: contents.map((c) => (c as Extract<GuideSnapshotContent, { guideType: 'sp_sadt' }>).data),
+            guides: contents.map(
+              (c) => (c as Extract<GuideSnapshotContent, { guideType: 'sp_sadt' }>).data,
+            ),
           },
   };
 
@@ -354,22 +426,42 @@ export async function exportBatchInTx(tx: Tx, deps: BatchDeps, args: ExportArgs)
   };
   // Passo 4 — regras semânticas do lote (operadora, quantidade, versão, numeração, datas).
   const internal = validateLoteGuias(input);
-  if (internal.length > 0) fail('internal', 'o lote não passa nas regras internas', internal.map((i) => i.code));
+  if (internal.length > 0)
+    fail(
+      'internal',
+      'o lote não passa nas regras internas',
+      internal.map((i) => i.code),
+    );
   // Passo 5 — códigos TUSS na terminologia da emissão, vigentes na data de realização.
   const uses = procedureCodesOf(contents);
   const lookups = await loadTussLookups(tx, uses);
   const tuss = recheckProcedureCodes(uses, (v) => lookups.get(v) ?? null);
-  if (tuss.length > 0) fail('terminology', 'há procedimento com código TUSS inexistente ou fora de vigência', tuss.map((i) => i.message));
+  if (tuss.length > 0)
+    fail(
+      'terminology',
+      'há procedimento com código TUSS inexistente ou fora de vigência',
+      tuss.map((i) => i.message),
+    );
   // Passo 3 — o XML sai dos snapshots aprovados (o gerador recusa texto fora do ISO-8859-1).
   let built: ReturnType<typeof buildLoteGuiasMessage>;
   try {
     built = buildLoteGuiasMessage(input);
   } catch (e) {
-    return fail('internal', 'o gerador recusou o conteúdo do lote', [e instanceof Error ? e.message.slice(0, 200) : 'erro']);
+    return fail('internal', 'o gerador recusou o conteúdo do lote', [
+      e instanceof Error ? e.message.slice(0, 200) : 'erro',
+    ]);
   }
   // Passo 7 — estrutura: sem DTD, raiz e namespace oficiais, versão do padrão.
-  const envelope = checkTissEnvelope(built.bytes, { version: TISS_SUPPORTED_VERSION, maxBytes: 16 * 1024 * 1024 });
-  if (envelope.length > 0) fail('structure', 'a estrutura da mensagem TISS não confere', envelope.map((p) => p.code));
+  const envelope = checkTissEnvelope(built.bytes, {
+    version: TISS_SUPPORTED_VERSION,
+    maxBytes: 16 * 1024 * 1024,
+  });
+  if (envelope.length > 0)
+    fail(
+      'structure',
+      'a estrutura da mensagem TISS não confere',
+      envelope.map((p) => p.code),
+    );
   // Passo 8 — hash do epílogo recalculado do próprio texto.
   const hash = verifyEpilogueHash(built.bytes);
   if (!hash.matches || hash.computed !== built.hash) fail('hash', 'hash do epílogo não confere');
@@ -384,7 +476,12 @@ export async function exportBatchInTx(tx: Tx, deps: BatchDeps, args: ExportArgs)
       [e instanceof XsdEngineError ? e.reason : 'engine_failure'],
     );
   }
-  if (!xsd.valid) fail(xsd.stage === 'envelope' ? 'structure' : 'xsd', 'o XML não passa no XSD oficial da ANS', xsd.errors);
+  if (!xsd.valid)
+    fail(
+      xsd.stage === 'envelope' ? 'structure' : 'xsd',
+      'o XML não passa no XSD oficial da ANS',
+      xsd.errors,
+    );
   // Passo 10 — codificação final dos bytes que serão gravados.
   const encoding = checkTissEncoding(built.bytes);
   if (encoding) fail('encoding', 'codificação inválida', [encoding]);
@@ -394,7 +491,10 @@ export async function exportBatchInTx(tx: Tx, deps: BatchDeps, args: ExportArgs)
     .where(
       and(
         eq(hiGuideItems.clinicId, clinicId),
-        sql`${hiGuideItems.guideId} IN (${sql.join(members.map((m) => sql`${m.guideId}::uuid`), sql`, `)})`,
+        sql`${hiGuideItems.guideId} IN (${sql.join(
+          members.map((m) => sql`${m.guideId}::uuid`),
+          sql`, `,
+        )})`,
       ),
     );
   const xmlItems =
@@ -402,7 +502,10 @@ export async function exportBatchInTx(tx: Tx, deps: BatchDeps, args: ExportArgs)
       ? input.lote.guides.length
       : input.lote.guides.reduce((n, g) => n + g.procedimentos.length, 0);
   if (xmlItems !== items.length) {
-    throw new BatchExportError(`o XML tem ${xmlItems} procedimentos e as guias têm ${items.length}`, 'content');
+    throw new BatchExportError(
+      `o XML tem ${xmlItems} procedimentos e as guias têm ${items.length}`,
+      'content',
+    );
   }
 
   const contentSha256 = sha256(built.bytes);
@@ -428,7 +531,10 @@ export async function exportBatchInTx(tx: Tx, deps: BatchDeps, args: ExportArgs)
 
   const fileId = randomUUID();
   const ref = `${clinicId}/${fileId}`;
-  const ciphertext = Buffer.from(await encryptForTenant(clinicId, built.bytes.toString('base64')), 'utf8');
+  const ciphertext = Buffer.from(
+    await encryptForTenant(clinicId, built.bytes.toString('base64')),
+    'utf8',
+  );
   await deps.store.put(ref, ciphertext);
   await tx.insert(hiFiles).values({
     id: fileId,
@@ -457,7 +563,16 @@ export async function exportBatchInTx(tx: Tx, deps: BatchDeps, args: ExportArgs)
     resourceType: 'hi_batch',
     resourceId: batchId,
     before: { status: 'prepared' },
-    after: { status: 'exported', fileId, contentSha256, epilogueHash: built.hash, version, ...validation },
+    after: {
+      status: 'exported',
+      fileId,
+      contentSha256,
+      epilogueHash: built.hash,
+      // A1: texto com `&`/`<` vai íntegro; o hash segue a regra literal da ANS (sinal para a homologação).
+      hashDependsOnConvention: built.hashDependsOnConvention,
+      version,
+      ...validation,
+    },
     requestContext: args.requestContext ?? SYSTEM_CONTEXT,
   });
   metrics.emit('insurance.batch.exported', { guides: members.length, items: xmlItems });
@@ -487,14 +602,20 @@ export async function exportBatch(deps: BatchDeps, args: ExportArgs): Promise<Ex
   } catch (error) {
     if (stored) {
       const ref: string = stored;
-      await deps.store.remove(ref).catch(() => metrics.emit('insurance.file.orphan', { kind: 'batch_xml' }));
+      await deps.store
+        .remove(ref)
+        .catch(() => metrics.emit('insurance.file.orphan', { kind: 'batch_xml' }));
     }
     throw error;
   }
 }
 
 // Leitura do arquivo do lote (integridade e auditoria): ./tiss-file-access.ts.
-export { BATCH_FILE_READ_ACTION, BatchFileIntegrityError, readBatchXmlInTx } from './tiss-file-access';
+export {
+  BATCH_FILE_READ_ACTION,
+  BatchFileIntegrityError,
+  readBatchXmlInTx,
+} from './tiss-file-access';
 
 // ── 4–7. Envio, protocolo, análise, retorno, processado; reprocessar e cancelar ──
 
@@ -502,7 +623,14 @@ const v = (n: number | null | undefined) => (n === undefined ? null : n);
 
 export async function markBatchSentInTx(
   tx: Tx,
-  a: { clinicId: string; batchId: string; version: number; channel: 'manual' | 'connector'; sentOn: string; evidence: string },
+  a: {
+    clinicId: string;
+    batchId: string;
+    version: number;
+    channel: 'manual' | 'connector';
+    sentOn: string;
+    evidence: string;
+  },
 ): Promise<number> {
   // D24: operação nova de Convênios só com assinatura paga e ativa (o banco confere de novo).
   await assertConveniosOperableTx(tx, a.clinicId);
@@ -531,8 +659,14 @@ export const recordBatchProtocolInTx = (
           ${a.protocol}, ${a.receivedOn}::date, ${a.evidenceSha256}, ${a.note ?? null}) AS v`,
   );
 
-export const markBatchUnderReviewInTx = (tx: Tx, a: { clinicId: string; batchId: string; version: number }) =>
-  one<number>(tx, sql`SELECT public.hi_batch_mark_under_review(${a.clinicId}::uuid, ${a.batchId}::uuid, ${a.version}) AS v`);
+export const markBatchUnderReviewInTx = (
+  tx: Tx,
+  a: { clinicId: string; batchId: string; version: number },
+) =>
+  one<number>(
+    tx,
+    sql`SELECT public.hi_batch_mark_under_review(${a.clinicId}::uuid, ${a.batchId}::uuid, ${a.version}) AS v`,
+  );
 
 export const recordBatchReturnInTx = (
   tx: Tx,
@@ -552,11 +686,29 @@ export const recordBatchReturnInTx = (
           ${a.fileId ?? null}::uuid, ${a.receivedOn}::date, ${a.note ?? null}) AS id`,
   );
 
-export const markBatchProcessedInTx = (tx: Tx, a: { clinicId: string; batchId: string; version: number }) =>
-  one<number>(tx, sql`SELECT public.hi_batch_mark_processed(${a.clinicId}::uuid, ${a.batchId}::uuid, ${a.version}) AS v`);
+export const markBatchProcessedInTx = (
+  tx: Tx,
+  a: { clinicId: string; batchId: string; version: number },
+) =>
+  one<number>(
+    tx,
+    sql`SELECT public.hi_batch_mark_processed(${a.clinicId}::uuid, ${a.batchId}::uuid, ${a.version}) AS v`,
+  );
 
-export const reopenBatchInTx = (tx: Tx, a: { clinicId: string; batchId: string; version: number; note: string }) =>
-  one<number>(tx, sql`SELECT public.hi_batch_reopen(${a.clinicId}::uuid, ${a.batchId}::uuid, ${a.version}, ${a.note}) AS v`);
+export const reopenBatchInTx = (
+  tx: Tx,
+  a: { clinicId: string; batchId: string; version: number; note: string },
+) =>
+  one<number>(
+    tx,
+    sql`SELECT public.hi_batch_reopen(${a.clinicId}::uuid, ${a.batchId}::uuid, ${a.version}, ${a.note}) AS v`,
+  );
 
-export const cancelBatchInTx = (tx: Tx, a: { clinicId: string; batchId: string; version: number; reason: string }) =>
-  one<number>(tx, sql`SELECT public.hi_batch_cancel(${a.clinicId}::uuid, ${a.batchId}::uuid, ${a.version}, ${a.reason}) AS v`);
+export const cancelBatchInTx = (
+  tx: Tx,
+  a: { clinicId: string; batchId: string; version: number; reason: string },
+) =>
+  one<number>(
+    tx,
+    sql`SELECT public.hi_batch_cancel(${a.clinicId}::uuid, ${a.batchId}::uuid, ${a.version}, ${a.reason}) AS v`,
+  );

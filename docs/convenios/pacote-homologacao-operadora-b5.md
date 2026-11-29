@@ -69,15 +69,57 @@ e a contingência manual exercitada (H25).
 
 As 15 perguntas de `homologacao-operadora.md` §3 (versão, canal, `schemaLocation`, XAdES, CNPJ alfanumérico,
 numeração, limites do lote, código de validação, retorno, terapias seriadas, indicação clínica, autorização,
-demonstrativo, glosa e recurso, coparticipação). Mais duas:
+demonstrativo, glosa e recurso, coparticipação). Mais quatro: 16, 17 e 19 abaixo; a 18 (versão por transação)
+está na pesquisa pública, no fim deste documento.
 
 16. A operadora aceita item de guia com valor total zero? A Voa trata como erro; o XSD e o Qoro aceitam.
 17. O `valorTotal` do item é conferido como unitário × quantidade × fator de redução/acréscimo? É a regra que o
     Qoro segue.
 
+19. **Hash do epílogo (A1):** o sistema da operadora calcula o MD5 sobre o conteúdo **literal** das tags (com as
+    entidades `&amp;`/`&lt;` como estão no arquivo, Componente Organizacional 202609, item 148) ou sobre o valor
+    **decodificado**? Os bytes de entrada do MD5 são ISO-8859-1 (texto oficial) ou UTF-8? O Qoro usa literal e
+    ISO-8859-1 e nunca altera o texto; com resposta "decodificado", a integração dessa operadora recebe
+    `hashConvention: 'decoded'` (configuração explícita, só dela). Teste: enviar a sonda
+    `A1-sadt-indicacao-clinica.literal.xml` (texto sintético com `<`, `>` e `&`) e registrar o resultado.
+
+## 4.1 Canal de envio: portal ou webservice
+
+| Canal | Quando | Como o Qoro participa | O que prova |
+| --- | --- | --- | --- |
+| **Portal da operadora (upload do XML)** | a operadora aceita lote por arquivo e a clínica tem acesso ao portal | o Qoro exporta o lote validado (XSD oficial + hash + regras); a clínica sobe o arquivo no portal e registra no Qoro o envio manual (canal, data, autor, protocolo e comprovante) | XML, hash (A1) e regras do manual da operadora com protocolo real, sem integração |
+| **Webservice SOAP** | a operadora publica WSDL de homologação e o fundador autoriza | conector `TissSoapAdapter` com endpoint, SOAPAction, versão SOAP, forma da senha (`md5_hex`/`plain`), deduplicação e convenção do hash da operadora | H22–H26 com recibo conferido |
+
+O portal é o primeiro passo recomendado: prova o arquivo sem credencial de webservice no Qoro. O webservice só entra
+depois de o arquivo ser aceito pelo portal.
+
+## 4.2 Suporte durante a homologação
+
+- **Responsável técnico do Qoro:** acompanha cada cenário e é o único que altera a configuração da operadora (só no
+  ambiente de homologação).
+- **Recusa da operadora:** o código e a mensagem ficam na trilha do lote; nada vira "enviado". Classificar em (a) erro
+  de conteúdo da clínica (corrige a guia e gera nova versão), (b) regra do manual da operadora ainda não implementada
+  (vira tarefa e regra por operadora), (c) defeito do Qoro (corrige, regressão no corpus, reexecuta só o cenário).
+- **Indisponibilidade:** sem reenvio automático; conferência no portal; envio manual registrado (H25).
+- **Hash recusado:** conferir a pergunta 19 antes de qualquer mudança; nunca alterar o texto da guia para "passar".
+- **Escalonamento:** Coordenador TISS da operadora (RN 501, art. 16, II), pelo canal informado no item C10.
+
+## 4.3 Checklist documental (guardar por operadora)
+
+- [ ] contrato da clínica com a operadora (tabela TUSS × valor × vigência, regras de autorização e retorno, R5);
+- [ ] manual do prestador e regras próprias (R6), com a versão e a data;
+- [ ] respostas às 19 perguntas, com nome de quem respondeu e data;
+- [ ] código do prestador na operadora e CNES;
+- [ ] endpoints e WSDL de homologação e de produção, separados (C1);
+- [ ] forma de autenticação e, se houver, certificado (R7, C3, C4);
+- [ ] beneficiários de teste fornecidos pela operadora (nunca dados reais);
+- [ ] protocolo, recibo e demonstrativo de cada cenário H22–H26, com SHA do Qoro;
+- [ ] documento de aceite da homologação emitido pela operadora;
+- [ ] GO de produção do fundador (P15.8).
+
 ## 5. Ordem de execução (quando houver B5)
 
-1. Cadastrar a operadora e a credencial **só no ambiente de homologação**. Gravar as respostas às 17 perguntas.
+1. Cadastrar a operadora e a credencial **só no ambiente de homologação**. Gravar as respostas às 19 perguntas.
 2. Rodar H26, depois H22.
 3. Montar um lote sintético combinado e rodar H23.
 4. Rodar H24 e H25.

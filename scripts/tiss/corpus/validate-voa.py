@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import socket
 import sys
 from importlib import metadata
@@ -46,6 +47,24 @@ OUT = CORPUS / "VOA_RESULTS.json"
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def literal_epilogue_check(raw: bytes) -> tuple[bool, bool]:
+    """Regra da ANS (Componente Organizacional 202609, item 148): MD5 do conteúdo LITERAL das tags, em ISO-8859-1.
+
+    Devolve (o hash declarado bate pela regra literal, o arquivo tem entidade num texto). Com entidade, quem decodifica
+    antes do cálculo (a Voa) chega a outro hash: é divergência de CONVENÇÃO, não adulteração (A1, 29/11/2026).
+    """
+    text = re.sub(r"<!--[\s\S]*?-->", "", re.sub(r"<\?[\s\S]*?\?>", "", raw.decode("latin-1")))
+    epi = re.search(r"<(?:[\w.-]+:)?epilogo\b[^>]*>([\s\S]*?)</(?:[\w.-]+:)?epilogo\s*>", text)
+    if not epi:
+        return False, False
+    declared = re.search(r"<(?:[\w.-]+:)?hash\b[^>]*>([^<]*)</", epi.group(1))
+    content = text[: epi.start()] + text[epi.end() :]
+    literals = [m for m in re.findall(r">([^<]+)<", content) if m.strip()]
+    computed = hashlib.md5("".join(literals).encode("latin-1")).hexdigest()
+    has_entity = any(re.search(r"&(?:amp|lt|gt|quot|apos|#)", v) for v in literals)
+    return bool(declared) and declared.group(1).strip().lower() == computed, has_entity
 
 
 def schema_comparison() -> dict[str, object]:
@@ -117,7 +136,13 @@ def main() -> int:
         if not xsd_agree:
             problems.append(f"{s['id']}: camada XSD da Voa ({voa['xsdValid']}) diverge dos dois motores")
         # Hash do epílogo (implementação independente da nossa): adulterado = "hash" esperado.
-        hash_agree = (not voa["hashEvaluated"]) or (voa["hashMismatch"] == ("hash" in rejected))
+        literal_ok, has_entity = literal_epilogue_check(raw)
+        # A1: texto com entidade + hash literal correto + Voa acusando = a Voa decodifica antes do cálculo. Fica
+        # registrado como divergência de convenção (fora da contagem de concordância), nunca escondido.
+        convention_divergence = (
+            voa["hashEvaluated"] and voa["hashMismatch"] and "hash" not in rejected and literal_ok and has_entity
+        )
+        hash_agree = (not voa["hashEvaluated"]) or convention_divergence or (voa["hashMismatch"] == ("hash" in rejected))
         if not hash_agree:
             problems.append(f"{s['id']}: hash do epílogo da Voa ({voa['hashMismatch']}) diverge do esperado")
         if "hash" in rejected and not (voa["hashMismatch"] or voa["encodingIssue"] or voa["malformed"] or not voa["xsdValid"]):
@@ -138,10 +163,18 @@ def main() -> int:
                     "voa": voa["xsdValid"] if voa["xsdEvaluated"] else None,
                     "agree": xsd_agree,
                 },
-                "hash": {"evaluated": voa["hashEvaluated"], "voaMismatch": voa["hashMismatch"], "agree": hash_agree},
+                "hash": {
+                    "evaluated": voa["hashEvaluated"],
+                    "voaMismatch": voa["hashMismatch"],
+                    "literalRuleOk": literal_ok,
+                    "conventionDivergence": convention_divergence,
+                    "agree": hash_agree,
+                },
                 "voa": voa,
                 "outcome": (
-                    "concorda: válido" if s["expected"] == "valid" and not detected
+                    "divergência de convenção do hash (Voa decodifica; a ANS manda o conteúdo literal)"
+                    if convention_divergence and not voa["ruleErrorCodes"] and voa["xsdValid"]
+                    else "concorda: válido" if s["expected"] == "valid" and not detected
                     else "concorda: recusado" if s["expected"] != "valid" and detected
                     else "falso positivo (Voa recusa um válido)" if s["expected"] == "valid"
                     else "não detectado pela Voa"
@@ -154,7 +187,12 @@ def main() -> int:
         "xsdEvaluated": sum(1 for r in results if r.get("file") and r["xsd"]["voa"] is not None),
         "xsdAgreement": sum(1 for r in results if r.get("file") and r["xsd"]["voa"] is not None and r["xsd"]["agree"]),
         "hashEvaluated": sum(1 for r in results if r.get("file") and r["hash"]["evaluated"]),
-        "hashAgreement": sum(1 for r in results if r.get("file") and r["hash"]["evaluated"] and r["hash"]["agree"]),
+        "hashAgreement": sum(
+            1
+            for r in results
+            if r.get("file") and r["hash"]["evaluated"] and r["hash"]["agree"] and not r["hash"]["conventionDivergence"]
+        ),
+        "hashConventionDivergences": [r["id"] for r in results if r.get("file") and r["hash"]["conventionDivergence"]],
         "agreeValid": sum(1 for r in results if r.get("outcome") == "concorda: válido"),
         "agreeRejected": sum(1 for r in results if r.get("outcome") == "concorda: recusado"),
         "falsePositives": [r["id"] for r in results if r.get("outcome", "").startswith("falso positivo")],
