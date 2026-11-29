@@ -39,7 +39,7 @@
 
 | Campo | Valor |
 | --- | --- |
-| Data da última atualização | 28/11/2026, fim da tarde (validação sem clínica com XSD oficial e validador web, achado A1 corrigido, selo diário da S5 no servidor, P11 pronta para o Gemini real; ver o checkpoint de 28/11, fim da tarde) |
+| Data da última atualização | 29/11/2026 (A1 refeita com fidelidade clínica e regra literal da ANS; P12.6 com alerta disparado; política técnica da B6; trava de release da S5; ver o checkpoint de 29/11) |
 | Fase atual | **P1 concluída**; P9 (lotes, XMLs, recurso) e P12 (armazenamento) validadas; ponte financeira (P1.10/P10.2/P10.3) pronta como candidata 0153; interface (P7.7/P9.9) implementada e testada; P9.5, P8.7/P6.2, P10.4 e P10.5 pendentes |
 | Tarefa em andamento | **25/11 (noite):** missão de conformidade concluída no #55 (`022063b0` + docs); à espera da consolidação #53 → #56 (agora no #64, `92363ef1`) para o rebase final; **CI bloqueada pela cobrança do GitHub Actions**; patch do Marco Civil para o #53 com prazo em 01/12/2026 05h UTC |
 | Última tarefa concluída | **P15.1** (20/11): ajuda do TISS na central de documentação existente (5 tópicos, categoria Financeiro, testes 18/18), além de runbooks, domínio e known-limitations. Mesmo ciclo: P9.4 no teto "Testado" (envio pelo conector com recibo conferido, 7/7), destino do conector só público (P15.5), benchmark do outbox (25 rodadas no runner) |
@@ -121,6 +121,21 @@
 | Progresso | **68 de 117 (58,1%)** |
 | Coordenação | UI: janela de testes pesados aceita e usada (23:33–00:10); terminologia de guias decidida pela UI e aplicada; títulos de página nas 13 telas; divisão de arquivos (handoff-ui.md §8). #53: release congela a cauda TISS do `4d0ed1d5` |
 | Próximo passo exato | ver "Próxima ação exata" acima |
+
+### Checkpoint de 29/11/2026 — A1 com fidelidade clínica, P12.6 disparada, B6 técnica, trava de release da S5
+
+| Item | Estado |
+| --- | --- |
+| Configurações do fundador (conferidas sem imprimir valor) | Sentry: Personal Token válido (`alerts:read/write`, `org:read`, `project:read`), org `qoro-1v`, projeto `qoro`; `SENTRY_TEST_DSN` não é DSN (usado o `SENTRY_DSN` do projeto). S5: bucket `audit-seals` privado, RLS, nenhuma política, 0 objetos; `AUDIT_ANCHOR_SEAL_ENABLED` e `AUDIT_SEAL_COPY_TO` só em Production, valor protegido. **Gemini: `GEMINI_API_KEY_P11_TEST` é a MESMA chave do `GEMINI_API_KEY` e a única chave Gemini da conta (`7fd057d7`, projeto `qoro-510304`, 01/10/2026)**: não é chave de teste separada; não usada |
+| A1 (prioridade clínica) | `tissText` (trocava `&<>` por `e()`) **removida**: o texto clínico vai íntegro. Hash pela regra **literal** do Componente Organizacional 202609, item 148 (e Radar TISS 2011: "seqüências de escape"); `>` cru, só `&`/`<` como entidade; fora do latin1 = erro com o campo. Convenção `decoded` só explícita por operadora (`hashConvention`, B5 pergunta 19); arquivo recebido conferido pelas duas leituras. Provas: 8 textos clínicos de regressão, SOAP com XSD do webservice, libxml2 38/38 + 14/14, .NET 38/38, Voa 38/38 XSD e 36/36 hash (+1 divergência de convenção registrada), **Salutem 52/52**; sondas: 3 arquivos do gerador aceitos (XSD e hash) e 3 controles decodificados recusados no hash pelo Salutem. **A1 CLINICAL DATA FIDELITY: PASS** |
+| P12.6 | workflow Sentry `6424502` criado pela API nova (a de regras por projeto responde 404), evento sintético `902b9b8e…`, **disparo 15:04:13Z**; falta a confirmação do e-mail pelo destinatário. **PARCIAL** |
+| P11 Gemini real | **BLOCKED**: sem chave de teste separada (acima). Gasto: US$ 0 |
+| P15.6 | regras de produto do fundador registradas (seção 11 do roteiro): F2, F3, F4, F6 (repasse sobre o recebido como padrão; `on_approval`/`on_completion` por clínica para contratos com outra base, já implementado e provado), F7–F9, F10; financeiro operacional × contabilidade formal. Recomendação técnica **APROVAR**; aceite formal **PENDENTE** (seção 7) |
+| B6 | política por classe documental (prazo aplicável = maior entre catálogo, clínica e contrato; bloqueios; dry-run; trava) e minimização da carteirinha (elegibilidade, dry-run sob RLS, portão de execução desligado); 20 testes unitários + harness 8 provas (CI). Nenhuma exclusão. Revisão jurídica **PENDENTE** |
+| S5 | trava de release: na Production a flag sozinha não liga (`AUDIT_ANCHOR_SEAL_PRODUCTION_GO`); leitura tolerante das variáveis; testes de concorrência e de armazenamento fora do ar. **PARCIAL** (operação no ambiente exigido depois do release, #59, 0171) |
+| B5 | pacote finalizado: pergunta 19 (convenção e codificação do hash), canal portal × webservice, suporte, checklist documental. Técnico **PASS**; real **BLOCKED** |
+| Integração | #68 `1d627ad4` saiu de draft (CI verde), **não mergeado**: migrations no DEV e E2E de P4.7/S3/S4 seguem esperando; #59 `c6e91bf1` sem mudança |
+| Plano mestre | **97/117** (nenhuma tarefa fechou inteira: P12.6 espera o e-mail; P12.3/P12.13 esperam a revisão jurídica; P11 a chave de teste; o resto, o #68) |
 
 ### Checkpoint de 28/11/2026, fim da tarde — validação sem clínica, selo diário da S5, P11 pronta para o Gemini real
 

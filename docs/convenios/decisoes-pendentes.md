@@ -224,3 +224,21 @@ resolve. Decisões que restam, reduzidas ao mínimo:
   novo" com filtro de tag/mensagem `insurance.` (as métricas e erros de Convênios já saem com esse prefixo); ação: e-mail
   para o fundador. Teste: um evento sintético `insurance.alert_test` enviado do Preview e a confirmação de entrega no
   e-mail. Só então P12.6 = PASS.
+
+## P12.6 — execução de 29/11/2026
+
+- **Configuração conferida (sem imprimir valor):** `SENTRY_ALERTS_TOKEN` é Personal Token com os escopos
+  `alerts:read`, `alerts:write`, `org:read`, `project:read`; organização `qoro-1v`, projeto `qoro`
+  (`4511646341726208`). `SENTRY_AUTH_TOKEN` continua sendo uma URL (não é token; é do upload de source maps e não foi
+  usado). `SENTRY_TEST_DSN` não é um DSN (32 hex, não é a chave pública do projeto): o envio usou o `SENTRY_DSN`, cuja
+  chave pública é a chave ativa do projeto.
+- **API:** a de regras por projeto responde 404 (aposentada pelo Sentry); o script passou a usar *workflows* +
+  *detectors* (Monitors & Alerts). Nenhum outro alerta foi alterado.
+- **Resultado:** workflow **`6424502`** "Convênios — falha da manutenção TISS" criado (primeira ocorrência + tag `flow`
+  começando por `cron.insurance-maintenance`, e-mail ao usuário `4724393`, ligado ao detector Issue Stream
+  `7677689`); evento sintético **`902b9b8ed2b34c85a7ecc19cd9290dbf`** (ambiente `p12-6-teste`, sem dado de paciente)
+  enviado 15:03:53Z; **disparo registrado 15:04:13Z** (`lastTriggered`). Evidência:
+  `evidence/local-2026-11-29/sentry-p12-6.json`.
+- **Falta só:** o destinatário confirmar o e-mail do alerta (a API não informa entrega). O workflow antigo "Novo erro
+  em produção → e-mail" também dispara para eventos novos, então podem chegar dois e-mails. Depois da confirmação:
+  revogar o Personal Token e resolver o issue de teste. **P12.6 = PARCIAL até a confirmação.**

@@ -165,3 +165,36 @@ a concluir a revisão técnica financeira com recomendação favorável se as ev
 fundador**)", com aceite "aprovada", e a ficha da seção 7 pede a marcação dele. A aprovação é pessoal; por isso a
 delegação cobre a revisão técnica, não o aceite. **P15.6 = HUMAN ACCEPTANCE PENDING** até a marcação da seção 7
 (histórico preservado: seções 7 a 9 sem alteração).
+
+## 11. Regras de produto definidas pelo fundador (29/11/2026)
+
+**Fonte:** ordem do fundador de 29/11/2026 ("MANTER O MODELO FINANCEIRO ATUAL COMO PADRÃO DO QORO, COM RESPEITO AOS
+CONTRATOS ESPECÍFICOS DAS CLÍNICAS"; "POLÍTICA DE REPASSE SOBRE RECEBIMENTO: APROVADA COMO PADRÃO DE PRODUTO"). Isto
+registra a **diretriz de produto**; **não** é a marcação da seção 7, que a própria ordem reserva ao fundador ("mantenha
+apenas essa assinatura pendente").
+
+| Caso | Regra de produto | Onde está no código | Parametrização |
+| --- | --- | --- | --- |
+| F2 | o recebível da operadora nasce no **envio do lote**, pelo valor contratado | ponte do livro (P10.2) | fixa; é **recebível operacional**, não reconhecimento contábil |
+| F3 | glosa inicial R$ 30, recurso recupera R$ 20, glosa definitiva R$ 10; glosa **nunca** é saída de caixa | glosas e recursos (P8) | fixa |
+| F4 | demonstrativo duplicado é recusado; estorno no meio preserva o líquido | conciliação (P9.6) | fixa |
+| F6 | repasse padrão **sobre o recebido** (40% de R$ 100 = R$ 40) | `insurance-payout-service.ts` | **por clínica** (`hi_clinic_settings.payout_eligibility`, D16, 0157): `on_receipt` (padrão), `on_approval` (faturado menos glosa definitiva, após a aprovação) e `on_completion` (sobre o contratado, ou seja, a produção); regra percentual ou fixa **por profissional e procedimento**, com vigência; a política é congelada no repasse na criação |
+| F7–F9 | coparticipação cobrada do paciente e vista no **Caixa da recepção**; valor da operadora em conta própria de convênios; nunca duplicada no faturamento; recebível da operadora nunca tratado como dinheiro disponível | P10.5, P10.6 | fixa |
+| F10 | faturado R$ 150 = recebido R$ 100 + glosado definitivo R$ 10 + aberto R$ 40 | relatório por operadora (P9.10) | fixa |
+
+**Contrato que exige outra base de repasse** (faturado, produção realizada): a clínica escolhe `on_approval` ou
+`on_completion` em Convênios › Repasses (política da clínica); o padrão `on_receipt` não é imposto. Provado no harness
+`health-insurance-payout-db.ts` (as três políticas, política congelada por repasse). **Limite conhecido:** a base é
+por clínica; um contrato com base diferente **por profissional** dentro da mesma clínica exigiria a base na regra do
+profissional (migration nova): fica para quando um contrato real pedir.
+
+**Financeiro operacional × contabilidade formal.** O Qoro registra a operação da clínica: recebíveis, recebimentos,
+glosas, repasses e Caixa, com trilha. Ele **não** faz escrituração contábil, apuração tributária nem reconhecimento de
+receita para fins fiscais ou societários. O momento de reconhecimento contábil (competência ou caixa, provisões,
+perdas com glosa) segue a política do contador da clínica, que recebe os relatórios e o CSV como insumo.
+
+**Reconfirmação técnica (29/11/2026):** as 13 verificações do harness da pré-auditoria continuam no job legado de
+cada CI (último verde no `622ab4b1`, run 46183700976). As mudanças de 29/11 (A1: texto íntegro no XML e hash literal;
+sinal `hashDependsOnConvention` na auditoria do lote) não tocam valor, recebível, glosa, repasse, coparticipação,
+livro nem Caixa. Diferença: **R$ 0,00**. **Recomendação técnica: APROVAR.** **Aceite formal (seção 7): PENDENTE**,
+reservado ao fundador.

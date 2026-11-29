@@ -163,4 +163,36 @@ describe('selo diário das trilhas (S5)', () => {
       w.stored[1]!.anchors.clinic_audit!.at(-1)!.digest,
     );
   });
+
+  it('duas execuções ao mesmo tempo (redeploy, retry do agendador): um arquivo só; a outra vê "já selado"', async () => {
+    const w = world();
+    w.put('public.audit_events', '2026-11-27', 'e1');
+    const [a, b] = await Promise.all([
+      runDailySeal(w.deps('2026-11-28T03:30:00Z')),
+      runDailySeal(w.deps('2026-11-28T03:30:01Z')),
+    ]);
+    expect([a.status, b.status].sort()).toEqual(['already_sealed', 'sealed']);
+    expect(w.stored).toHaveLength(1);
+  });
+
+  it('armazenamento fora do ar: falha relatada, nada copiado; a execução seguinte recupera o dia', async () => {
+    const w = world();
+    w.put('public.audit_events', '2026-11-27', 'e1');
+    const down = await runDailySeal(
+      w.deps('2026-11-28T03:30:00Z', {
+        store: async () => {
+          throw new Error('storage 503');
+        },
+      }),
+    );
+    expect(down).toMatchObject({ status: 'failed', reason: 'store' });
+    expect(w.stored).toHaveLength(0);
+    expect(w.copies).toHaveLength(0);
+    const again = await runDailySeal(w.deps('2026-11-28T04:30:00Z'));
+    expect(again).toMatchObject({ status: 'sealed', day: '2026-11-27' });
+    expect(w.stored[0]!.anchors.clinic_audit![0]).toMatchObject({
+      day: '2026-11-27',
+      prev: ANCHOR_GENESIS,
+    });
+  });
 });

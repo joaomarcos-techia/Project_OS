@@ -254,3 +254,27 @@ começa da gênese no dia anterior; os dias antes dele ficam só com a barreira 
 
 **S5 EXTERNAL ANCHOR: PARCIAL** até a operação verificada no ambiente exigido (Production, depois do release), com
 o #59 integrado e a 0171 aplicada.
+
+## Atualização de 29/11/2026: configuração conferida e trava de release
+
+- **Bucket `audit-seals` na Production (leitura `BEGIN READ ONLY`):** privado (`public = false`), RLS ligada em
+  `storage.objects`, **nenhuma política** que o alcance (só a chave de serviço do servidor lê e grava), 0 objetos,
+  nenhum heartbeat do selo (nunca rodou). Recomendação para o release: limitar `allowed_mime_types` a
+  `application/json` e `file_size_limit` a 1 MB (escrita em Production não feita aqui).
+- **Variáveis na Vercel:** `AUDIT_ANCHOR_SEAL_ENABLED` e `AUDIT_SEAL_COPY_TO` existem só em Production, com valor
+  protegido (não legível pela CLI). O `CRON_SECRET` (Production e Preview) autentica o cron pelo `withCron`. O e-mail
+  sai pelo Resend já contratado (`RESEND_API_KEY`, `EMAIL_FROM`).
+- **Trava nova:** na Production, `AUDIT_ANCHOR_SEAL_ENABLED=true` **não basta**; o cron só roda com
+  `AUDIT_ANCHOR_SEAL_PRODUCTION_GO=release-tiss-AAAA-MM-DD`, definido no release TISS autorizado. Sem ele, heartbeat
+  `skipped` (`awaiting_production_go`) e nenhuma leitura do banco. Hoje o cron nem existe no deploy de Production
+  (`079754d8`), e mesmo depois do merge do #55 continua parado até o GO. Leitura tolerante das variáveis: valor fora do
+  formato desliga, em vez de derrubar o app.
+- **Testes novos:** cron 7/7 (Production sem GO não roda; com GO roda; Preview não exige; cópia com destino inválido
+  falha sem enviar); selo diário 8/8 (+ duas execuções simultâneas = um arquivo só, a outra "já selado"; armazenamento
+  fora do ar = falha relatada, nada copiado, a execução seguinte recupera o dia).
+- **Verificação no futuro:** o token guarda a cadeia (pedido com `certReq`) e o arquivo diário guarda o resumo SHA-256
+  de cada dia. Expiração ou revogação do certificado da autoridade depois do carimbo não invalida o que já foi
+  carimbado enquanto ele era válido; obsolescência do SHA-256 ou da chave da autoridade se trata com novo carimbo sobre
+  os selos antigos (carimbo de arquivo, RFC 3161 encadeado), a decidir quando houver aviso do NIST/ICP.
+- **#59:** sem mudança desde `c6e91bf1` (28/11). O selo lê as duas trilhas pela função única `audit-anchor.ts`; o #59
+  não cria verificador paralelo.

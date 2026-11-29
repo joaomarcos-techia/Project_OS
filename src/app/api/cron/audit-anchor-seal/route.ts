@@ -30,11 +30,14 @@ const readOnlyQuery: AnchorQuery = async (text, params) =>
     tx.unsafe(text, params as never[]),
   )) as unknown as ReadonlyArray<Record<string, unknown>>;
 
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
+
 async function emailCopy(file: DailySealFile): Promise<void> {
-  if (!env.AUDIT_SEAL_COPY_TO) throw new Error('segunda cópia sem destino configurado');
+  const to = env.AUDIT_SEAL_COPY_TO?.trim();
+  if (!to || !EMAIL.test(to)) throw new Error('segunda cópia sem destino válido configurado');
   const text = dailySealCopyText(file);
   await sendTransactionalEmail({
-    to: env.AUDIT_SEAL_COPY_TO,
+    to,
     subject: `Qoro — selo diário da trilha de auditoria (${file.day})`,
     text,
     html: `<pre style="white-space:pre-wrap;font-family:monospace">${text
@@ -51,6 +54,11 @@ export const GET = withCron(
     if (!env.AUDIT_ANCHOR_SEAL_ENABLED) {
       await recordHeartbeat(JOB, 'skipped', { reason: 'disabled' });
       return Response.json({ ok: true, status: 'disabled' });
+    }
+    // Na Production, a flag sozinha não liga: falta o GO do release TISS (dado real só depois do rollout aprovado).
+    if (env.VERCEL_ENV === 'production' && !env.AUDIT_ANCHOR_SEAL_PRODUCTION_GO) {
+      await recordHeartbeat(JOB, 'skipped', { reason: 'awaiting_production_go' });
+      return Response.json({ ok: true, status: 'awaiting_production_go' });
     }
     const tsaUrls = (env.AUDIT_ANCHOR_TSA_URLS ?? DEFAULT_TSA.join(','))
       .split(',')

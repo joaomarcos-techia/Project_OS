@@ -7,6 +7,8 @@ const h = vi.hoisted(() => ({
     AUDIT_ANCHOR_SEAL_ENABLED: false as boolean,
     AUDIT_ANCHOR_TSA_URLS: undefined as string | undefined,
     AUDIT_SEAL_COPY_TO: 'copia@example.invalid' as string | undefined,
+    AUDIT_ANCHOR_SEAL_PRODUCTION_GO: undefined as string | undefined,
+    VERCEL_ENV: undefined as string | undefined,
   },
   begin: vi.fn(),
   heartbeat: vi.fn(),
@@ -39,6 +41,48 @@ describe('cron audit-anchor-seal (S5)', () => {
     vi.clearAllMocks();
     h.env.AUDIT_ANCHOR_SEAL_ENABLED = false;
     h.env.AUDIT_ANCHOR_TSA_URLS = undefined;
+    h.env.AUDIT_ANCHOR_SEAL_PRODUCTION_GO = undefined;
+    h.env.VERCEL_ENV = undefined;
+    h.env.AUDIT_SEAL_COPY_TO = 'copia@example.invalid';
+  });
+
+  it('Production com a flag ligada mas SEM o GO do release TISS: não roda (dado real só depois do rollout)', async () => {
+    h.env.AUDIT_ANCHOR_SEAL_ENABLED = true;
+    h.env.VERCEL_ENV = 'production';
+    const res = await GET(req());
+    expect(await res.json()).toEqual({ ok: true, status: 'awaiting_production_go' });
+    expect(h.runDailySeal).not.toHaveBeenCalled();
+    expect(h.begin).not.toHaveBeenCalled();
+    expect(h.heartbeat).toHaveBeenCalledWith('audit-anchor-seal', 'skipped', {
+      reason: 'awaiting_production_go',
+    });
+  });
+
+  it('Production com a flag e o GO do release: roda; Preview não exige o GO', async () => {
+    h.env.AUDIT_ANCHOR_SEAL_ENABLED = true;
+    h.runDailySeal.mockResolvedValue({
+      status: 'already_sealed',
+      day: '2026-11-27',
+      divergences: [],
+    });
+    h.env.VERCEL_ENV = 'production';
+    h.env.AUDIT_ANCHOR_SEAL_PRODUCTION_GO = 'release-tiss-2027-01-15';
+    expect((await GET(req())).status).toBe(200);
+    h.env.VERCEL_ENV = 'preview';
+    h.env.AUDIT_ANCHOR_SEAL_PRODUCTION_GO = undefined;
+    expect((await GET(req())).status).toBe(200);
+    expect(h.runDailySeal).toHaveBeenCalledTimes(2);
+  });
+
+  it('destino da cópia fora do formato: a cópia falha (nunca envia para endereço inválido)', async () => {
+    h.env.AUDIT_ANCHOR_SEAL_ENABLED = true;
+    h.env.AUDIT_SEAL_COPY_TO = 'sem-arroba';
+    h.runDailySeal.mockImplementation(async (deps) => {
+      await expect(deps.copy({ day: '2026-11-27' } as never)).rejects.toThrow(/destino válido/u);
+      return { status: 'already_sealed', day: '2026-11-27', divergences: [] };
+    });
+    await GET(req());
+    expect(h.send).not.toHaveBeenCalled();
   });
 
   it('desligado por padrão: não lê o banco nem pede carimbo; heartbeat "skipped"', async () => {
