@@ -135,6 +135,7 @@
 | S5 | trava de release: na Production a flag sozinha não liga (`AUDIT_ANCHOR_SEAL_PRODUCTION_GO`); leitura tolerante das variáveis; testes de concorrência e de armazenamento fora do ar. **PARCIAL** (operação no ambiente exigido depois do release, #59, 0171) |
 | B5 | pacote finalizado: pergunta 19 (convenção e codificação do hash), canal portal × webservice, suporte, checklist documental. Técnico **PASS**; real **BLOCKED** |
 | Integração | #68 `1d627ad4` saiu de draft (CI verde), **não mergeado**: migrations no DEV e E2E de P4.7/S3/S4 seguem esperando; #59 `c6e91bf1` sem mudança |
+| CI final | **PASS no `640a353f`**: CI 46280261203 (766/766, ramos 82,56%), provas 46280256066, legado 46280255996 (B6 8/8), Semgrep e Snyk `joaomarcosrodduarte`; Voa no `c8096feb`. O `c8096feb` caiu só no dry-run novo da B6 (parâmetros sem tipo em `ARRAY[...]`, 42P18), corrigido no `640a353f` |
 | Plano mestre | **97/117** (nenhuma tarefa fechou inteira: P12.6 espera o e-mail; P12.3/P12.13 esperam a revisão jurídica; P11 a chave de teste; o resto, o #68) |
 
 ### Checkpoint de 28/11/2026, fim da tarde — validação sem clínica, selo diário da S5, P11 pronta para o Gemini real
