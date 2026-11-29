@@ -25,6 +25,15 @@ const OPEN_AUTHORIZATION = [
 const CLOSED_COPAY = ['paid', 'refunded', 'waived', 'cancelled'];
 const CLOSED_SADT = ['completed', 'cancelled', 'expired', 'denied'];
 
+/**
+ * Lista CONSTANTE de status como literal SQL (`'a', 'b'`). Parâmetros soltos dentro de `ARRAY[...]` não têm tipo
+ * dedutível no Postgres (42P18). Só aceita os identificadores fixos acima; nunca recebe entrada de usuário.
+ */
+function statusList(values: readonly string[]) {
+  if (!values.every((v) => /^[a-z_]+$/u.test(v))) throw new Error('status fora do formato fixo');
+  return sql.raw(values.map((v) => `'${v}'`).join(', '));
+}
+
 export async function readCardMinimizationFactsTx(
   tx: Tx,
   clinicId: string,
@@ -42,21 +51,21 @@ export async function readCardMinimizationFactsTx(
     SELECT m.id, m.patient_id, (p.anonymized_at IS NOT NULL) AS anonymized,
       (SELECT count(*)::int FROM public.hi_guides g WHERE g.clinic_id = m.clinic_id AND g.membership_id = m.id) AS guides,
       (SELECT count(*)::int FROM public.hi_authorizations a WHERE a.clinic_id = m.clinic_id AND a.membership_id = m.id
-         AND a.status = ANY(ARRAY[${OPEN_AUTHORIZATION}]::text[])) AS open_authorizations,
+         AND a.status IN (${statusList(OPEN_AUTHORIZATION)})) AS open_authorizations,
       (SELECT count(*)::int FROM public.hi_appointment_coverages c WHERE c.clinic_id = m.clinic_id AND c.membership_id = m.id
          AND c.status <> 'cancelled') AS active_coverages,
       (SELECT count(*)::int FROM public.hi_copayments cp
          JOIN public.hi_appointment_coverages c ON c.id = cp.coverage_id AND c.clinic_id = cp.clinic_id
         WHERE cp.clinic_id = m.clinic_id AND c.membership_id = m.id
-          AND NOT (cp.status = ANY(ARRAY[${CLOSED_COPAY}]::text[]))) AS open_copayments,
+          AND cp.status NOT IN (${statusList(CLOSED_COPAY)})) AS open_copayments,
       (SELECT count(*)::int FROM public.hi_sadt_requests s WHERE s.clinic_id = m.clinic_id AND s.membership_id = m.id
-         AND NOT (s.status = ANY(ARRAY[${CLOSED_SADT}]::text[]))) AS open_sadt
+         AND s.status NOT IN (${statusList(CLOSED_SADT)})) AS open_sadt
       FROM public.hi_memberships m
       JOIN public.patients p ON p.id = m.patient_id AND p.clinic_id = m.clinic_id
      WHERE m.clinic_id = ${clinicId}::uuid
        AND (${!onlyAnonymized}::boolean OR p.anonymized_at IS NOT NULL)
      ORDER BY m.created_at, m.id
-     LIMIT ${limit}`)) as unknown as Array<Record<string, unknown>>;
+     LIMIT ${limit}::int`)) as unknown as Array<Record<string, unknown>>;
   return rows.map((r) => {
     const membershipId = String(r.id);
     const patientId = String(r.patient_id);
