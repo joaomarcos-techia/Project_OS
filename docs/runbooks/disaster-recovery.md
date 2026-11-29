@@ -1,5 +1,9 @@
 # Recuperação de banco — Qoro
 
+## Estado para o release comercial integrado — 29/11/2026
+
+O código comercial do PR #68 já está em `main` (`409b02e0`), porém apenas em deployment Production **não promovido**. O domínio público continua no hotfix anterior. A existência de oito backups físicos `COMPLETED` foi conferida por metadados; nenhuma cópia física atual foi restaurada neste ciclo. O inventário corrente contém **seis buckets e 42 objetos**, mas seus bytes não possuem cópia independente atual comprovada. O drill de Storage de 29/10 é uma prova histórica daquele snapshot. **Backup listado: verificado; recuperação física atual e recuperação atual de Storage: não verificadas.** Essas lacunas impedem a migration 0160–0168 e a promoção do novo deployment sob os critérios do release aprovado. O procedimento abaixo permanece a base para uma janela futura em destino protegido, sem expor dados em GitHub ou no notebook.
+
 ## Inventário e decisão de recuperação — 29/11/2026
 
 Consulta somente leitura de `qoro-prod`: oito backups físicos `COMPLETED` de 22 a 29/11, último às **09:13:24 UTC de 29/11**; PITR desabilitado. Para o plano Pro registrado anteriormente, a [Supabase documenta acesso aos últimos sete dias de backups diários](https://supabase.com/docs/guides/platform/backups); oito datas inclusivas na listagem não comprovam retenção contratual superior. A existência do backup está verificada, mas seu restore, RPO e RTO atuais não foram medidos. O workflow `db-backup.yml` está `disabled_manually`; a listagem atual de 102 artefatos GitHub não contém nome de backup/dump. Isso não prova que não houve exposição anterior, nem cria uma cópia independente. Não iniciar nova rotina com dados reais em Actions enquanto o repositório estiver público.
