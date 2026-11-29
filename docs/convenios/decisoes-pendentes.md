@@ -242,3 +242,20 @@ resolve. Decisões que restam, reduzidas ao mínimo:
 - **Falta só:** o destinatário confirmar o e-mail do alerta (a API não informa entrega). O workflow antigo "Novo erro
   em produção → e-mail" também dispara para eventos novos, então podem chegar dois e-mails. Depois da confirmação:
   revogar o Personal Token e resolver o issue de teste. **P12.6 = PARCIAL até a confirmação.**
+
+## P12.6 — conclusão (29/11/2026, tarde)
+
+- **Confirmação do destinatário:** o fundador confirmou por mensagem, na ordem "GO mestre definitivo — conclusão total
+  da engenharia" (decisão 2), que o e-mail do alerta **"Convênios — falha da manutenção TISS"** chegou.
+- **Reconferência antes de fechar** (mesmo token, só leitura): workflow `6424502` ativo, gatilho `first_seen_event`,
+  filtro `flow` começando por `cron.insurance-maintenance`, ação de e-mail para o usuário `4724393`, detector
+  `7677689`, `lastTriggered` 15:04:13Z. O evento `902b9b8e…` é o issue **`7873329968`** do projeto `qoro`.
+- **P12.6 = PASS** (critério: "regra de alerta no provedor disparando em teste"; regra criada, disparo registrado pela
+  API, entrega confirmada pelo destinatário).
+- **Credencial temporária:** a linha `SENTRY_ALERTS_TOKEN` foi tirada do `.env.local` e ficou só um comentário, sem o
+  valor. O token não aparece em evidência nem em commit. **Revogação: com o fundador.** A Sentry só revoga Personal
+  Token pela sessão do painel: o endpoint `/api/0/api-tokens/` recusa autenticação por token (403). O caminho é
+  Settings › Account › Personal Tokens, apagar o token de escopos `alerts:*`, `org:read` e `project:read`.
+- **Issue de teste:** fica em aberto, no ambiente `p12-6-teste`, sem dado de paciente. O token mínimo não tem
+  `event:write` e a tentativa de resolver deu 403, sem nenhum contorno. Resolver pelo painel junto com a revogação.
+- A regra fica preservada (é o alerta de operação); o DSN da aplicação e os outros alertas não foram tocados.

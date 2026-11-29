@@ -113,8 +113,26 @@ harness continua no job "provas sintéticas de banco (legado)", verde no `3d2102
 | Caixa (F9) | só a coparticipação | só a coparticipação | — |
 | Livro (F11) | R$ 100,00 líquido; glosa fora do caixa | R$ 100,00; glosa só em "glosado" | R$ 0,00 |
 
-**Decisão (sua):** ( ) aprovado — a P15.6 vira PASS com esta data · ( ) reprovado no caso F__, com o que esperava.
-Ver no Preview é opcional (seção 1); não precisa repetir a bateria. **Até a sua marcação, P15.6 = PENDING.**
+**Decisão (sua):** (X) **APROVADO** — a P15.6 vira PASS com esta data · ( ) reprovado no caso F__, com o que esperava.
+Ver no Preview é opcional (seção 1); não precisa repetir a bateria. ~~Até a sua marcação, P15.6 = PENDING.~~
+
+**Registro do aceite (29/11/2026):**
+
+| Campo | Registro |
+| --- | --- |
+| Decisão | **APROVADO** |
+| Data | 29/11/2026 |
+| Quem aprovou | o fundador do Qoro, responsável pelo produto |
+| Forma | **manifestação expressa por mensagem** na conversa de trabalho com o agente TISS, ordem "GO mestre definitivo — conclusão total da engenharia", decisão 3: "APROVO A REVISÃO FINANCEIRA P15.6 E AUTORIZO VOCÊ A MARCAR O ACEITE NO ROTEIRO" |
+| Quem marcou | o agente TISS (Claude Code), por autorização expressa do fundador na mesma mensagem. **Não há assinatura manuscrita nem digital**: o registro é da decisão comunicada, não uma assinatura |
+| Quem fez a revisão técnica | o agente TISS (Claude Code), por delegação do fundador de 28/11/2026 (seção 10); a recomendação foi APROVAR |
+| Escopo | F2 (recebível operacional no envio do lote), F3 (glosa e recurso conciliados), F4 (idempotência de demonstrativos e estornos), F6 (repasse sobre o recebido como padrão), F7–F9 (coparticipação no Caixa da recepção, sem misturar o valor da operadora) e F10 (relatórios conciliados), conforme a seção 11; F1, F5, F11 e F12 dentro da mesma conferência 13/13 |
+| Ressalvas do fundador | (1) a base do repasse é parametrizável pelo contrato da clínica (`payout_eligibility`: `on_receipt` padrão, `on_approval`, `on_completion`); contratos particulares por clínica prevalecem; (2) o financeiro operacional do Qoro não substitui a contabilidade formal |
+| Evidência técnica | 13/13 verificações PASS e diferença **R$ 0,00** no `640a353f` (job legado, run 46280255996, 29/11/2026 15:57 UTC); referência original `022063b0` (run 45705495819) |
+| Validade conferida antes da marcação | `git diff --name-only 022063b0 640a353f -- src` nos caminhos do dinheiro: só `batch-service.ts`, `statement-import-service.ts` e `lote-guias.ts`, com formatação e o sinal `hashDependsOnConvention`/hash literal da A1; nenhuma linha de valor, recebível, glosa, pagamento, repasse, coparticipação, livro ou Caixa |
+
+**P15.6 = PASS** (critério do plano mestre: "revisão financeira, conciliação ponta a ponta com o fundador", aceite
+"aprovada"). A conferência ponta a ponta é a bateria 13/13; a aprovação do fundador é a decisão acima.
 
 ## 8. Reconciliação 12 × 13 e recomendação técnica (27/11/2026, noite)
 
