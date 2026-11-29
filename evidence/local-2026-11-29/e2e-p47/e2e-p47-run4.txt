@@ -1,0 +1,8 @@
+
+Running 3 tests using 1 worker
+
+  ok 1 [chromium] › e2e\convenios-p47-historico-preview.spec.ts:177:1 › P47-1: convênio histórico importado pela tela fica só como referência (sem guia, cobrança nem lançamento) (32.0s)
+  ok 2 [chromium] › e2e\convenios-p47-historico-preview.spec.ts:237:1 › P47-2: o mesmo pedido reenviado (mesma chave) não cria outro lote nem outro atendimento (5.5s)
+  ok 3 [chromium] › e2e\convenios-p47-historico-preview.spec.ts:267:1 › P47-3: isolamento: outra clínica não importa com médico, paciente, procedimento e operadora da A (17.7s)
+
+  3 passed (1.0m)

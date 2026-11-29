@@ -1,0 +1,172 @@
+{
+ "mode": "post",
+ "at": "2026-11-29T20:40:11.458Z",
+ "code": {
+  "pr55": "0f147671adf10977e6a973041e0e75fb991d3fe4"
+ },
+ "sha": {
+  "0168": "844cf2f2592edba659bbcc84fa2d9ab3b265b7e688ce60112307db5815be2520",
+  "0169": "522a4b5b559bc8943e4f83b023862a346af975c205d548897da3c48f3f53e91c",
+  "0170": "f1f127fc2fe8ca141eebc599d6f16c8ffe8ac4b3afe0acc622c3dc72b8bc76a6",
+  "file": {
+   "0169": "522a4b5b559bc8943e4f83b023862a346af975c205d548897da3c48f3f53e91c",
+   "0170": "f1f127fc2fe8ca141eebc599d6f16c8ffe8ac4b3afe0acc622c3dc72b8bc76a6"
+  }
+ },
+ "checks": [
+  {
+   "name": "transação READ ONLY conferida",
+   "ok": true,
+   "detail": "on"
+  },
+  {
+   "name": "ledger 171 linhas, última = 0170 (when 1795987373857)",
+   "ok": true,
+   "detail": {
+    "n": 171,
+    "last": "1795987373857"
+   }
+  },
+  {
+   "name": "últimas linhas com o sha256 das 0170, 0169 e 0168, nessa ordem",
+   "ok": true,
+   "detail": [
+    "f1f127fc2fe8",
+    "522a4b5b559b",
+    "844cf2f2592e"
+   ]
+  },
+  {
+   "name": "objetos presentes: tabelas 0169/0170, funções e gatilhos da 0169, versões; 0171 ausente",
+   "ok": true,
+   "detail": {
+    "t169": true,
+    "t170": true,
+    "f169": 2,
+    "g169": 4,
+    "v169": true,
+    "v170": true,
+    "f171": false,
+    "t168": true
+   }
+  },
+  {
+   "name": "0169: RLS ligada e forçada, com política, runtime sem DELETE nem UPDATE, anon sem leitura, vazia",
+   "ok": true,
+   "detail": {
+    "rls": true,
+    "force": true,
+    "sel": true,
+    "ins": true,
+    "upd": false,
+    "del": false,
+    "anon_sel": false,
+    "policies": 1,
+    "rows": 0
+   }
+  },
+  {
+   "name": "0170: RLS ligada, runtime e anon sem acesso direto, vazia",
+   "ok": true,
+   "detail": {
+    "rls": true,
+    "force": true,
+    "sel": false,
+    "ins": false,
+    "upd": false,
+    "del": false,
+    "anon_sel": false,
+    "policies": 0,
+    "rows": 0
+   }
+  },
+  {
+   "name": "contagem das tabelas referenciadas igual ao pré-voo (DEV compartilhado: md5 só informativo)",
+   "ok": true,
+   "detail": "iguais"
+  }
+ ],
+ "raw": {
+  "ro": "on",
+  "led": {
+   "n": 171,
+   "last": "1795987373857"
+  },
+  "tail": [
+   {
+    "hash": "f1f127fc2fe8ca141eebc599d6f16c8ffe8ac4b3afe0acc622c3dc72b8bc76a6",
+    "at": "1795987373857"
+   },
+   {
+    "hash": "522a4b5b559bc8943e4f83b023862a346af975c205d548897da3c48f3f53e91c",
+    "at": "1795900973857"
+   },
+   {
+    "hash": "844cf2f2592edba659bbcc84fa2d9ab3b265b7e688ce60112307db5815be2520",
+    "at": "1795814573857"
+   }
+  ],
+  "obj": {
+   "t169": true,
+   "t170": true,
+   "f169": 2,
+   "g169": 4,
+   "v169": true,
+   "v170": true,
+   "f171": false,
+   "t168": true
+  },
+  "rls": {
+   "hi_historical_coverages": {
+    "rls": true,
+    "force": true,
+    "sel": true,
+    "ins": true,
+    "upd": false,
+    "del": false,
+    "anon_sel": false,
+    "policies": 1,
+    "rows": 0
+   },
+   "auth_password_history": {
+    "rls": true,
+    "force": true,
+    "sel": false,
+    "ins": false,
+    "upd": false,
+    "del": false,
+    "anon_sel": false,
+    "policies": 0,
+    "rows": 0
+   }
+  },
+  "long": 0,
+  "strong": [],
+  "data": {
+   "appointments": {
+    "n": 224,
+    "d": "1a310297e46bc4f36484061da71d4ed7"
+   },
+   "appointment_import_batches": {
+    "n": 0,
+    "d": "d41d8cd98f00b204e9800998ecf8427e"
+   },
+   "hi_insurers": {
+    "n": 27,
+    "d": "b756f1f11bee0baff68977b0981ec47b"
+   },
+   "hi_plans": {
+    "n": 20,
+    "d": "6a2c79f3e8db92f1888fcee6b508ae37"
+   },
+   "profiles": {
+    "n": 73,
+    "d": "76368fa379c5c79973e15fe656f21ab2"
+   },
+   "clinics": {
+    "n": 72,
+    "d": "a9e6951eaa1ee875d7dfc5a9fc33e66a"
+   }
+  }
+ }
+}

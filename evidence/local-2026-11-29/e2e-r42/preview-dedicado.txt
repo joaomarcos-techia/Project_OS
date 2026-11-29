@@ -1,0 +1,3 @@
+"id": "dpl_C2gPdcwFqerLrmeiSPEdbi2fwvss"
+"url": "https://project-fkvojytf9-clinic-os-v2-s-projects.vercel.app"
+"readyState": "READY"

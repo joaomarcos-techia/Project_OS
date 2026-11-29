@@ -1,0 +1,124 @@
+{
+ "mode": "pre",
+ "at": "2026-11-29T20:39:07.446Z",
+ "code": {
+  "pr55": "0f147671adf10977e6a973041e0e75fb991d3fe4"
+ },
+ "sha": {
+  "0168": "844cf2f2592edba659bbcc84fa2d9ab3b265b7e688ce60112307db5815be2520",
+  "0169": "522a4b5b559bc8943e4f83b023862a346af975c205d548897da3c48f3f53e91c",
+  "0170": "f1f127fc2fe8ca141eebc599d6f16c8ffe8ac4b3afe0acc622c3dc72b8bc76a6",
+  "file": {
+   "0169": "522a4b5b559bc8943e4f83b023862a346af975c205d548897da3c48f3f53e91c",
+   "0170": "f1f127fc2fe8ca141eebc599d6f16c8ffe8ac4b3afe0acc622c3dc72b8bc76a6"
+  }
+ },
+ "checks": [
+  {
+   "name": "transação READ ONLY conferida",
+   "ok": true,
+   "detail": "on"
+  },
+  {
+   "name": "ledger 169 linhas, última = 0168 (when e sha256 fixados)",
+   "ok": true,
+   "detail": {
+    "n": 169,
+    "last": "1795814573857",
+    "hash": "844cf2f2592e"
+   }
+  },
+  {
+   "name": "0169 e 0170 ainda não existem (tabelas, funções, versão); 0171 ausente; 0168 presente",
+   "ok": true,
+   "detail": {
+    "t169": false,
+    "t170": false,
+    "f169": 0,
+    "g169": 0,
+    "v169": false,
+    "v170": false,
+    "f171": false,
+    "t168": true
+   }
+  },
+  {
+   "name": "arquivos 0169 e 0170 do repositório com o sha256 do manifesto",
+   "ok": true,
+   "detail": {
+    "0169": "522a4b5b559b",
+    "0170": "f1f127fc2fe8"
+   }
+  },
+  {
+   "name": "sem transação ativa longa (> 60 s)",
+   "ok": true,
+   "detail": 0
+  },
+  {
+   "name": "sem lock forte de outra sessão nas tabelas referenciadas",
+   "ok": true,
+   "detail": []
+  }
+ ],
+ "raw": {
+  "ro": "on",
+  "led": {
+   "n": 169,
+   "last": "1795814573857"
+  },
+  "tail": [
+   {
+    "hash": "844cf2f2592edba659bbcc84fa2d9ab3b265b7e688ce60112307db5815be2520",
+    "at": "1795814573857"
+   },
+   {
+    "hash": "7249f069fc5454e74034e1004f3be7d04606c020d7b16244b4014aafc861f3f0",
+    "at": "1795728173857"
+   },
+   {
+    "hash": "ccf1639b4eccbdd50e5aa5b2f49a0b55d964ff8092dc47c09d77db61487025c6",
+    "at": "1795641773857"
+   }
+  ],
+  "obj": {
+   "t169": false,
+   "t170": false,
+   "f169": 0,
+   "g169": 0,
+   "v169": false,
+   "v170": false,
+   "f171": false,
+   "t168": true
+  },
+  "rls": {},
+  "long": 0,
+  "strong": [],
+  "data": {
+   "appointments": {
+    "n": 224,
+    "d": "1a310297e46bc4f36484061da71d4ed7"
+   },
+   "appointment_import_batches": {
+    "n": 0,
+    "d": "d41d8cd98f00b204e9800998ecf8427e"
+   },
+   "hi_insurers": {
+    "n": 27,
+    "d": "b756f1f11bee0baff68977b0981ec47b"
+   },
+   "hi_plans": {
+    "n": 20,
+    "d": "6a2c79f3e8db92f1888fcee6b508ae37"
+   },
+   "profiles": {
+    "n": 73,
+    "d": "76368fa379c5c79973e15fe656f21ab2"
+   },
+   "clinics": {
+    "n": 72,
+    "d": "a9e6951eaa1ee875d7dfc5a9fc33e66a"
+   }
+  }
+ }
+}
