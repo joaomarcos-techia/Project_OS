@@ -124,7 +124,9 @@ function ledgerRows(): { hash: string; when: string }[] {
   }));
   // As fixadas de fora (0136–0142 e 0159 do #53); a 0167, mesmo fixada depois de promovida, ainda
   // não está no DEV que o ensaio reproduz.
-  for (const p of MANIFEST.pinned.filter((x) => !local.has(x.tag) && x.tag !== TAG)) rows.push({ hash: p.sha256, when: String(p.when) });
+  // As de depois (0168 do Pix, 0169–0170 de 29/11) também não estavam no DEV de 24/11.
+  for (const p of MANIFEST.pinned.filter((x) => !local.has(x.tag) && x.tag !== TAG && x.idx <= 166))
+    rows.push({ hash: p.sha256, when: String(p.when) });
   return rows.sort((a, b) => Number(a.when) - Number(b.when));
 }
 const ledger = async () => {
