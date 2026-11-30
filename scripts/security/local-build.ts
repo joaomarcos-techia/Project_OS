@@ -43,6 +43,9 @@ const copied = [
   'scripts/reset-prod-data.ts',
   // Alvo declarado do db:migrate:prod (src/lib/operations/prod-migration-target.test.ts o importa).
   'scripts/prod-migration-target.ts',
+  // Migrador com limites de sessão (o ensaio scripts/security/migrate-session-limits-db.ts e o teste de
+  // src/lib/operations o importam).
+  'scripts/migrate-session-limits.ts',
   'scripts/abacatepay-live-catalog.ts',
   'scripts/release-archive.ts',
   'scripts/abacatepay-renewal-observation.ts',
@@ -54,6 +57,8 @@ const copied = [
   'scripts/run-signup-confirmation-e2e.ts',
   'e2e/preview-dev-runtime.ts',
   'e2e/vercel-bypass.ts',
+  // Trava do destino de banco dos E2E (src/lib/operations/e2e-database-target.test.ts a importa).
+  'e2e/database-target.ts',
   'package.json',
   'tsconfig.json',
   'next.config.ts',
