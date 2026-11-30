@@ -185,6 +185,9 @@ const config = [
       // Guarded DEV migrator (docs/convenios/aplicacao-0153.md): migrador do Drizzle numa
       // conexão única com lock_timeout/statement_timeout de sessão; recusa o pooler 6543.
       'scripts/db-migrate-dev-limited.ts',
+      // Migrador guardado compartilhado (DEV e Production): só o tipo `Sql` do driver; a conexão é do chamador,
+      // os limites são de sessão, conferidos e desfeitos com RESET.
+      'scripts/migrate-session-limits.ts',
       // Reset operacional de pré-go-live: conexão one-shot explícita em
       // DATABASE_URL_PROD, backup obrigatório e confirmação fail-closed.
       'scripts/reset-prod-data.ts',

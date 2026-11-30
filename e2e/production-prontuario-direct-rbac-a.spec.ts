@@ -3,6 +3,8 @@ import { createServerClient as createSsrClient } from '@supabase/ssr';
 import { config as loadDotenv } from 'dotenv';
 import postgres from 'postgres';
 
+import { guardProtectedTrails } from '../src/lib/db/protected-trail-guard';
+
 loadDotenv({ path: '.env.local' });
 
 const authorized = process.env.E2E_PRODUCTION_CLINICAL_RBAC === 'ALLOW_SYNTHETIC_CLINIC_A';
@@ -105,7 +107,9 @@ test.describe('produção: autorização do deep-link de prontuário na Clínica
     const databaseUrl = process.env.DATABASE_URL_PROD;
     if (!databaseUrl) throw new Error('DATABASE_URL_PROD ausente.');
 
-    const sql = postgres(databaseUrl, { max: 2, ssl: 'require', prepare: false });
+    const sql = guardProtectedTrails(
+      postgres(databaseUrl, { max: 2, ssl: 'require', prepare: false }),
+    );
     const ownerContext = await browser.newContext({ baseURL: baseUrl });
     const doctorContext = await browser.newContext({ baseURL: baseUrl });
     const attendantContext = await browser.newContext({ baseURL: baseUrl });
@@ -258,13 +262,13 @@ test.describe('produção: autorização do deep-link de prontuário na Clínica
                  or payload ->> 'prontuarioId' = ${prontuarioId ?? ''})
             returning id::text
           `;
-          const audit = await tx<{ id: string }[]>`
-            delete from audit_events
+          // Trilha append-only (0171, ANS 58/85): não se apaga; só se conta o que esta execução deixou.
+          const retainedAudit = await tx<{ id: string }[]>`
+            select id::text from audit_events
              where clinic_id = ${clinicId!}::uuid
                and (resource_id = any(${resourceIds}::text[])
                  or coalesce(before::text, '') like ${`%${marker}%`}
                  or coalesce(after::text, '') like ${`%${marker}%`})
-            returning id::text
           `;
           const idempotency =
             idempotencyKeys.length > 0
@@ -306,14 +310,19 @@ test.describe('produção: autorização do deep-link de prontuário na Clínica
           `;
           return {
             outbox: outbox.length,
-            audit: audit.length,
+            auditRetained: retainedAudit.length,
             idempotency: idempotency.length,
             prontuarios: prontuarios.length,
             patients: patients.length,
             remaining,
           };
         });
-        expect(cleanup.remaining).toEqual({ patients: 0, prontuarios: 0, outbox: 0, audit: 0 });
+        expect(cleanup.remaining).toEqual({
+          patients: 0,
+          prontuarios: 0,
+          outbox: 0,
+          audit: expect.any(Number),
+        });
         console.log(`[clinical-direct-rbac-a-cleanup] ${JSON.stringify(cleanup)}`);
       }
       await ownerContext.close();

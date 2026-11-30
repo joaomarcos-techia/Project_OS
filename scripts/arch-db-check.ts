@@ -62,6 +62,9 @@ const ALLOWED_POSTGRES_IMPORTS = new Set([
   // conexão única com lock_timeout/statement_timeout de sessão; --expected-ref, recusa 6543.
   'scripts/db-migrate-dev-limited.ts',
   'scripts/db-migrate-prod.ts',
+  // Migrador guardado compartilhado (DEV e Production): recebe a conexão única do chamador e só
+  // aplica limites de SESSÃO conferidos e desfeitos com RESET; nenhuma URL própria.
+  'scripts/migrate-session-limits.ts',
   'scripts/delete-test-clinics-prod.ts',
   // P8: conexões descartáveis, guardadas por loopback + prefixo do banco.
   'scripts/load-test.ts',
@@ -83,7 +86,8 @@ const ALLOWED_DRIZZLE_PG_IMPORTS = new Set([
   'scripts/abacatepay-pix-dev-apply.ts',
   // Disposable PostgreSQL fixture; the shared scratch-schema owns its loopback pool.
   'scripts/security/abacatepay-pix-release-db.ts',
-  'scripts/db-migrate-dev-limited.ts',
+  // O migrador do Drizzle com limites de sessão, usado pelo db-migrate-dev-limited e pelo db-migrate-prod.
+  'scripts/migrate-session-limits.ts',
 ]);
 const ALLOWED_DB_VALUE_IMPORTS: Record<string, Set<string>> = {
   db: new Set(['src/lib/db/tenant.ts']),

@@ -32,18 +32,22 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { drizzle } from 'drizzle-orm/postgres-js';
-import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 
 import { MIGRATION_COMPOSITION_MANIFEST } from '@/lib/db/migration-composition.manifest';
 
 import { assertDevContext, redact } from './_env';
+import { DEV_MIGRATION_LIMITS, migrateWithSessionLimits } from './migrate-session-limits';
 import { allowExternalApplied, checkComposition } from './security/migration-composition-io';
 
 const MIGRATIONS = path.resolve('drizzle/migrations');
-const LOCK_TIMEOUT = process.env.MIGRATE_LOCK_TIMEOUT ?? '2s';
-const STATEMENT_TIMEOUT = process.env.MIGRATE_STATEMENT_TIMEOUT ?? '60s';
+// Mesmo módulo da Production (scripts/migrate-session-limits.ts); os valores do DEV podem ser ajustados por ambiente,
+// e ainda passam pela conferência de faixas (lock < statement ≤ transação).
+const LIMITS = {
+  ...DEV_MIGRATION_LIMITS,
+  lockTimeout: process.env.MIGRATE_LOCK_TIMEOUT ?? DEV_MIGRATION_LIMITS.lockTimeout,
+  statementTimeout: process.env.MIGRATE_STATEMENT_TIMEOUT ?? DEV_MIGRATION_LIMITS.statementTimeout,
+};
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -139,23 +143,13 @@ async function main(): Promise<void> {
       return;
     }
 
-    await sql`select set_config('lock_timeout', ${LOCK_TIMEOUT}, false),
-                     set_config('statement_timeout', ${STATEMENT_TIMEOUT}, false),
-                     set_config('application_name', 'qoro-migrate-dev-limited', false)`;
-    const [limits] = await sql<{ lt: string; st: string }[]>`
-      select current_setting('lock_timeout') lt, current_setting('statement_timeout') st`;
-    log(`sessão: lock_timeout=${limits?.lt} statement_timeout=${limits?.st}`);
-
-    const started = performance.now();
-    try {
-      await migrate(drizzle(sql), { migrationsFolder: MIGRATIONS });
-    } finally {
-      // Devolve a conexão ao pooler sem estado de sessão (mesmo se a migração falhou).
-      for (const setting of ['lock_timeout', 'statement_timeout', 'application_name']) {
-        await sql.unsafe(`RESET ${setting}`).catch(() => undefined);
-      }
-    }
-    const elapsed = Math.round(performance.now() - started);
+    // Limites conferidos e RESET no fim (com ou sem falha) dentro do módulo compartilhado.
+    const { elapsedMs: elapsed } = await migrateWithSessionLimits(sql, MIGRATIONS, LIMITS, (applied) =>
+      log(
+        `sessão: lock_timeout=${applied.lockTimeout} statement_timeout=${applied.statementTimeout} ` +
+          `idle_in_transaction=${applied.idleInTransactionTimeout} transaction_timeout=${applied.transactionTimeout ?? 'n/d'}`,
+      ),
+    );
 
     const [after] = await ledger();
     const afterTag = after?.last ? byWhen.get(after.last) : undefined;

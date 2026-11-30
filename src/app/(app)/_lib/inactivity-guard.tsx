@@ -26,8 +26,28 @@ const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touc
 /** Mensagens entre abas no máximo a cada 5 s (a renovação no servidor já é limitada pelo `renewThrottleMs`). */
 const BROADCAST_THROTTLE_MS = 5_000;
 const TICK_MS = 1_000;
+/**
+ * Bloqueio com várias abas (resíduo do R4, 30/11): o cookie de sessão é do navegador inteiro, então a aba que encerra
+ * a sessão encerra a de todas. Se ela encerrasse antes de as outras salvarem, o salvamento e a action de bloqueio da
+ * aba do editor chegavam sem sessão; o middleware responde com o login genérico (sem o motivo) e o pendente se perdia.
+ * Agora a aba que bloqueia primeiro (a "líder") avisa, espera as outras salvarem (com prazo) e só então encerra; as
+ * outras salvam, esperam o encerramento e vão ao login com o próprio motivo. Nada disso reabre sessão: as mensagens
+ * só ADIAM o encerramento por alguns segundos com a tela já escondida, e o servidor já recusa a sessão parada.
+ */
+const ACK_GRACE_MS = 300;
+const FOLLOWERS_WAIT_MS = 7_000;
+const CLOSED_WAIT_MS = 10_000;
+const POLL_MS = 50;
 
-type ChannelMessage = { type: 'input'; at: number } | { type: 'locked' };
+type ChannelMessage =
+  | { type: 'input'; at: number }
+  | { type: 'locked'; from: string }
+  | { type: 'flushing'; to: string; from: string }
+  | { type: 'flushed'; to: string; from: string; saved: boolean }
+  | { type: 'closed'; from: string };
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const newTabId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 export interface InactivityGuardProps {
   warnMs: number;
@@ -44,7 +64,8 @@ export interface InactivityGuardProps {
  * S2 / requisito 83 da ANS, no perfil de segurança TISS (o servidor só monta este guarda para quem está no alcance).
  *
  * - Interação (tecla, clique, toque, rolagem, ponteiro) renova a atividade no servidor, no máximo a cada 30 s.
- * - Abas abertas compartilham a última interação (BroadcastChannel): quem digita numa aba mantém as outras.
+ * - Abas abertas compartilham a última interação (BroadcastChannel): quem digita numa aba mantém as outras. No
+ *   bloqueio, a primeira aba espera as outras salvarem antes de encerrar a sessão (que é do navegador todo).
  * - Aos 9 min sem interação: aviso de 1 minuto e salvamento do rascunho pendente (a sessão ainda está ativa).
  * - Aos 10 min, ou quando o servidor responder que a sessão está bloqueada: a tela deixa de exibir as
  *   informações (requisito 83 b), o que estiver pendente é salvo uma última vez, a sessão é encerrada e o
@@ -68,26 +89,66 @@ export function InactivityGuard({
   const lockedRef = useRef(false);
   const warnedRef = useRef(false);
   const channel = useRef<BroadcastChannel | null>(null);
+  const tabId = useRef<string>('');
+  if (!tabId.current) tabId.current = newTabId();
+  /** Aba que encerra a sessão neste bloqueio (esta, ou a que avisou primeiro). */
+  const leaderRef = useRef<string | null>(null);
+  /** Abas que avisaram que estão salvando para esta líder: `null` = salvando; boolean = terminou. */
+  const followersRef = useRef(new Map<string, boolean | null>());
+  const closedRef = useRef(false);
   const [warning, setWarning] = useState(false);
   const [locked, setLocked] = useState(false);
 
+  const post = useCallback((message: ChannelMessage) => {
+    channel.current?.postMessage(message);
+  }, []);
+
   const lock = useCallback(
-    async (origin: 'idle' | 'server' | 'other_tab') => {
+    async (origin: 'idle' | 'server' | 'other_tab', from?: string) => {
       if (lockedRef.current) return;
       lockedRef.current = true;
       setWarning(false);
       setLocked(true);
-      if (origin !== 'other_tab')
-        channel.current?.postMessage({ type: 'locked' } satisfies ChannelMessage);
+      const me = tabId.current;
+      leaderRef.current = origin === 'other_tab' && from ? from : me;
+      followersRef.current.clear();
+      if (leaderRef.current === me) post({ type: 'locked', from: me });
+      else post({ type: 'flushing', to: leaderRef.current, from: me });
       const saved = await flushPendingWork();
+      const reason = `/login?reason=${saved ? 'inactivity' : 'inactivity_unsaved'}`;
+
+      if (leaderRef.current === me) {
+        // Líder: espera quem avisou que está salvando (o prazo cobre o `flushPendingWork` de 5 s das outras).
+        const deadline = now() + FOLLOWERS_WAIT_MS;
+        await sleep(ACK_GRACE_MS);
+        while (
+          leaderRef.current === me &&
+          [...followersRef.current.values()].some((done) => done === null) &&
+          now() < deadline
+        ) {
+          await sleep(POLL_MS);
+        }
+      }
+      if (leaderRef.current !== me) {
+        // Seguidora (ou rebaixada no desempate): não encerra; espera a líder encerrar e vai ao login com o motivo.
+        post({ type: 'flushed', to: leaderRef.current!, from: me, saved });
+        const deadline = now() + CLOSED_WAIT_MS;
+        while (!closedRef.current && now() < deadline) await sleep(POLL_MS);
+        if (closedRef.current) {
+          navigate(reason);
+          return;
+        }
+        // A líder sumiu (aba fechada): esta encerra.
+      }
       try {
         await lockSession();
       } catch {
         /* a porta única já recusa a sessão; o login novo substitui o que sobrou */
       }
-      navigate(`/login?reason=${saved ? 'inactivity' : 'inactivity_unsaved'}`);
+      post({ type: 'closed', from: me });
+      navigate(reason);
     },
-    [lockSession, navigate],
+    [lockSession, navigate, now, post],
   );
 
   const renew = useCallback(
@@ -106,33 +167,51 @@ export function InactivityGuard({
     [lock, now, registerActivity, renewThrottleMs],
   );
 
-  const onActivity = useCallback((e?: Event) => {
-    if (lockedRef.current) return;
-    // `pointermove` sem deslocamento é o que o navegador dispara quando o LAYOUT muda sob um cursor parado: não é a pessoa.
-    if (e?.type === 'pointermove') {
-      const p = e as PointerEvent;
-      if (!p.movementX && !p.movementY) return;
-    }
-    const t = now();
-    lastInput.current = t;
-    warnedRef.current = false;
-    setWarning(false);
-    if (t - lastBroadcast.current >= BROADCAST_THROTTLE_MS) {
-      lastBroadcast.current = t;
-      channel.current?.postMessage({ type: 'input', at: t } satisfies ChannelMessage);
-    }
-    void renew(false);
-  }, [now, renew]);
+  const onActivity = useCallback(
+    (e?: Event) => {
+      if (lockedRef.current) return;
+      // `pointermove` sem deslocamento é o que o navegador dispara quando o LAYOUT muda sob um cursor parado: não é a pessoa.
+      if (e?.type === 'pointermove') {
+        const p = e as PointerEvent;
+        if (!p.movementX && !p.movementY) return;
+      }
+      const t = now();
+      lastInput.current = t;
+      warnedRef.current = false;
+      setWarning(false);
+      if (t - lastBroadcast.current >= BROADCAST_THROTTLE_MS) {
+        lastBroadcast.current = t;
+        channel.current?.postMessage({ type: 'input', at: t } satisfies ChannelMessage);
+      }
+      void renew(false);
+    },
+    [now, renew],
+  );
 
   useEffect(() => {
     if (typeof BroadcastChannel !== 'undefined') {
       channel.current = new BroadcastChannel(CHANNEL);
       channel.current.onmessage = (e: MessageEvent<ChannelMessage>) => {
-        if (e.data?.type === 'input') {
-          lastInput.current = Math.max(lastInput.current, e.data.at);
+        const msg = e.data;
+        const me = tabId.current;
+        if (msg?.type === 'input') {
+          lastInput.current = Math.max(lastInput.current, msg.at);
           warnedRef.current = false;
           setWarning(false);
-        } else if (e.data?.type === 'locked') void lock('other_tab');
+        } else if (msg?.type === 'locked') {
+          if (!lockedRef.current) void lock('other_tab', msg.from);
+          else if (leaderRef.current === me && msg.from < me) {
+            // Duas abas bloquearam ao mesmo tempo: fica a de id menor; esta passa a seguidora.
+            leaderRef.current = msg.from;
+            post({ type: 'flushing', to: msg.from, from: me });
+          }
+        } else if (msg?.type === 'flushing' && msg.to === me) {
+          if (!followersRef.current.has(msg.from)) followersRef.current.set(msg.from, null);
+        } else if (msg?.type === 'flushed' && msg.to === me) {
+          followersRef.current.set(msg.from, msg.saved);
+        } else if (msg?.type === 'closed') {
+          closedRef.current = true;
+        }
       };
     }
     // Ao montar (inclusive logo depois do login): grava o registro de atividade desta sessão.
@@ -155,7 +234,7 @@ export function InactivityGuard({
       channel.current?.close();
       channel.current = null;
     };
-  }, [limitMs, lock, now, onActivity, renew, warnMs]);
+  }, [limitMs, lock, now, onActivity, post, renew, warnMs]);
 
   if (locked) {
     return (

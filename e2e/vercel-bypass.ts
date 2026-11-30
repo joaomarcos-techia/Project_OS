@@ -17,6 +17,11 @@ export function vercelBypassHeaders(): Record<string, string> {
   if (!secret) return {};
   return {
     'x-vercel-protection-bypass': secret,
+    // Sem a barra da Vercel (vercel.live) no Preview: ela dispara POST /login/validate, OPTIONS e HEAD em /login a
+    // cada carga. Até 30/11 a regra `rate-limit-login` do firewall contava tudo em /login* e negava o 4º login
+    // seguido com o 403 genérico da Vercel; desde 30/11 ela conta só POST em /login e /login/mfa (20/min por IP,
+    // inalterado). O header continua para o E2E medir só o tráfego do app.
+    'x-vercel-skip-toolbar': '1',
   };
 }
 

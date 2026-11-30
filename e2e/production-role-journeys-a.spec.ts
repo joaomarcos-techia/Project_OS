@@ -3,6 +3,8 @@ import { createServerClient as createSsrClient } from '@supabase/ssr';
 import { config as loadDotenv } from 'dotenv';
 import postgres from 'postgres';
 
+import { guardProtectedTrails } from '../src/lib/db/protected-trail-guard';
+
 loadDotenv({ path: '.env.local' });
 
 const authorized = process.env.E2E_PRODUCTION_ROLE_JOURNEYS === 'ALLOW_SYNTHETIC_CLINIC_A';
@@ -100,7 +102,7 @@ test.describe.serial('produção: jornadas humanas por role na Clínica A', () =
 
   const databaseUrl = process.env.DATABASE_URL_PROD;
   const sql = databaseUrl
-    ? postgres(databaseUrl, { max: 2, ssl: 'require', prepare: false })
+    ? guardProtectedTrails(postgres(databaseUrl, { max: 2, ssl: 'require', prepare: false }))
     : undefined;
 
   let clinicId: string | undefined;
@@ -277,15 +279,15 @@ test.describe.serial('produção: jornadas humanas por role na Clínica A', () =
                and period_yyyymm = ${period}
           `;
         }
-        const removedAudit = await tx<{ id: string }[]>`
-          delete from audit_events
+        // Trilha append-only (0171, ANS 58/85): não se apaga; só se conta o que esta execução deixou.
+        const retainedAudit = await tx<{ id: string }[]>`
+          select id::text from audit_events
            where clinic_id = ${clinicId!}::uuid
              and (
                resource_id = any(${allResourceIds}::text[])
                or coalesce(before::text, '') like ${`%${marker}%`}
                or coalesce(after::text, '') like ${`%${marker}%`}
              )
-          returning id::text
         `;
         const removedIdempotency = await tx<{ key: string }[]>`
           delete from idempotency_keys
@@ -382,7 +384,7 @@ test.describe.serial('produção: jornadas humanas por role na Clínica A', () =
         return {
           outbox: removedOutbox.length,
           ledger: removedLedger.length,
-          audit: removedAudit.length,
+          auditRetained: retainedAudit.length,
           idempotency: removedIdempotency.length,
           transactions: removedTransactions.length,
           lancamentos: removedLancamentos.length,

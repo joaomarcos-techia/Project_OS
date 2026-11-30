@@ -154,13 +154,15 @@ describe('InactivityGuard (S2 / requisito 83)', () => {
     mount();
     await advance(0);
     expect(document.querySelector('[data-session-locked]')).not.toBeNull();
+    await advance(1_000);
+    expect(lockSession).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledWith('/login?reason=inactivity');
   });
 
   it('8. duas abas: a interação na outra aba mantém esta; esta avisa a outra; o bloqueio de uma bloqueia a outra', async () => {
     const otherTab = new FakeChannel('qoro-session-activity');
-    const heard: unknown[] = [];
-    otherTab.onmessage = (e) => heard.push(e.data);
+    const heard: Array<Record<string, unknown>> = [];
+    otherTab.onmessage = (e) => heard.push(e.data as Record<string, unknown>);
     mount();
     await advance(0);
     for (let i = 0; i < 7; i += 1) {
@@ -171,9 +173,116 @@ describe('InactivityGuard (S2 / requisito 83)', () => {
     expect(lockSession).not.toHaveBeenCalled();
     fireEvent.keyDown(window, { key: 'x' });
     expect(heard).toContainEqual(expect.objectContaining({ type: 'input' }));
-    await act(async () => otherTab.postMessage({ type: 'locked' }));
+    await act(async () => otherTab.postMessage({ type: 'locked', from: '0-lider' }));
     await advance(0);
     expect(document.querySelector('[data-session-locked]')).not.toBeNull();
+    // Seguidora: avisa que está salvando, termina, e NÃO encerra a sessão (quem encerra é a líder).
+    expect(heard).toContainEqual(expect.objectContaining({ type: 'flushing', to: '0-lider' }));
+    expect(heard).toContainEqual(
+      expect.objectContaining({ type: 'flushed', to: '0-lider', saved: true }),
+    );
+    await advance(2_000);
+    expect(lockSession).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    await act(async () => otherTab.postMessage({ type: 'closed', from: '0-lider' }));
+    await advance(100);
+    expect(lockSession).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith('/login?reason=inactivity');
+  });
+
+  it('R4 (30/11): a aba que bloqueia primeiro espera a outra salvar ANTES de encerrar a sessão', async () => {
+    const otherTab = new FakeChannel('qoro-session-activity');
+    const heard: Array<Record<string, unknown>> = [];
+    const order: string[] = [];
+    lockSession.mockImplementationOnce(async () => {
+      order.push('lockSession');
+      return { ok: true as const };
+    });
+    otherTab.onmessage = (e) => {
+      const msg = e.data as { type: string; from?: string };
+      heard.push(msg as Record<string, unknown>);
+      if (msg.type === 'locked' && msg.from) {
+        const leader = msg.from;
+        // A aba do editor: avisa na hora e leva 2 s para salvar o pendente.
+        otherTab.postMessage({ type: 'flushing', to: leader, from: 'editor' });
+        setTimeout(() => {
+          order.push('editor salvou');
+          otherTab.postMessage({ type: 'flushed', to: leader, from: 'editor', saved: true });
+        }, 2_000);
+      }
+    };
+    mount();
+    await advance(10 * MIN + 1_000);
+    expect(document.querySelector('[data-session-locked]')).not.toBeNull();
+    expect(lockSession).not.toHaveBeenCalled();
+    await advance(2_000);
+    expect(order).toEqual(['editor salvou', 'lockSession']);
+    expect(heard).toContainEqual(expect.objectContaining({ type: 'closed' }));
+    expect(navigate).toHaveBeenCalledWith('/login?reason=inactivity');
+  });
+
+  it('a espera pela outra aba tem prazo: se ela não termina, a líder encerra mesmo assim', async () => {
+    const otherTab = new FakeChannel('qoro-session-activity');
+    otherTab.onmessage = (e) => {
+      const msg = e.data as { type: string; from?: string };
+      if (msg.type === 'locked' && msg.from)
+        otherTab.postMessage({ type: 'flushing', to: msg.from, from: 'travada' });
+    };
+    mount();
+    await advance(10 * MIN + 1_000);
+    expect(lockSession).not.toHaveBeenCalled();
+    await advance(7_000);
     expect(lockSession).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('/login?reason=inactivity');
+  });
+
+  it('a líder sumiu (aba fechada antes de encerrar): a seguidora encerra depois do prazo', async () => {
+    const otherTab = new FakeChannel('qoro-session-activity');
+    mount();
+    await advance(0);
+    await act(async () => otherTab.postMessage({ type: 'locked', from: '0-lider' }));
+    await advance(9_000);
+    expect(lockSession).not.toHaveBeenCalled();
+    await advance(1_500);
+    expect(lockSession).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('/login?reason=inactivity');
+  });
+
+  it('duas abas bloqueiam no mesmo instante: só uma encerra (desempate pelo id)', async () => {
+    const otherTab = new FakeChannel('qoro-session-activity');
+    const heard: Array<Record<string, unknown>> = [];
+    otherTab.onmessage = (e) => heard.push(e.data as Record<string, unknown>);
+    mount();
+    await advance(10 * MIN);
+    // Esta já é líder; chega o "locked" de uma aba de id menor, que também bloqueou.
+    await act(async () => otherTab.postMessage({ type: 'locked', from: '0-outra' }));
+    await advance(500);
+    expect(heard).toContainEqual(expect.objectContaining({ type: 'flushed', to: '0-outra' }));
+    expect(lockSession).not.toHaveBeenCalled();
+    await act(async () => otherTab.postMessage({ type: 'closed', from: '0-outra' }));
+    await advance(100);
+    expect(lockSession).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith('/login?reason=inactivity');
+  });
+
+  it('duas abas de verdade: uma encerra a sessão, as duas vão ao login com o motivo, o pendente sai antes', async () => {
+    const order: string[] = [];
+    const off = registerPendingWork(async () => {
+      order.push('salvou');
+      return true;
+    });
+    lockSession.mockImplementation(async () => {
+      order.push('encerrou');
+      return { ok: true as const };
+    });
+    mount();
+    mount();
+    await advance(10 * MIN + 2_000);
+    expect(lockSession).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledTimes(2);
+    expect(navigate.mock.calls.every(([url]) => url === '/login?reason=inactivity')).toBe(true);
+    expect(order.at(-1)).toBe('encerrou');
+    lockSession.mockImplementation(async () => ({ ok: true as const }));
+    off();
   });
 });

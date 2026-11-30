@@ -28,6 +28,7 @@ import { checkTissEnvelope } from '../tiss/xml/envelope-check';
 import { verifyEpilogueHash } from '../tiss/xml/hash-verify';
 import { XsdEngineError, type TissSchemaValidator } from '../tiss/xml/xsd-validator';
 
+import { isAfterClinicToday } from './clinic-date';
 import { allocateTissNumber } from './numbering';
 
 export class GuideCancellationError extends Error {
@@ -151,6 +152,10 @@ export async function requestGuideCancellationTx(
   const [existing] = (await tx.execute(sql`SELECT id, request_xml_sha256 FROM public.hi_guide_cancellations
       WHERE clinic_id = ${input.clinicId}::uuid AND idempotency_key = ${input.idempotencyKey}`)) as unknown as Row[];
   if (existing) return { cancellationId: String(existing.id), xmlSha256: existing.request_xml_sha256 ? String(existing.request_xml_sha256) : null, existing: true };
+  // Calendário da clínica (a guarda do banco, 0165, usa a data UTC e aceitaria o "amanhã" local à noite).
+  if (await isAfterClinicToday(tx, input.clinicId, input.requestedOn)) {
+    throw new GuideCancellationError('A data do pedido está no futuro.', 'invalid');
+  }
 
   const [ctx] = (await tx.execute(sql`SELECT g.number, g.status, i.registro_ans, i.provider_id_kind, i.provider_id_value,
         coalesce(c.timezone, 'America/Sao_Paulo') AS tz,
@@ -210,6 +215,8 @@ export async function recordGuideCancellationReceiptTx(
   if (existing) return { receiptId: String(existing.id), status: String(existing.status), existing: true };
   if (!input.operatorProtocol && !input.evidenceSha256)
     throw new GuideCancellationError('Informe o protocolo da operadora ou o SHA-256 do comprovante: sem evidência, não há recibo.', 'invalid');
+  if (await isAfterClinicToday(tx, input.clinicId, input.receivedOn))
+    throw new GuideCancellationError('A data do recibo precisa estar entre a data do pedido e hoje.', 'invalid');
   try {
     const [row] = (await tx.execute(sql`INSERT INTO public.hi_guide_cancellation_receipts
         (clinic_id, cancellation_id, status_code, received_on, operator_protocol, operator_message, evidence_sha256, source, idempotency_key, recorded_by)

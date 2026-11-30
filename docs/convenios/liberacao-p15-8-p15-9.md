@@ -4,6 +4,159 @@
 lançamento do fundador; P15.9 só depois da observação real em Production. Nada aqui usa dado sintético como se fosse
 observação de Production.
 
+## 0. Estado em 30/11/2026 (substitui a tabela de pré-condições de 28/11, mantida abaixo como histórico)
+
+**Atualização da tarde de 30/11 (lido só com leitura às 14h UTC):**
+- `main` `d475a3cd` (#73 comercial: a fixture do `plan-selection-form` tinha prazo fixo de 30/11 12:00Z);
+- `app.qoro.dev` continua no `dpl_A26WSLDX…` (`dc094dcf`). O merge do #73 gerou só um build de Production em
+  estágio (`dpl_95BrvjsQ`, sem domínio);
+- Production em **PostgreSQL 17.6**, ledger em 169 (0168);
+- trilha da clínica com 112 gravações em 14 dias (no máximo 8 por minuto), nenhuma transação aberta há mais de 30 s;
+- variáveis da Production: nenhuma `TISS_*` e nenhuma `AUDIT_ANCHOR_SEAL_PRODUCTION_GO`. Existe
+  `AUDIT_ANCHOR_SEAL_ENABLED` (sensível, criada em 29/11), que sozinha não liga o selo: a rota recusa na Production
+  sem o GO (`awaiting_production_go`).
+
+**Lido só com leitura (manhã de 30/11):**
+- `main` `f41a4b10`, que é o merge do #55 com o #59;
+- `app.qoro.dev` no `dpl_A26WSLDX…`, build Git da `main` `dc094dcf` (comercial), promovido em 29/11 21:33Z pela frente comercial;
+- `autoAssignCustomDomains=false`;
+- ledger da Production com 169 linhas (0000–0168, todas no journal da `main`);
+- DEV com 173 (até a 0172);
+- nenhuma variável `TISS_*` e nenhum `AUDIT_ANCHOR_SEAL_PRODUCTION_GO` na Production.
+
+**Resíduos técnicos fechados no PR #72:**
+- 22 specs de Production compatíveis com a 0171, com a trava `guardProtectedTrails`;
+- S2 entre abas;
+- vigência no fuso da clínica.
+
+### 0.1 Sequência de DDL do release (só esta; nada antes dela está pendente na Production)
+
+| Ordem | Migration | SHA-256 (manifesto) | Requer | O que faz | Lock relevante | Compatível com o código comercial atual |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | `0169_hi_historical_coverages` | `522a4b5b…` | 0168 | tabela nova de coberturas históricas (P4.7), RLS e grants | só a tabela nova | sim (aditiva) |
+| 2 | `0170_auth_password_history` | `f1f127fc…` | 0169 | histórico de senha da S4 (verificador scrypt), sem senha em claro | só a tabela nova | sim (aditiva; o perfil TISS continua desligado) |
+| 3 | `0171_audit_trails_append_only` | `db0aaf0c…` | 0170 | trilha da clínica append-only: gatilhos `ENABLE ALWAYS` em `audit_events` (e partições) e `hi_account_events`, REVOKE de UPDATE/DELETE/TRUNCATE, selagem de partições | **SHARE ROW EXCLUSIVE em `audit_events` e partições durante o CREATE TRIGGER** (bloqueia INSERT enquanto dura) | sim: a anonimização LGPD é a única UPDATE e é aceita; nenhuma rotina de runtime apaga a trilha (varredura do #72) |
+| 4 | `0172_super_admin_actions_append_only` | `76ae66a4…` | 0171 | trilha da plataforma append-only (#59, ADR-075) | `super_admin_actions` (baixa escrita) | sim: só o dono grava |
+
+**No DEV (30/11 02:19 UTC):**
+- pré-voo 6/6;
+- backup proporcional 5/5;
+- ensaio a seco;
+- 171 → 173 em 7,5 s, sem espera por lock;
+- pós-voo 20/20 (`evidence/local-2026-11-29/dev-0171-0172/`).
+
+**Idempotência e falha parcial:** o migrador do Drizzle aplica as pendentes numa transação só. Se falhar, nada fica
+pela metade (as 0169 e 0170 voltam junto com a 0171), e o `db:migrate:prod` grava o `MIGRATION_FAILED.md`, que
+bloqueia novas execuções até a investigação.
+
+### 0.1-b Segurança de lock da 0171 (PR #72, 30/11 à tarde)
+
+O `db:migrate:prod` deixou de chamar a CLI `drizzle-kit migrate`, que abria uma conexão sem `lock_timeout` (o pooler
+de sessão ignora parâmetros na URL). Agora roda o mesmo migrador do Drizzle numa conexão única
+(`scripts/migrate-session-limits.ts`, `PRODUCTION_MIGRATION_LIMITS`), com os limites só nessa sessão, conferidos por
+leitura e desfeitos com `RESET` no fim. Os limites não são globais, nem da role, nem do banco.
+
+| Limite | Valor | Por quê (medido em 30/11) |
+| --- | --- | --- |
+| `lock_timeout` | **3 s** | Uma gravação da trilha que chegue enquanto o migrador espera o lock fica no máximo ~3 s na fila, bem abaixo do `lock_timeout` de 15 s do runtime (0071), então não falha. Nenhuma espera foi medida no DEV |
+| `statement_timeout` | 60 s | 8× o lote inteiro medido no DEV (0169+0170 em 6,6 s; 0171+0172 em 7,5 s) |
+| `idle_in_transaction_session_timeout` | 30 s | Se o processo do operador travar no meio, o servidor encerra a sessão e solta os locks |
+| `transaction_timeout` | 120 s | Teto do lote inteiro (≈14 s medidos). Existe porque a Production é PG 17.6 |
+
+**Critérios de interrupção (automáticos, sem nova tentativa):**
+- 55P03 (lock negado em 3 s), 57014 (instrução acima de 60 s), 25P03/25P04 (sessão parada ou transação acima de
+  120 s). A transação única é desfeita inteira.
+- O `MIGRATION_FAILED.md` registra o código do Postgres e o ledger lido de volta (só leitura) depois da falha.
+- Nova execução só por decisão humana, depois do pré-voo §0.3. Não há laço de retry no código, e um teste garante
+  isso.
+- O pooler de transação (6543) é recusado.
+
+**Ensaio no cluster descartável (`scripts/security/migrate-session-limits-db.ts`, 7 provas, no CI):**
+
+| # | Prova |
+| --- | --- |
+| 1 | Ponto de partida igual à Production: ledger 169, e o Drizzle veria exatamente 0169–0172 pendentes |
+| 2 | **Contraprova:** sem `lock_timeout`, uma gravação da aplicação fica presa atrás do pedido de DDL até alguém cancelar à mão |
+| 3 | **Lock negado com os limites da Production:** com uma transação longa aberta na trilha, o migrador desiste em ~3 s (55P03); a gravação enfileirada atrás dele espera no máximo esse tempo e passa; ledger em 169; 0169, 0170, 0171 e 0172 ausentes (falha parcial desfeita); a conexão volta sem limites nem nome |
+| 4 | **Recuperação:** sem a transação longa, a mesma chamada aplica 0169–0172 numa transação, com ledger em 173 e os hashes do journal |
+| 5 | **Pós-voo:** o verificador único `append-only-barrier.ts` confere a trilha da clínica e a da plataforma; a trilha volta a aceitar gravação sem espera |
+| 6 | Nova execução não aplica nada |
+| 7 | Trava das specs de Production (`guardProtectedTrails`) no banco com as barreiras instaladas: 10 formas de mutação são recusadas no cliente; sem a trava, o banco recusa TRUNCATE também em modo réplica |
+
+### 0.1-c Riscos de recuperação específicos de 0169–0172 (a aceitação do release comercial não se estende a eles)
+
+| Migration | Destrói dado? | Reversão de código | Reversão de DDL | Indisponibilidade possível | Mitigação |
+| --- | --- | --- | --- | --- | --- |
+| 0169 | não (tabela nova) | promover `dc094dcf` (convive) | não precisa | nenhuma (só a tabela nova) | transação única |
+| 0170 | não (tabela nova; sem senha em claro) | idem | não precisa | nenhuma | idem |
+| 0171 | **não apaga nada**, mas passa a **recusar** UPDATE, DELETE e TRUNCATE na trilha da clínica, inclusive do dono | idem (o código comercial não altera a trilha; anonimização LGPD aceita) | desligar gatilho exige outro GO (reabre a alteração da trilha) | ~3 s de fila nas gravações da trilha se houver transação longa (então o migrador desiste); com a trilha livre, o lock dura o resto do lote (≈7 s medidos no DEV), abaixo dos 15 s do runtime | §0.1-b e pré-voo §0.3 |
+| 0172 | não | idem | idem | trilha da plataforma (baixa escrita) | idem |
+
+- **Recuperação:** nenhuma das quatro destrói dado. O pior caso é a falha no meio, e a transação única desfaz tudo.
+- **Backup:** continua obrigatório e **restaurado** antes da DDL (§0.3, item 3). O motivo é a regra de qualquer DDL
+  na Production, não um risco de perda próprio destas migrations.
+- **Restaurar o backup depois da 0171:** perderia as gravações da trilha feitas depois do dump. Por isso a reversão
+  preferida é de código, nunca de banco.
+
+### 0.2 Comando e travas (preservadas; nenhuma aplicação implícita depois de deploy)
+
+```
+TISS_PRODUCTION_DDL_GO=release-tiss-<AAAA-MM-DD UTC do dia> \
+  pnpm db:migrate:prod --expect-to 0172_super_admin_actions_append_only
+```
+
+Sem `--expect-to`, ou com pendente além do alvo, o migrador recusa antes do backup e de novo dentro do lock. Da
+0169 em diante, também recusa sem o GO do dia (`scripts/prod-migration-target.ts`, 6 testes). Deploy nenhum roda
+migration. Não há caminho por `service_role` que pule a trava.
+
+### 0.3 Pré-voo obrigatório imediatamente antes (só leitura)
+
+1. O ledger termina na 0168, e os hashes de 0000–0168 batem com o journal (`prod-ledger-readonly.mjs`).
+2. **Lock da 0171:** nenhuma transação aberta há mais de 30 s e nenhuma sessão `idle in transaction` com lock em
+   `audit_events` ou nas partições (`pg_stat_activity` + `pg_locks`). Havendo, adiar. Desde o PR #72, o migrador
+   define `lock_timeout` 3 s e os demais limites da §0.1-b: uma transação longa faz o migrador **desistir sem aplicar
+   nada**, em vez de enfileirar a trilha. O pré-voo continua, para não gastar uma tentativa. Janela recomendada: fora
+   das 8h–9h de Brasília, que concentram as gravações medidas.
+3. O backup cifrado da Production foi **restaurado e conferido** num banco descartável antes da DDL. Essa é a
+   condição da frente comercial; o backup sozinho não basta.
+4. As 22 specs `production-*` não rodam durante a janela.
+
+### 0.4 Pós-voo (só leitura)
+
+- Ledger em 173, com os 4 hashes iguais aos do manifesto.
+- `/api/health?deep=1` com `audit_trails` ok nas duas barreiras (`APPEND_ONLY_BARRIERS`).
+- DELETE do dono recusado por gatilho, feito numa transação revertida, como no harness.
+- Partições seladas.
+- Nenhuma variável `TISS_*` ligada.
+- Módulo desligado em todas as clínicas.
+- `convenios.available` desligado.
+
+### 0.5 Reversão
+
+- **Código:** promover de volta o `dpl_A26WSLDX…`. O schema 0169–0172 é aditivo e convive com ele: o código
+  comercial não apaga a trilha, e a anonimização é aceita.
+- **DDL:** nenhuma reversão destrutiva. Desligar gatilho ou devolver privilégio exige outro GO, porque reabre a
+  alteração da trilha.
+
+### 0.6 GO/NO-GO e responsáveis
+
+| Critério | Responsável | Hoje |
+| --- | --- | --- |
+| CI oficial verde no SHA do release (inclui o #72) | engenharia | #72 em CI |
+| segurança de lock da 0171 (limites de sessão, ensaio de 7 provas) | engenharia | implementada no #72; ensaio no CI do head final |
+| trava das specs de Production e do destino de banco dos E2E | engenharia | implementada no #72 |
+| firewall de login contando só tentativas reais (POST `/login` e `/login/mfa`, 20/min por IP) | engenharia, com GO de 30/11 | aplicada em 30/11 14:20Z (versão 6), verificada |
+| segredo de bypass dos Previews rotacionado | engenharia, com GO de 30/11 | feito em 30/11 13:58Z; o antigo revogado e conferido |
+| pré-voo §0.3 verde no dia | engenharia, só leitura | a executar no dia |
+| backup restaurado e conferido | frente comercial e engenharia | pendente |
+| GO escrito para a DDL (data do dia) e para a promoção do build | **fundador** | não dado |
+| P12.8 (S6 e exceções da S9) aprovada, para ligar o perfil TISS a usuários reais | **fundador** | `pacote-decisoes-externas-20261130.md` §1–§2 |
+| revisão jurídica B6, para habilitar qualquer descarte (o release não depende dela, porque o portão segue desligado) | jurídico | pendente |
+| clínica piloto e operadora (B5), para envio eletrônico; o piloto manual pelo portal pode vir antes | fundador e clínica | pendente |
+
+**P15.8 é PASS** só com a DDL aplicada sob GO, o pós-voo §0.4 verde, o domínio no build com TISS inerte e o piloto
+ligado pelo console. **P15.9 é PASS** só com o registro D+1/D+7/D+30 da §7, feito com dado real.
+
 ## 1. Pré-condições (todas precisam estar verdes no SHA de release)
 
 | # | Condição | Onde se confere | Hoje |

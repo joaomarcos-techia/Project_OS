@@ -5,6 +5,8 @@ import { createServerClient as createSsrClient } from '@supabase/ssr';
 import { config as loadDotenv } from 'dotenv';
 import postgres from 'postgres';
 
+import { guardProtectedTrails } from '../src/lib/db/protected-trail-guard';
+
 loadDotenv({ path: '.env.local' });
 
 const authorized = process.env.E2E_PRODUCTION_PATIENT_LIFECYCLE === 'ALLOW_SYNTHETIC_CLINIC_A';
@@ -183,7 +185,9 @@ test.describe('producao: lifecycle reversivel de pacientes na Clinica A', () => 
     }
 
     const { databaseUrl } = productionConfig();
-    const sql = postgres(databaseUrl, { max: 3, ssl: 'require', prepare: false });
+    const sql = guardProtectedTrails(
+      postgres(databaseUrl, { max: 3, ssl: 'require', prepare: false }),
+    );
     const ownerContext = await browser.newContext({ baseURL: baseUrl });
     const attendantContext = await browser.newContext({ baseURL: baseUrl });
     const ownerPage = await ownerContext.newPage();
@@ -843,8 +847,9 @@ test.describe('producao: lifecycle reversivel de pacientes na Clinica A', () => 
                )
             returning id::text
           `;
-          const audits = await tx<{ id: string }[]>`
-            delete from audit_events
+          // Trilha append-only (0171, ANS 58/85): não se apaga; só se conta o que esta execução deixou.
+          const retainedAudits = await tx<{ id: string }[]>`
+            select id::text from audit_events
              where clinic_id = ${clinicId!}::uuid
                and created_at >= ${startedAt}::timestamptz
                and (
@@ -854,7 +859,6 @@ test.describe('producao: lifecycle reversivel de pacientes na Clinica A', () => 
                  ]}::text[])
                  or (action = 'patient.core.created' and after ->> 'nome' like ${`${marker}%`})
                )
-            returning id::text
           `;
           const idempotency =
             idempotencyKeys.size > 0
@@ -925,7 +929,7 @@ test.describe('producao: lifecycle reversivel de pacientes na Clinica A', () => 
             removed: {
               suppressions: suppressions.length,
               outbox: outbox.length,
-              audits: audits.length,
+              auditsRetained: retainedAudits.length,
               idempotency: idempotency.length,
               relationships: relationships.length,
               patients: patients.length,
@@ -938,7 +942,7 @@ test.describe('producao: lifecycle reversivel de pacientes na Clinica A', () => 
           relationships: 0,
           merges: 0,
           outbox: 0,
-          audit: 0,
+          audit: expect.any(Number),
           idempotency: 0,
           suppression: 0,
         });

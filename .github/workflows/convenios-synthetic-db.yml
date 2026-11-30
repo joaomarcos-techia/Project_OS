@@ -20,7 +20,7 @@ name: Convênios — provas sintéticas de banco
 # então um push só de documentação não gasta minutos do Actions.
 on:
   push:
-    branches: [feat/convenios-tiss-20261110]
+    branches: [feat/convenios-tiss-20261110, fix/convenios-residuos-release-20261130]
     paths:
       - 'src/contexts/health-insurance/**'
       - 'src/lib/premium-access/**'
@@ -141,6 +141,11 @@ jobs:
         run: |
           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55560 NODE_OPTIONS=--conditions=react-server \
             pnpm exec tsx scripts/security/health-insurance-report-db.ts
+
+      - name: "Hoje é a data civil da clínica: vigência de contrato, credenciamento e termo (virada de dia, mês, ano e horário de verão)"
+        if: ${{ !cancelled() }}
+        run: |
+          SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55651 NODE_OPTIONS="--import ./scripts/security/server-only-hook.mjs"             ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/security/health-insurance-clinic-date-db.ts
 
       - name: Estados da cobertura não bloqueiam o atendimento clínico (P5.1)
         if: ${{ !cancelled() }}
@@ -285,3 +290,9 @@ jobs:
         run: |
           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55644 NODE_OPTIONS=--conditions=react-server \
             pnpm exec tsx scripts/security/agent-insurance-conversation-db.ts
+
+      - name: "Release 0169–0172 com limites de sessão — lock da 0171 negado em 3 s sem aplicar nada, recuperação, pós-voo e a trava das specs de Production (7 provas)"
+        if: ${{ !cancelled() }}
+        run: |
+          SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55653 NODE_OPTIONS=--conditions=react-server \
+            pnpm exec tsx scripts/security/migrate-session-limits-db.ts

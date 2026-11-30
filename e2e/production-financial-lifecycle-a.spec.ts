@@ -5,6 +5,8 @@ import { createServerClient as createSsrClient } from '@supabase/ssr';
 import { config as loadDotenv } from 'dotenv';
 import postgres from 'postgres';
 
+import { guardProtectedTrails } from '../src/lib/db/protected-trail-guard';
+
 loadDotenv({ path: '.env.local' });
 
 const authorized = process.env.E2E_PRODUCTION_FINANCIAL_LIFECYCLE === 'ALLOW_SYNTHETIC_CLINIC_A';
@@ -145,7 +147,9 @@ test.describe('produção: ciclo financeiro e caixa na Clínica A', () => {
     const databaseUrl = process.env.DATABASE_URL_PROD;
     if (!databaseUrl) throw new Error('DATABASE_URL_PROD ausente.');
 
-    const sql = postgres(databaseUrl, { max: 3, ssl: 'require', prepare: false });
+    const sql = guardProtectedTrails(
+      postgres(databaseUrl, { max: 3, ssl: 'require', prepare: false }),
+    );
     const runId = String(Date.now()).slice(-10);
     const marker = `[E2E-FIN-LIFE-A-${runId}]`;
     const mainDescription = `${marker} Recebimento multipartes`;
@@ -545,13 +549,13 @@ test.describe('produção: ciclo financeiro e caixa na Clínica A', () => {
                       or payload::text like any(${patterns}::text[]))
               returning id::text
             `;
-            const removedAudit = await tx<{ id: string }[]>`
-              delete from audit_events
+            // Trilha append-only (0171, ANS 58/85): não se apaga; só se conta o que esta execução deixou.
+            const retainedAudit = await tx<{ id: string }[]>`
+              select id::text from audit_events
                where clinic_id = ${clinicId!}::uuid
                  and (resource_id = any(${targetIds}::text[])
                       or coalesce(before::text, '') like ${`%${marker}%`}
                       or coalesce(after::text, '') like ${`%${marker}%`})
-              returning id::text
             `;
             const removedIdempotency = await tx<{ key: string }[]>`
               delete from idempotency_keys
@@ -601,7 +605,7 @@ test.describe('produção: ciclo financeiro e caixa na Clínica A', () => {
               removed: {
                 proofs: removedProofs.length,
                 outbox: removedOutbox.length,
-                audit: removedAudit.length,
+                auditRetained: retainedAudit.length,
                 idempotency: removedIdempotency.length,
                 transactions: removedTransactions.length,
                 compensations: removedCompensations.length,
@@ -614,7 +618,7 @@ test.describe('produção: ciclo financeiro e caixa na Clínica A', () => {
             lancamentos: 0,
             transactions: 0,
             outbox: 0,
-            audit: 0,
+            audit: expect.any(Number),
           });
           console.log(`[financial-lifecycle-a-cleanup] ${JSON.stringify(cleanup)}`);
         }

@@ -183,6 +183,15 @@ export async function startScratchSchema(options: {
     if (options.beforeMigration && !beforeMigrationRan) {
       throw new Error(`migration não encontrada: ${options.beforeMigration.file}`);
     }
+    // Privilégios que o Supabase concede por padrão no schema public e que nenhuma migration repete: `authenticated`
+    // lê `clinics` e `profiles`, e o RLS de cada uma limita à própria clínica. Lido no catálogo do DEV e da Production
+    // em 30/11/2026 (`has_table_privilege('authenticated', …, 'SELECT')` = true nas duas, nos dois). Sem isto, o
+    // cluster recusava leituras que o runtime faz (o fuso da clínica nas consultas de vigência; o resumo da
+    // configuração). Alguns harnesses faziam o mesmo GRANT por conta própria (ex.: `health-insurance-config-db.ts`).
+    await sql.unsafe(`DO $$ BEGIN
+      IF to_regclass('public.clinics') IS NOT NULL THEN GRANT SELECT ON public.clinics TO authenticated; END IF;
+      IF to_regclass('public.profiles') IS NOT NULL THEN GRANT SELECT ON public.profiles TO authenticated; END IF;
+    END $$`);
     return { sql, url, stop };
   } catch (error) {
     await stop();
@@ -244,9 +253,10 @@ export async function grantPaidSubscription(
 }
 
 /** Conexão extra ao MESMO cluster descartável (ex.: um backend só, para medir a CPU dele). */
-export function connectScratch(url: string, max = 1): Sql {
+export function connectScratch(url: string, max = 1, options: { prepare?: boolean } = {}): Sql {
   if (!/@(?:127\.0\.0\.1|localhost):\d+\//u.test(url)) throw new Error('só para o cluster local descartável');
-  return postgres(url, { ssl: 'require', max, onnotice: () => undefined });
+  // `prepare: false` reproduz a conexão do db:migrate:prod/dev-limited (pooler de sessão, sem prepared nomeado).
+  return postgres(url, { ssl: 'require', max, onnotice: () => undefined, ...options });
 }
 
 /**

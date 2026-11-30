@@ -5,6 +5,8 @@ import { createServerClient as createSsrClient } from '@supabase/ssr';
 import { config as loadDotenv } from 'dotenv';
 import postgres from 'postgres';
 
+import { guardProtectedTrails } from '../src/lib/db/protected-trail-guard';
+
 loadDotenv({ path: '.env.local' });
 
 const authorized = process.env.E2E_PRODUCTION_HOURS_ATOMICITY === 'ALLOW_SYNTHETIC_CLINIC_A';
@@ -83,7 +85,9 @@ test.describe('produção: atomicidade de horários na Clínica A', () => {
     if (!ownerEmail || !ownerPassword) throw new Error('Credencial do owner A ausente.');
 
     const { databaseUrl, url, secretKey } = productionConfig();
-    const sql = postgres(databaseUrl, { max: 2, ssl: 'require', prepare: false });
+    const sql = guardProtectedTrails(
+      postgres(databaseUrl, { max: 2, ssl: 'require', prepare: false }),
+    );
     const admin = statelessClient(url, secretKey);
     const context = await browser.newContext({ baseURL: baseUrl });
     const page = await context.newPage();
@@ -365,10 +369,10 @@ test.describe('produção: atomicidade de horários na Clínica A', () => {
               delete from clinic_holidays where clinic_id=${testClinicId}::uuid
                 and date=${holidayDate ?? null}::date and reason=${holidayReason} returning id::text
             `;
-            const removedAudit = await tx<{ id: string }[]>`
-              delete from audit_events where clinic_id=${testClinicId}::uuid
+            // Trilha append-only (0171, ANS 58/85): não se apaga; só se conta o que esta execução deixou.
+            const retainedAudit = await tx<{ id: string }[]>`
+              select id::text from audit_events where clinic_id=${testClinicId}::uuid
                 and (resource_id=any(${ids}::text[]) or after->>'id'=any(${ids}::text[]))
-              returning id::text
             `;
             const removedIdempotency = await tx<{ key: string }[]>`
               delete from idempotency_keys where clinic_id=${testClinicId}::uuid
@@ -378,7 +382,7 @@ test.describe('produção: atomicidade de horários na Clínica A', () => {
               removed: {
                 availability: removedAvailability.length,
                 holidays: removedHolidays.length,
-                audit: removedAudit.length,
+                auditRetained: retainedAudit.length,
                 idempotency: removedIdempotency.length,
               },
             };
@@ -422,7 +426,7 @@ test.describe('produção: atomicidade de horários na Clínica A', () => {
             active: baselineActive,
             availability: 0,
             holidays: 0,
-            audits: 0,
+            audits: expect.any(Number),
             idempotency: 0,
           });
           console.log(`[hours-atomicity-a-cleanup] ${JSON.stringify({ ...cleanup, remaining })}`);

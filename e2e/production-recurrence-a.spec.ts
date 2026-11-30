@@ -3,6 +3,8 @@ import { createServerClient as createSsrClient } from '@supabase/ssr';
 import { config as loadDotenv } from 'dotenv';
 import postgres from 'postgres';
 
+import { guardProtectedTrails } from '../src/lib/db/protected-trail-guard';
+
 loadDotenv({ path: '.env.local' });
 
 const authorized = process.env.E2E_PRODUCTION_RECURRENCE === 'ALLOW_SYNTHETIC_CLINIC_A';
@@ -138,7 +140,9 @@ test.describe('produção: recorrência de Agenda na Clínica A', () => {
     }
 
     const { databaseUrl } = productionConfig();
-    const sql = postgres(databaseUrl, { max: 2, ssl: 'require', prepare: false });
+    const sql = guardProtectedTrails(
+      postgres(databaseUrl, { max: 2, ssl: 'require', prepare: false }),
+    );
     const context = await browser.newContext({ baseURL: baseUrl });
     const page = await context.newPage();
     const startedAt = new Date();
@@ -547,15 +551,15 @@ test.describe('produção: recorrência de Agenda na Clínica A', () => {
             `;
           }
           const allResourceIds = [...patientIds, ...ids, ...seriesIds];
-          const removedAudit = await tx<{ id: string }[]>`
-            delete from audit_events where clinic_id=${clinicId!}::uuid
+          // Trilha append-only (0171, ANS 58/85): não se apaga; só se conta o que esta execução deixou.
+          const retainedAudit = await tx<{ id: string }[]>`
+            select id::text from audit_events where clinic_id=${clinicId!}::uuid
              and created_at>=${startedAt}::timestamptz
              and (resource_id=any(${allResourceIds}::text[])
                   or after ->> 'id'=any(${ids}::text[])
                   or after ->> 'seriesId'=any(${seriesIds}::text[])
                   or coalesce(before::text,'') like ${`%${marker}%`}
                   or coalesce(after::text,'') like ${`%${marker}%`})
-            returning id::text
           `;
           const removedIdempotency = await tx<{ key: string }[]>`
             delete from idempotency_keys where clinic_id=${clinicId!}::uuid
@@ -610,7 +614,7 @@ test.describe('produção: recorrência de Agenda na Clínica A', () => {
               appointments: removedAppointments.length,
               outbox: removedOutbox.length,
               ledger: removedLedger.length,
-              audits: removedAudit.length,
+              auditsRetained: retainedAudit.length,
               idempotency: removedIdempotency.length,
             },
             remaining,
@@ -623,7 +627,7 @@ test.describe('produção: recorrência de Agenda na Clínica A', () => {
           appointments: 0,
           outbox: 0,
           ledger: 0,
-          audits: 0,
+          audits: expect.any(Number),
           idempotency: 0,
         });
         console.log(`[recurrence-a-cleanup] ${JSON.stringify(result)}`);

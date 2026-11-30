@@ -753,7 +753,7 @@ export async function listBatchCandidates(clinicId: string): Promise<BatchCandid
     const rows = (await tx.execute(
       sql`SELECT i.id AS insurer_id, i.name, i.settings, g.id, g.number, g.guide_type, g.total_value_cents, p.nome AS patient_name,
                  (SELECT min(it.executed_on) FROM public.hi_guide_items it WHERE it.clinic_id = g.clinic_id AND it.guide_id = g.id)::text AS service_date,
-                 (now() AT TIME ZONE 'America/Sao_Paulo')::date::text AS today
+                 (SELECT (now() AT TIME ZONE coalesce(cl.timezone, 'America/Sao_Paulo'))::date::text FROM public.clinics cl WHERE cl.id = i.clinic_id) AS today
             FROM public.hi_insurers i
             LEFT JOIN public.hi_guides g ON g.clinic_id = i.clinic_id AND g.insurer_id = i.id AND g.status = 'approved' AND g.live
             LEFT JOIN public.patients p ON p.clinic_id = g.clinic_id AND p.id = g.patient_id
