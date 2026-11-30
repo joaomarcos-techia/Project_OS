@@ -18,7 +18,8 @@
 | `/dashboard` e `TrialAccessNotice` | Mostrar restrições temporárias | `f41a4b10` | Origem comercial persistida | Cotas só no trial; módulos pagos após confirmação | Componente esconde o aviso quando `snapshot.restricted` é falso. Leitura de código; estado real de conta não revalidado no navegador. | PARTIAL |
 | `/login` | Autenticação | `f41a4b10` versus `dc094dcf` | Supabase Auth | Login de clínica não TISS preservado | `main` recebeu mudanças TISS de segurança de sessão e senha no PR #55; Production informada usa SHA anterior. O alerta `/login` fornecido pelo usuário era de Preview. Regressão autenticada da nova `main` pendente. | PARTIAL |
 | `/` retorno `?payment=success` | Retorno público de cobrança de paciente | `f41a4b10` | Asaas | Não representar pagamento visual como confirmação financeira | Teste `e2e/public-surface.spec.ts` exige mensagem de verificação e esclarece que não é comprovante. Browser desta branch pendente. | PARTIAL |
-| Histórico de mensalidades e recibos na assinatura | Transparência financeira | `f41a4b10` | AbacatePay | Exibir somente dados comprovados e isolados por clínica | A página de assinatura não consulta nem apresenta a lista de invoices ou links de recibo. O schema `invoices` guarda valor/status/datas, mas não um URL de recibo AbacatePay. Não foi criada UI especulativa. | FAIL |
+| Histórico de mensalidades e recibos na assinatura | Transparência financeira | `f41a4b10` + branch | AbacatePay | Exibir somente dados comprovados e isolados por clínica | A branch passou a listar até 12 mensalidades da assinatura AbacatePay via `withTenant` e filtro de clínica/provedor. Não há URL de recibo AbacatePay no schema; a tela não inventa link. Teste de renderização passou; banco real e navegador pendentes. | PARTIAL |
+| `/oferta-preview` | Prévia interna de preços, indisponível em Production | `f41a4b10` + branch | AbacatePay | Descrever catálogo e jornada mensal atuais | Havia texto de DEV antigo, cartão apenas e contratação de médicos extras somente após ativação. A branch alinhou 1–5 médicos no cadastro e cartão/Pix Automático; teste unitário passou. | PARTIAL |
 | Health e filas Production | Monitoramento pós-release | leitura em 30/11, 10:47 UTC | Infraestrutura | Nenhum erro vencido ou fila travada | Deep health, auth-hook e outbox HTTP 200. Leitura SQL `BEGIN READ ONLY`, TLS verificado: 0 pendentes vencidos, 0 processando travados, 0 `operations.unknown` no último dia. Sentry 401 e logs Vercel não concluídos. | PARTIAL |
 
 ## Diferenças `main` × deployment informado
@@ -30,6 +31,7 @@
 - Asaas em `/configuracoes/pagamentos`, Caixa, agenda de pacientes e `/join/[token]`: domínio de recebimento da clínica, preservado.
 - Asaas em `/cadastro/pagamento` e no ramo legado de `/cadastro/plano`: fluxo de drafts/contratos antigos, ainda alcançável apenas quando a aquisição diferida não for selecionada ou para recuperação de draft antigo; não converter por substituição textual.
 - AbacatePay em `/configuracoes/assinatura` e `/api/billing/*`: contratação SaaS nova. A UI valida o host HTTPS do checkout antes de redirecionar.
+- A raiz `/` deste repositório é retorno do checkout de paciente Asaas e redirecionamento a `/login`, não a landing de `qoro.dev`. A landing externa não está neste inventário de `src/app` e exige auditoria do respectivo projeto/deployment.
 - A busca de código não comprova alcance em Production, nem cobre por si só e-mails transacionais ou todos os estados de permissão.
 
 ## Evidências de navegador planejadas

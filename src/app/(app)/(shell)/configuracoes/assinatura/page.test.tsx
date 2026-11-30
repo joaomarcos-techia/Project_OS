@@ -1,17 +1,22 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as PlanChanges from '@/contexts/billing/internal/plan-changes';
 
-const { requireUser, requireClinicId, getPlanChangeOverview, getDeferredOverview } = vi.hoisted(
-  () => ({
-    requireUser: vi.fn(),
-    requireClinicId: vi.fn(),
-    getPlanChangeOverview: vi.fn(),
-    getDeferredOverview: vi.fn(),
-  }),
-);
+const {
+  requireUser,
+  requireClinicId,
+  getPlanChangeOverview,
+  getDeferredOverview,
+  getInvoiceHistory,
+} = vi.hoisted(() => ({
+  requireUser: vi.fn(),
+  requireClinicId: vi.fn(),
+  getPlanChangeOverview: vi.fn(),
+  getDeferredOverview: vi.fn(),
+  getInvoiceHistory: vi.fn(),
+}));
 
 vi.mock('@/lib/auth/tenant-context', () => ({ requireUser, requireClinicId }));
 vi.mock('@/contexts/billing/internal/plan-changes', async (importOriginal) => {
@@ -21,6 +26,9 @@ vi.mock('@/contexts/billing/internal/plan-changes', async (importOriginal) => {
 vi.mock('./plan-change-form', () => ({ PlanChangeForm: () => <div>Plano carregado</div> }));
 vi.mock('@/contexts/billing/internal/deferred-checkout', () => ({
   getDeferredSubscriptionOverview: getDeferredOverview,
+}));
+vi.mock('@/contexts/billing/internal/subscription-invoice-history', () => ({
+  getSubscriptionInvoiceHistory: getInvoiceHistory,
 }));
 
 import AssinaturaPage from './page';
@@ -34,6 +42,8 @@ describe('AssinaturaPage', () => {
     getPlanChangeOverview.mockReset();
     getDeferredOverview.mockReset();
     getDeferredOverview.mockResolvedValue(null);
+    getInvoiceHistory.mockReset();
+    getInvoiceHistory.mockResolvedValue([]);
   });
 
   it('renderiza a negativa de RBAC sem lançar erro de rota', async () => {
@@ -46,6 +56,7 @@ describe('AssinaturaPage', () => {
     expect(requireClinicId).not.toHaveBeenCalled();
     expect(getPlanChangeOverview).not.toHaveBeenCalled();
     expect(getDeferredOverview).not.toHaveBeenCalled();
+    expect(getInvoiceHistory).not.toHaveBeenCalled();
   });
 
   it('mostra estado seguro quando o provisionamento ainda não criou a assinatura', async () => {
@@ -89,6 +100,32 @@ describe('AssinaturaPage', () => {
     render(await AssinaturaPage());
     expect(screen.getByText('Avaliação sem cartão')).toBeTruthy();
     expect(getPlanChangeOverview).not.toHaveBeenCalled();
+    expect(getInvoiceHistory).not.toHaveBeenCalled();
+  });
+  it('shows only recorded AbacatePay invoices after payment', async () => {
+    getDeferredOverview.mockResolvedValue({
+      planName: 'Consultório',
+      amountMinor: 19700,
+      trialEndsAt: '2026-11-20T12:00:00Z',
+      trialActive: false,
+      paid: true,
+      billingStatus: 'active',
+      paidPeriodActive: true,
+    });
+    getInvoiceHistory.mockResolvedValue([
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        totalAmount: '197.00',
+        status: 'paid',
+        dueDate: '2026-11-19',
+      },
+    ]);
+    render(await AssinaturaPage());
+    expect(getInvoiceHistory).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111');
+    expect(screen.getByText('Histórico de mensalidades')).toBeTruthy();
+    expect(within(screen.getByRole('list')).getByText(/R\$\s*197,00/)).toBeTruthy();
+    expect(screen.getByText('Pago')).toBeTruthy();
+    expect(screen.getByText(/Comprovantes do provedor ainda não estão disponíveis/)).toBeTruthy();
   });
   it('does not fall back to Asaas when the deferred origin read fails', async () => {
     getDeferredOverview.mockRejectedValue(new Error('gateway unavailable'));
