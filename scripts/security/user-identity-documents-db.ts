@@ -164,7 +164,7 @@ try {
   await assert.rejects(crypto.decryptForTenant(B, String(row1!.ciphertext)));
   const r1b = await reg(A, a1, c2);
   assert.equal(r1b.replaced, true);
-  const audits = await sql`select action, before, after from public.audit_events where resource_id = ${a1}::uuid order by created_at`;
+  const audits = await sql`select action, before, after from public.audit_events where resource_id = ${a1} order by created_at`;
   assert.deepEqual(audits.map((a) => a.action), ['health_insurance.user_document.registered', 'health_insurance.user_document.replaced']);
   const auditText = JSON.stringify(audits);
   assert.ok(![c1, c2, fmt(c1), c1.slice(9) + '"'].some((s) => auditText.includes(s)), 'trilha sem o documento');
