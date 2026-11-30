@@ -1,0 +1,29 @@
+{
+ "at": "2026-11-30T01:25:04.917Z",
+ "target": {
+  "host": "aws-1-us-west-1.pooler.supabase.com",
+  "user": "postgres.<ref DEV>"
+ },
+ "files": [
+  {
+   "file": "schema-public-drizzle.sql",
+   "bytes": 1110407,
+   "sha256": "d8615069013da2da8844a9a28d86121eb206f6b794ef5e44e595ebc969c9eab7",
+   "ms": 67141
+  },
+  {
+   "file": "data-ledger-schema-version.sql",
+   "bytes": 23103,
+   "sha256": "20c2ffb548a4ca3e93638297d23c1d70d9545c78de2ab5e2162fff5f0f5c50f0",
+   "ms": 16074
+  }
+ ],
+ "verify": {
+  "ledger_rows_equal_preflight": true,
+  "has_0170": true,
+  "no_0171_yet": true,
+  "no_0172_yet": true,
+  "acl_of_trails_in_dump": true
+ },
+ "ledgerRows": 171
+}

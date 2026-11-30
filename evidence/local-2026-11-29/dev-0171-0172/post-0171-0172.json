@@ -1,0 +1,676 @@
+{
+  "mode": "post",
+  "head": "62fc716111b7cca47689839e7c4d7a7f54be1349",
+  "at": "2026-11-30T02:21:02.972Z",
+  "fileSha": {
+    "0171": "db0aaf0ce46a0135c7555a25c3a56bffedb6440f777032510e52fb8e3eae89cc",
+    "0172": "76ae66a44e5100742a8946600a5f62efa12344b117b74c1dc9b7eca04b5fc76b"
+  },
+  "catalog": {
+    "ro": "on",
+    "ledger": {
+      "n": 173,
+      "last": "1796160173857"
+    },
+    "tail": [
+      {
+        "hash": "76ae66a44e5100742a8946600a5f62efa12344b117b74c1dc9b7eca04b5fc76b",
+        "at": "1796160173857"
+      },
+      {
+        "hash": "db0aaf0ce46a0135c7555a25c3a56bffedb6440f777032510e52fb8e3eae89cc",
+        "at": "1796073773857"
+      },
+      {
+        "hash": "f1f127fc2fe8ca141eebc599d6f16c8ffe8ac4b3afe0acc622c3dc72b8bc76a6",
+        "at": "1795987373857"
+      }
+    ],
+    "roles": [
+      "authenticated",
+      "anon",
+      "service_role",
+      "qoro_runtime"
+    ],
+    "partitions": 15,
+    "priv": {
+      "public.audit_events": {
+        "authenticated": [
+          "SELECT",
+          "INSERT"
+        ],
+        "anon": [],
+        "service_role": [
+          "SELECT",
+          "INSERT",
+          "UPDATE"
+        ],
+        "qoro_runtime": [
+          "SELECT",
+          "INSERT"
+        ]
+      },
+      "public.hi_account_events": {
+        "authenticated": [
+          "SELECT"
+        ],
+        "anon": [],
+        "service_role": [
+          "SELECT"
+        ],
+        "qoro_runtime": [
+          "SELECT",
+          "INSERT"
+        ]
+      },
+      "public.super_admin_actions": {
+        "authenticated": [],
+        "anon": [],
+        "service_role": [],
+        "qoro_runtime": []
+      },
+      "audit_events_2026_05": {
+        "authenticated": [
+          "SELECT",
+          "INSERT"
+        ],
+        "anon": [],
+        "service_role": [
+          "SELECT",
+          "INSERT"
+        ],
+        "qoro_runtime": [
+          "SELECT",
+          "INSERT"
+        ]
+      },
+      "audit_events_2026_06": {
+        "authenticated": [
+          "SELECT",
+          "INSERT"
+        ],
+        "anon": [],
+        "service_role": [
+          "SELECT",
+          "INSERT"
+        ],
+        "qoro_runtime": [
+          "SELECT",
+          "INSERT"
+        ]
+      },
+      "audit_events_2026_07": {
+        "authenticated": [
+          "SELECT",
+          "INSERT"
+        ],
+        "anon": [],
+        "service_role": [
+          "SELECT",
+          "INSERT"
+        ],
+        "qoro_runtime": [
+          "SELECT",
+          "INSERT"
+        ]
+      },
+      "audit_events_2026_08": {
+        "authenticated": [
+          "SELECT",
+          "INSERT"
+        ],
+        "anon": [],
+        "service_role": [
+          "SELECT",
+          "INSERT"
+        ],
+        "qoro_runtime": [
+          "SELECT",
+          "INSERT"
+        ]
+      },
+      "audit_events_2026_09": {
+        "authenticated": [
+          "SELECT",
+          "INSERT"
+        ],
+        "anon": [],
+        "service_role": [
+          "SELECT",
+          "INSERT"
+        ],
+        "qoro_runtime": [
+          "SELECT",
+          "INSERT"
+        ]
+      },
+      "audit_events_2026_10": {
+        "authenticated": [
+          "SELECT",
+          "INSERT"
+        ],
+        "anon": [],
+        "service_role": [
+          "SELECT",
+          "INSERT"
+        ],
+        "qoro_runtime": [
+          "SELECT",
+          "INSERT"
+        ]
+      },
+      "audit_events_2026_11": {
+        "authenticated": [
+          "SELECT",
+          "INSERT"
+        ],
+        "anon": [],
+        "service_role": [
+          "SELECT",
+          "INSERT"
+        ],
+        "qoro_runtime": [
+          "SELECT",
+          "INSERT"
+        ]
+      },
+      "audit_events_2026_12": {
+        "authenticated": [
+          "SELECT",
+          "INSERT"
+        ],
+        "anon": [],
+        "service_role": [
+          "SELECT",
+          "INSERT"
+        ],
+        "qoro_runtime": [
+          "SELECT",
+          "INSERT"
+        ]
+      },
+      "audit_events_2027_01": {
+        "authenticated": [
+          "SELECT",
+          "INSERT"
+        ],
+        "anon": [],
+        "service_role": [
+          "SELECT",
+          "INSERT"
+        ],
+        "qoro_runtime": [
+          "SELECT",
+          "INSERT"
+        ]
+      },
+      "audit_events_2027_02": {
+        "authenticated": [
+          "SELECT",
+          "INSERT"
+        ],
+        "anon": [],
+        "service_role": [
+          "SELECT",
+          "INSERT"
+        ],
+        "qoro_runtime": [
+          "SELECT",
+          "INSERT"
+        ]
+      },
+      "audit_events_2027_03": {
+        "authenticated": [
+          "SELECT",
+          "INSERT"
+        ],
+        "anon": [],
+        "service_role": [
+          "SELECT",
+          "INSERT"
+        ],
+        "qoro_runtime": [
+          "SELECT",
+          "INSERT"
+        ]
+      },
+      "audit_events_2027_04": {
+        "authenticated": [
+          "SELECT",
+          "INSERT"
+        ],
+        "anon": [],
+        "service_role": [
+          "SELECT",
+          "INSERT"
+        ],
+        "qoro_runtime": [
+          "SELECT",
+          "INSERT"
+        ]
+      },
+      "audit_events_2027_05": {
+        "authenticated": [
+          "SELECT",
+          "INSERT"
+        ],
+        "anon": [],
+        "service_role": [
+          "SELECT",
+          "INSERT"
+        ],
+        "qoro_runtime": [
+          "SELECT",
+          "INSERT"
+        ]
+      },
+      "audit_events_2028_05": {
+        "authenticated": [
+          "SELECT",
+          "INSERT"
+        ],
+        "anon": [],
+        "service_role": [
+          "SELECT",
+          "INSERT"
+        ],
+        "qoro_runtime": [
+          "SELECT",
+          "INSERT"
+        ]
+      },
+      "audit_events_default": {
+        "authenticated": [
+          "SELECT",
+          "INSERT"
+        ],
+        "anon": [],
+        "service_role": [
+          "SELECT",
+          "INSERT"
+        ],
+        "qoro_runtime": [
+          "SELECT",
+          "INSERT"
+        ]
+      }
+    },
+    "triggers": [
+      {
+        "rel": "audit_events",
+        "name": "audit_events_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events",
+        "name": "audit_events_append_only_stmt",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2026_05",
+        "name": "audit_events_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2026_05",
+        "name": "audit_events_append_only_stmt",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2026_06",
+        "name": "audit_events_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2026_06",
+        "name": "audit_events_append_only_stmt",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2026_07",
+        "name": "audit_events_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2026_07",
+        "name": "audit_events_append_only_stmt",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2026_08",
+        "name": "audit_events_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2026_08",
+        "name": "audit_events_append_only_stmt",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2026_09",
+        "name": "audit_events_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2026_09",
+        "name": "audit_events_append_only_stmt",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2026_10",
+        "name": "audit_events_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2026_10",
+        "name": "audit_events_append_only_stmt",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2026_11",
+        "name": "audit_events_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2026_11",
+        "name": "audit_events_append_only_stmt",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2026_12",
+        "name": "audit_events_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2026_12",
+        "name": "audit_events_append_only_stmt",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2027_01",
+        "name": "audit_events_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2027_01",
+        "name": "audit_events_append_only_stmt",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2027_02",
+        "name": "audit_events_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2027_02",
+        "name": "audit_events_append_only_stmt",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2027_03",
+        "name": "audit_events_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2027_03",
+        "name": "audit_events_append_only_stmt",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2027_04",
+        "name": "audit_events_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2027_04",
+        "name": "audit_events_append_only_stmt",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2027_05",
+        "name": "audit_events_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2027_05",
+        "name": "audit_events_append_only_stmt",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2028_05",
+        "name": "audit_events_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_2028_05",
+        "name": "audit_events_append_only_stmt",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_default",
+        "name": "audit_events_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "audit_events_default",
+        "name": "audit_events_append_only_stmt",
+        "enabled": "A"
+      },
+      {
+        "rel": "hi_account_events",
+        "name": "hi_account_events_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "hi_account_events",
+        "name": "hi_account_events_append_only_stmt",
+        "enabled": "A"
+      },
+      {
+        "rel": "super_admin_actions",
+        "name": "super_admin_actions_append_only_row",
+        "enabled": "A"
+      },
+      {
+        "rel": "super_admin_actions",
+        "name": "super_admin_actions_append_only_stmt",
+        "enabled": "A"
+      }
+    ],
+    "fns": [
+      {
+        "fn": "clinic_audit_append_only",
+        "h": "247330bf1f3bb48fe7885ece181417e8a4016ea5a221e365353a69760aa1130e"
+      },
+      {
+        "fn": "clinic_audit_seal_partitions",
+        "h": "7eb7e65d1f73f137db89df0c56417a10d5d84e78f47d7fb5d71d7bd384304baa"
+      },
+      {
+        "fn": "super_admin_actions_append_only",
+        "h": "d6011e513b59fa7db23671f30fdf386933b0d44f36b0fd9d054a720744f8d762"
+      }
+    ],
+    "versions": [
+      "0171-audit-trails-append-only",
+      "super-admin-actions-append-only"
+    ],
+    "policies": [
+      {
+        "t": "audit_events",
+        "p": "audit_events_tenant_insert",
+        "cmd": "INSERT",
+        "h": "9841e70bf36e2733021aa5a9407611cb54a9edbf90e5dea3ce5acc689bcf4822"
+      },
+      {
+        "t": "audit_events",
+        "p": "audit_events_tenant_select",
+        "cmd": "SELECT",
+        "h": "8b867a49c47a9ee2cf7fff2f3dd09ab2d325d69e57f46ac2938f83a539defbc5"
+      },
+      {
+        "t": "hi_account_events",
+        "p": "hi_account_events_tenant_access",
+        "cmd": "ALL",
+        "h": "88d7aeb31b7e26d7e0a74c62faae914ce9d6515de57c817a31c28e3448babe62"
+      },
+      {
+        "t": "super_admin_actions",
+        "p": "super_admin_actions_super_insert",
+        "cmd": "INSERT",
+        "h": "c94aefec6231562ae7e11869762bd53babce9aa5211cfb2ba30e1d7346e6f984"
+      },
+      {
+        "t": "super_admin_actions",
+        "p": "super_admin_actions_super_select",
+        "cmd": "SELECT",
+        "h": "504e16fc438fcbb7e5b75f9bd7fe4a71592c75fa0c286ed55611253e31f2e64c"
+      }
+    ],
+    "rls": [
+      {
+        "t": "audit_events",
+        "rls": true,
+        "force": true
+      },
+      {
+        "t": "hi_account_events",
+        "rls": true,
+        "force": true
+      },
+      {
+        "t": "super_admin_actions",
+        "rls": true,
+        "force": true
+      }
+    ],
+    "rows": {
+      "hi_account_events": 109,
+      "super_admin_actions": 101,
+      "audit_default_estimate": "-1"
+    },
+    "locks": [],
+    "longTx": 0
+  },
+  "verifier": [
+    {
+      "id": "clinic_audit",
+      "installed": true,
+      "ok": true,
+      "relationsChecked": 17,
+      "findings": []
+    },
+    {
+      "id": "platform_audit",
+      "installed": true,
+      "ok": true,
+      "relationsChecked": 1,
+      "findings": []
+    }
+  ],
+  "health": {
+    "status": "ok",
+    "reasons": {}
+  },
+  "behaviour": {
+    "audit UPDATE de ação (dono)": "42501",
+    "audit DELETE (dono)": "42501",
+    "audit DELETE com replica (dono)": "42501",
+    "audit TRUNCATE direto na partição audit_events_2026_11": "42501",
+    "audit anonimização LGPD (retira só nome)": "aceito",
+    "audit anonimização que muda outra coluna": "42501",
+    "hi_account_events DELETE (dono)": "42501",
+    "hi_account_events TRUNCATE (dono)": "42501",
+    "super_admin_actions UPDATE (dono)": "42501",
+    "super_admin_actions DELETE (dono)": "42501",
+    "super_admin_actions TRUNCATE (dono)": "42501",
+    "super_admin_actions INSERT pelo authenticated": "42501",
+    "super_admin_actions SELECT pelo service_role": "42501",
+    "limpeza adaptada: apagar clínica sintética sem histórico TISS": "aceito",
+    "trilha da clínica apagada continua": "1",
+    "cascata: apagar clínica COM histórico TISS": "42501",
+    "manutenção: selar partições (idempotente)": "aceito"
+  },
+  "checks": [
+    {
+      "name": "transação de leitura é READ ONLY",
+      "pass": true
+    },
+    {
+      "name": "arquivos 0171/0172 com os bytes fixados",
+      "pass": true
+    },
+    {
+      "name": "ledger em 173 linhas, últimas = 0172 e 0171 (hash e when)",
+      "pass": true
+    },
+    {
+      "name": "versões 0171 e 0172 em _schema_version",
+      "pass": true
+    },
+    {
+      "name": "corpos das 3 funções iguais aos fixados no verificador",
+      "pass": true
+    },
+    {
+      "name": "todos os gatilhos ENABLE ALWAYS; gatilho de comando em cada uma das 15 partições",
+      "pass": true
+    },
+    {
+      "name": "verificador único: as duas trilhas instaladas e íntegras",
+      "pass": true
+    },
+    {
+      "name": "saúde (/api/health?deep=1): ok sem motivo",
+      "pass": true
+    },
+    {
+      "name": "RLS e políticas das 3 trilhas idênticas ao pré-voo",
+      "pass": true
+    },
+    {
+      "name": "nenhuma linha das trilhas sumiu",
+      "pass": true
+    },
+    {
+      "name": "authenticated mantém SELECT+INSERT na audit_events (sessão da clínica grava a trilha)",
+      "pass": true
+    },
+    {
+      "name": "nenhum papel do app com DELETE/TRUNCATE nas trilhas da clínica (pai e partições); UPDATE só service_role no pai",
+      "pass": true
+    },
+    {
+      "name": "super_admin_actions: nenhum privilégio para os papéis do app (REVOKE ALL da 0172)",
+      "pass": true
+    },
+    {
+      "name": "dono: UPDATE, DELETE (também com replica) e TRUNCATE na partição recusados (42501)",
+      "pass": true
+    },
+    {
+      "name": "anonimização LGPD aceita; a que muda outra coluna recusada",
+      "pass": true
+    },
+    {
+      "name": "hi_account_events: DELETE e TRUNCATE recusados",
+      "pass": true
+    },
+    {
+      "name": "super_admin_actions: UPDATE, DELETE e TRUNCATE do dono recusados; INSERT do authenticated e SELECT do service_role recusados",
+      "pass": true
+    },
+    {
+      "name": "rotina adaptada: clínica sintética sem TISS sai e a trilha dela fica",
+      "pass": true
+    },
+    {
+      "name": "cascata da clínica com histórico TISS recusada; selagem idempotente roda",
+      "pass": true
+    },
+    {
+      "name": "ROLLBACK: nada da transação de prova ficou no DEV (trilha, clínicas, ação)",
+      "pass": true
+    }
+  ]
+}

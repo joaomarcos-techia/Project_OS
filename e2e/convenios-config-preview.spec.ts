@@ -75,13 +75,18 @@ const CARD = `0099${RUN.replace(/[^0-9]/gu, '7')
  * do teste seguinte vale a partir do dia 1º; das 06:00 às 21:30, de meia em meia hora.
  */
 const RUN_N = Number.parseInt(RUN, 36);
-function slotFor(attempt: number): { date: string; time: string } {
+/**
+ * `rollover`: deixa o dia passar para o mês seguinte. Sem ele, perto do fim do mês sobra um dia só (no dia 29 de um
+ * mês de 30, só o 30), e quem precisa de um dia DIFERENTE do de `slotFor(0)` fica sem candidato (regressão de
+ * 29/11/2026, P4.3). O padrão continua igual: `slotFor(0)` é o mesmo em toda a execução e numa retomada.
+ */
+function slotFor(attempt: number, opts: { rollover?: boolean } = {}): { date: string; time: string } {
   const [y, m, d] = new Date()
     .toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })
     .split('-')
     .map(Number) as [number, number, number];
   const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const span = Math.max(1, Math.min(7, lastDay - d));
+  const span = opts.rollover ? 7 : Math.max(1, Math.min(7, lastDay - d));
   const date = new Date(Date.UTC(y, m - 1, d + 1 + ((RUN_N + attempt) % span)))
     .toISOString()
     .slice(0, 10);
@@ -528,7 +533,7 @@ test('recepção: muda um atendimento PARTICULAR para CONVÊNIO pela agenda e vo
     .getByText('já tem um atendimento ativo com este profissional neste dia')
     .first();
   const taken = new Set([slotFor(0).date]);
-  const candidates = Array.from({ length: 40 }, (_, i) => slotFor(13 + i)).filter(
+  const candidates = Array.from({ length: 40 }, (_, i) => slotFor(13 + i, { rollover: true })).filter(
     (c) => !taken.has(c.date),
   );
   let when = candidates[0]!;
