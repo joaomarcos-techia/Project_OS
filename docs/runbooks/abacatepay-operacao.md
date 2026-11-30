@@ -4,7 +4,7 @@
 
 A branch `feat/abacatepay-receipts-20261130` captura `payment.receiptUrl` somente de eventos autenticados `subscription.completed` e `subscription.renewed`. A migration `0175_saas_payment_receipt_reference` guarda a referência no inbox privado `billing_gateway.event_inbox`, com formato restrito e identidade imutável. A tela de assinatura consulta apenas invoices pagas da clínica e só mostra o link após correlacionar o evento aplicado, a assinatura e o pagamento; na ausência da referência exibe que o comprovante não está disponível. O link não prova pagamento nem concede acesso. Mensalidades anteriores ao deploy não recebem comprovantes retroativamente sem evidência do provedor.
 
-Esta é uma mudança futura. O journal do DEV termina em `0172` no último preflight; `0173` e `0174` pertencem ao PR #75 do TISS. A `0175` não pode ser aplicada isoladamente nem incluída no release comercial atual. Antes de qualquer release de comprovantes, recompor formalmente as migrations anteriores, validar a cadeia em banco descartável, aprovar o DDL no ambiente de destino e executar CI no SHA final. Production continua sem a `0175`; este registro não autoriza DDL, merge ou deploy.
+Esta é uma mudança futura em Production. O PR #75 aplicou `0173`–`0174` no DEV; a `0175` foi aplicada separadamente no DEV, após preflight com apenas uma pendência, e o journal passou a 176 entradas com hash verificado. O ensaio da cadeia em PostgreSQL descartável passou. Antes de qualquer release de comprovantes, recompor formalmente as migrations anteriores em Production, aprovar o DDL nesse ambiente e executar CI no SHA final. Production continua sem a `0175`; este registro não autoriza DDL, merge ou deploy.
 
 ## Estado prevalente — candidato comercial PR #68, 28/11/2026
 
