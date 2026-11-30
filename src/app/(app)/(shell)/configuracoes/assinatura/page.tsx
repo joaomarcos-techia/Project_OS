@@ -5,6 +5,7 @@ import { PERMISSIONS } from '@/lib/auth/permissions';
 import { requireClinicId, requireUser } from '@/lib/auth/tenant-context';
 import { getPlanChangeOverview, PlanChangeError } from '@/contexts/billing/internal/plan-changes';
 import { getDeferredSubscriptionOverview } from '@/contexts/billing/internal/deferred-checkout';
+import { getSubscriptionInvoiceHistory } from '@/contexts/billing/internal/subscription-invoice-history';
 
 import { PlanChangeForm } from './plan-change-form';
 import { DeferredSubscription } from './deferred-subscription';
@@ -31,7 +32,8 @@ export default async function AssinaturaPage() {
   }
   const clinicId = await requireClinicId();
   const deferred = await getDeferredSubscriptionOverview(clinicId);
-  if (deferred)
+  if (deferred) {
+    const invoiceHistory = deferred.paid ? await getSubscriptionInvoiceHistory(clinicId) : [];
     return (
       <>
         <PageHeader
@@ -39,8 +41,58 @@ export default async function AssinaturaPage() {
           description="Acompanhe sua avaliação e a contratação do plano."
         />
         <DeferredSubscription {...deferred} />
+        {deferred.paid ? (
+          <section className="mt-8 space-y-3" aria-labelledby="subscription-invoices-title">
+            <h2 id="subscription-invoices-title" className="text-lg font-semibold">
+              Histórico de mensalidades
+            </h2>
+            {invoiceHistory.length === 0 ? (
+              <p className="text-sm text-fg-muted">
+                Nenhuma mensalidade registrada nesta assinatura.
+              </p>
+            ) : (
+              <ul className="divide-y divide-border rounded-lg border border-border">
+                {invoiceHistory.map((invoice) => (
+                  <li
+                    key={invoice.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
+                  >
+                    <span>
+                      Vencimento{' '}
+                      {new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(
+                        new Date(`${invoice.dueDate}T12:00:00Z`),
+                      )}
+                    </span>
+                    <span>
+                      {new Intl.NumberFormat('pt-BR', {
+                        style: 'currency',
+                        currency: 'BRL',
+                      }).format(Number(invoice.totalAmount))}
+                    </span>
+                    <span>
+                      {invoice.status === 'paid'
+                        ? 'Pago'
+                        : invoice.status === 'open'
+                          ? 'Em aberto'
+                          : invoice.status === 'overdue'
+                            ? 'Vencido'
+                            : invoice.status === 'cancelled'
+                              ? 'Cancelado'
+                              : 'Parcial'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="text-xs text-fg-muted">
+              Esta lista mostra os registros financeiros do Qoro. Comprovantes do provedor ainda não
+              estão disponíveis nesta tela.
+            </p>
+          </section>
+        ) : null}
       </>
     );
+  }
   let overview;
   try {
     overview = await getPlanChangeOverview(clinicId);

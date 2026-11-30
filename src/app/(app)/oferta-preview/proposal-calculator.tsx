@@ -53,7 +53,9 @@ export function ProposalCalculator() {
             {quote.staffLogins === 1 ? 'acesso administrativo' : 'acessos administrativos'} na
             simulação. As cotas são separadas.
           </p>
-          <p>Contratação mensal no cartão. A modalidade anual não está disponível nesta etapa.</p>
+          <p>
+            Contratação mensal com cartão ou Pix Automático, conforme disponibilidade no checkout.
+          </p>
           <p>
             {quote.plan === 'consultorio'
               ? `Até ${PROPOSED_OFFER.consultorioIncludedStaffLogins} logins de equipe incluídos.`

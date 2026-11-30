@@ -711,6 +711,35 @@ describe('checkout do cadastro no desenho aprovado', () => {
     },
   );
 
+  it('não promete nova avaliação quando o prazo contado pelo Auth já terminou', async () => {
+    vi.setSystemTime(new Date('2026-12-03T15:00:00.000Z'));
+    fetchMock
+      .mockResolvedValueOnce(json(200, { ...estado('clinica-3'), signupFlow: 'trial_first' }))
+      .mockResolvedValueOnce(json(200, { state: 'provisioned' }));
+    render(<PlanSelectionForm />);
+
+    expect(await screen.findByRole('heading', { name: 'Avaliação encerrada' })).toBeTruthy();
+    expect(screen.getByText('Estado da avaliação').nextElementSibling?.textContent).toBe(
+      'Encerrada',
+    );
+    expect(screen.getByText('Próximo passo').nextElementSibling?.textContent).toBe(
+      'Contratar em Assinatura',
+    );
+    expect(screen.getByText(/este cadastro não cria cobrança/u)).toBeTruthy();
+    expect(screen.queryByText('R$ 0,00 · sem cartão')).toBeNull();
+    expect(screen.queryByText('O que você pode testar')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Começar avaliação gratuita' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Concluir cadastro para contratar' }));
+    await waitFor(() =>
+      expect(assignMock).toHaveBeenCalledWith('/auth/session-refresh?next=/dashboard'),
+    );
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/signup/plan',
+      '/api/signup/checkout',
+    ]);
+  });
+
   it('com só os planos de entrada, o seletor fica em 2 e diz onde ampliar', async () => {
     fetchMock.mockResolvedValueOnce(json(200, estado('clinica-2', OFERTA.slice(0, 2))));
     render(<PlanSelectionForm />);
