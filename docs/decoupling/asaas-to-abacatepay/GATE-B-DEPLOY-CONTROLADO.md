@@ -1,6 +1,12 @@
 # Gate B — proposta de deploy técnico com aquisição fechada
 
+## Resultado do release comercial — 29/11/2026
+
+O GO executivo posterior substituiu o bloqueio de recuperação descrito no checkpoint histórico abaixo, aceitando expressamente o restore físico e o backup atual de Storage como riscos residuais **não verificados** para este release. A cadeia 0160–0168 foi aplicada em uma transação controlada; Production tem 169 entradas no journal, tabela Pix com RLS forçada e nenhuma migration 0169+. O deployment `dpl_A26WSLDXYgPUdvh3opxV3vra5Qai`, SHA `dc094dcfe78df26a98f393e478f1f27f4f147a5f`, foi promovido para `app.qoro.dev` por leitura confirmada do alias. Health profundo, Auth e outbox deram 200/`ok`; cadastro e novos checkouts permanecem fechados por flags e WAF. Os números e limites da prova constam no [checkpoint prevalente do dossiê](ABACATEPAY-SaaS-GO-NO-GO-FINAL.md#release-comercial-executado--29112026-checkpoint-prevalente). Nenhum pagamento novo ou operação TISS foi iniciado. A proposta AWS e o ponto de parada seguintes são históricos, não a decisão vigente.
+
 ## Checkpoint de integração e contenção — 29/11/2026
+
+**Registro histórico anterior ao GO e ao release comercial.** O ponto de parada abaixo foi substituído apenas para o escopo não destrutivo da cadeia 0160–0168 e da promoção já executada.
 
 O PR #68 foi integrado à `main` em `409b02e081d15884847e4094dd4c07eb8a824cf0`, com árvore idêntica ao candidato aprovado `d0f24dbebc659fb312f4b1cb458fe4d4889c7e4c`. O PR documental #69 avançou a `main` para `dc094dcfe78df26a98f393e478f1f27f4f147a5f`, sem mudar código ou SQL. A Vercel foi configurada para promoção manual (`autoAssignCustomDomains=false`). O estágio atual `dpl_A26WSLDXYgPUdvh3opxV3vra5Qai` terminou `READY` e permanece sem `app.qoro.dev`; o domínio continua em `dpl_EEWp26xT2TZBdSH3nshw6wMaom75` (`079754d8`). A primeira tentativa com a `main` antiga falhou por falta de memória; a falha não afetou o domínio. Ver [dossiê](ABACATEPAY-SaaS-GO-NO-GO-FINAL.md#checkpoint-de-recuperação-após-o-merge-69--29112026) e [procedimento de recuperação](../../runbooks/disaster-recovery.md#gate-de-recuperação-comercial--conferência-de-29112026).
 

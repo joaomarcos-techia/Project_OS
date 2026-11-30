@@ -1,6 +1,14 @@
 # Recuperação de banco — Qoro
 
+## Decisão vigente para o release comercial de 29/11/2026
+
+O fundador autorizou a aplicação não destrutiva das migrations 0160–0168 e a promoção do candidato comercial, aceitando explicitamente como riscos residuais **somente deste release** a falta de restore físico atual comprovado e de cópia independente atual dos 42 objetos do Storage. Não foi contratada AWS, criada VM/clone pago, copiado dado clínico ou alterada a rotina de backup. O backup físico de 29/11 às 09:13:24 UTC constava `COMPLETED` na leitura administrativa anterior; o fundador confirmou o mesmo registro visível no painel, enquanto a API administrativa atual respondeu 401. Isto confirma disponibilidade listada, **não** integridade restaurável ou RPO/RTO medidos.
+
+O release passou no pré-voo e foi executado; journal Production 169, tabela Pix com RLS forçada, 42 objetos Storage preservados em contagem. O procedimento de restauração abaixo continua pendente e prioritário. Antes de **qualquer futura operação destrutiva ou migração de dados existentes**, exigir nova avaliação específica e prova de recuperação compatível; o aceite de 29/11 não se estende a esses casos. Os checkpoints que exigem AWS/restore antes do release atual permanecem como histórico e foram superados apenas pela decisão expressa do fundador. Consulte o [dossiê do release](../decoupling/asaas-to-abacatepay/ABACATEPAY-SaaS-GO-NO-GO-FINAL.md#release-comercial-executado--29112026-checkpoint-prevalente).
+
 ## Busca de infraestrutura independente — 29/11/2026
+
+**Registro histórico anterior ao GO executivo.** O fundador rejeitou a contratação AWS para este release; os estados `NO-GO`, `STAGED` e `READY, não aplicadas` abaixo foram superados pelo resultado registrado no início deste runbook. A melhoria de recuperação continua pendente.
 
 Foi conferido o host desta sessão e os acessos operacionais já configurados, sem abrir dumps ou credenciais. O notebook tinha aproximadamente 0,8 GiB de RAM física livre, Docker Engine indisponível e criptografia do volume não comprovada. Há 28 arquivos históricos cifrados no próprio Windows, mas isso não constitui uma cópia atual, independente e restaurada. Não foi encontrado host Linux remoto, Codespace ativo, configuração AWS/Azure/GCP utilizável, destino de backup externo contratado ou cofre independente comprovado. OneDrive pessoal e artefatos públicos do GitHub não foram qualificados como destino para dados clínicos. Nenhum dado real foi exportado e nenhuma despesa foi criada.
 
