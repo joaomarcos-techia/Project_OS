@@ -160,13 +160,25 @@ export const RISK_REGISTER: RiskEntry[] = [
     id: 'auditoria-sem-hash-chain',
     peso: 6,
     risco:
-      'audit_events já é append-only para o app (só policies INSERT/SELECT) e NÃO tem FK com ON DELETE CASCADE. Residual: service_role mantém UPDATE/DELETE (0010_c4_hardening.sql:72), e não há encadeamento por hash nem cópia imutável externa — quem controla a plataforma pode reescrever a trilha sem deixar marca.',
+      'audit_events não tem FK com ON DELETE CASCADE. Na Production, o service_role ainda mantém UPDATE/DELETE (0010_c4_hardening.sql:72) e o dono pode reescrever a trilha. A barreira append-only (0171: REVOKE + gatilho ENABLE ALWAYS em audit_events, nas partições e em hi_account_events) e a ancoragem diária por hash encadeado com carimbo RFC 3161 e 2ª cópia existem, estão aplicadas e provadas no DEV (30/11/2026), mas NÃO na Production (release TISS). Resíduo honesto: o dono ainda desliga gatilho por DDL; isso só a ancoragem externa acusa.',
     status: 'pendente',
     dono: 'pendente do humano',
     registradoEm: '2026-09-11',
     revisarEm: REVISAR_EM,
     evidencia:
-      'Encadear prev_hash no logAudit e espelhar para storage WORM; revogar UPDATE/DELETE exige revisar o que hoje depende de service_role na tabela.',
+      'drizzle/migrations/0171_audit_trails_append_only.sql (DEV: evidence/local-2026-11-29/dev-0171-0172, pós-voo 20/20); src/lib/db/audit-anchor.ts e o cron audit-anchor-seal (S5 DEV 21/21; Production só com AUDIT_ANCHOR_SEAL_PRODUCTION_GO). Fecha quando a 0171 e o selo operarem na Production, com os 22 specs production-*-a sem apagar a trilha.',
+  },
+  {
+    id: 'trilha-plataforma-alteravel',
+    peso: 7,
+    risco:
+      'super_admin_actions (trilha forense da plataforma: sessão de suporte, exports, abertura do texto de conversa) só é append-only para quem a RLS alcança. O dono (postgres: dbAdmin, scripts, migrador) e o service_role (BYPASSRLS, UPDATE/DELETE da 0010) alteram e apagam linhas, e um token de super_admin grava linha forjada pela Data API (a política de INSERT só pede app_role). Barreira da ADR-075 integrada ao #55 como 0172 e aplicada no DEV (30/11/2026, pós-voo 20/20); NÃO aplicada na Production.',
+    status: 'pendente',
+    dono: 'pendente do humano',
+    registradoEm: '2026-11-16',
+    revisarEm: REVISAR_EM,
+    evidencia:
+      'drizzle/migrations/0172_super_admin_actions_append_only.sql (ex-candidata 0165), provada por scripts/security/super-admin-actions-append-only-db.ts (job platform-audit-synthetic-db.yml, 10/10) e no DEV; a detecção do bypass por DDL (parte 2 da ADR-075) está no verificador único de /api/health (PLATFORM_AUDIT_BARRIER). Fecha ao aplicar a 0172 na Production, com o release.',
   },
   {
     id: 'ci-supply-chain',

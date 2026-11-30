@@ -1,0 +1,52 @@
+c1 V1a-consulta-pj-codigo-operadora: esperado=valid [] navegador=aceito latin1=- 
+c1 V1b-consulta-cnpj-alfanumerico-cnes: esperado=valid [] navegador=aceito latin1=- 
+c1 V1c-consulta-pf-cpf-sem-nome: esperado=valid [] navegador=aceito latin1=- 
+c1 V1d-consulta-tipos-e-regimes: esperado=valid [] navegador=aceito latin1=- 
+c1 V1e-consulta-opcionais-valor-maximo: esperado=valid [] navegador=aceito(hash) latin1=aceito 
+c1 V4-consulta-lote-100-guias: esperado=valid [] navegador=aceito latin1=- 
+c1 V18-consulta-acentos-latin1: esperado=valid [] navegador=aceito(hash) latin1=aceito 
+c1 V2a-sadt-sessoes-autorizacao-equipe: esperado=valid [] navegador=aceito(hash) latin1=aceito 
+c1 V2b-sadt-sem-autorizacao: esperado=valid [] navegador=aceito(hash) latin1=aceito 
+c1 V2c-sadt-itens-variados: esperado=valid [] navegador=aceito(hash) latin1=aceito 
+c1 V2d-sadt-solicitante-externo: esperado=valid [] navegador=aceito(hash) latin1=aceito 
+c1 V2e-sadt-consulta-tipo-04: esperado=valid [] navegador=aceito(hash) latin1=aceito 
+c1 V2f-sadt-lote-100-guias: esperado=valid [] navegador=aceito(hash) latin1=aceito 
+c1 N06-consulta-registro-ans-5-digitos: esperado=invalid [xsd,rules] navegador=recusado latin1=- O formato do campo <registroANS> está inválido. Verifique se está no padrão correto.
+c1 N07-consulta-carteira-21: esperado=invalid [xsd,rules] navegador=recusado latin1=- O campo <numeroCarteira> tem 21 caracteres, mas o máximo permitido é 20 caracteres.
+c1 N14-consulta-carteira-ausente: esperado=invalid [xsd,rules] navegador=recusado latin1=- O elemento <atendimentoRN> está na posição errada. O elemento esperado nesta posição é <numeroCarteira>.
+c1 N08-consulta-cbo-fora-do-dominio: esperado=invalid [xsd,rules] navegador=recusado latin1=- O valor do campo <CBOS> não está entre os valores permitidos.
+c1 N09-consulta-conselho-fora-do-dominio: esperado=invalid [xsd,rules] navegador=recusado latin1=- O valor do campo <conselhoProfissional> não está entre os valores permitidos.
+c1 N12-consulta-cnes-8-digitos: esperado=invalid [xsd,rules] navegador=recusado latin1=- O campo <CNES> tem 8 caracteres, mas o máximo permitido é 7 caracteres.
+c1 N13-consulta-cnpj-formato: esperado=invalid [xsd,rules] navegador=recusado latin1=- O formato do campo <cnpjContratado> está inválido. Verifique se está no padrão correto.
+c1 N16a-consulta-valor-3-casas: esperado=invalid [xsd,rules] navegador=recusado latin1=- O campo <valorProcedimento> tem mais casas decimais que o permitido.
+c1 N16b-consulta-valor-negativo: esperado=invalid [rules] navegador=aceito latin1=- 
+c1 N10-consulta-tuss-inexistente: esperado=invalid [rules] navegador=aceito latin1=- 
+c1 N11-consulta-tuss-fora-de-vigencia: esperado=invalid [rules] navegador=aceito latin1=- 
+c1 N15a-consulta-atendimento-futuro: esperado=invalid [rules] navegador=aceito latin1=- 
+c1 N15b-sadt-senha-vence-antes-da-autorizacao: esperado=invalid [rules] navegador=aceito(hash) latin1=aceito 
+c1 N-sadt-terapia-sem-indicacao-clinica: esperado=invalid [rules] navegador=aceito(hash) latin1=aceito 
+c1 N22-consulta-guias-duplicadas: esperado=invalid [rules] navegador=aceito latin1=- 
+c1 N24-consulta-versao-4-02-00: esperado=invalid [rules] navegador=aceito latin1=- 
+c1 N-consulta-operadora-diferente-do-destino: esperado=invalid [rules] navegador=aceito latin1=- 
+c1 N-consulta-cnpj-digito-errado: esperado=invalid [rules] navegador=aceito latin1=- 
+c1 N-consulta-cpf-digito-errado: esperado=invalid [rules] navegador=aceito latin1=- 
+c1 N05-consulta-lote-101-guias: esperado=invalid [builder,xsd,rules] navegador=recusado latin1=- O elemento <guiaConsulta> está na posição errada ou não é permitido neste contexto.
+c1 N23-lote-tipos-misturados: esperado=invalid [xsd] navegador=recusado(hash) latin1=recusado O elemento <guiaSP-SADT> está na posição errada ou não é permitido neste contexto.
+c1 M17-consulta-utf8-declarado-iso: esperado=invalid [encoding,hash] navegador=aceito latin1=aceito(hash) 
+c1 M19-consulta-namespace-incorreto: esperado=invalid [xsd] navegador=recusado latin1=- O elemento <mensagemTISS> não é reconhecido no schema TISS.
+c1 M20-consulta-hash-incorreto: esperado=invalid [hash] navegador=aceito(hash) latin1=- 
+c1 M21-consulta-truncado: esperado=invalid [xsd,hash] navegador=recusado latin1=- Erro de validação XML. Verifique a estrutura do documento.
+c2 R01-solicitacao-valida: esperado=valid [] navegador=aceito(hash) latin1=aceito 
+c2 R02-solicitacao-sem-indicacao: esperado=valid [] navegador=aceito(hash) latin1=aceito 
+c2 R03-quantidade-acima: esperado=invalid [xsd,internal] navegador=recusado(hash) latin1=recusado O campo <quantidadeSolicitada> tem mais dígitos que o permitido.
+c2 R04-data-futura: esperado=invalid [internal] navegador=aceito(hash) latin1=aceito 
+c2 R05-procedimento-repetido: esperado=invalid [internal] navegador=aceito(hash) latin1=aceito 
+c2 R06-carater-invalido: esperado=invalid [xsd,internal] navegador=recusado(hash) latin1=recusado O valor do campo <caraterAtendimento> não está entre os valores permitidos.
+c2 G01-recurso-protocolo: esperado=valid [] navegador=aceito(hash) latin1=aceito 
+c2 G02-recurso-itens: esperado=valid [] navegador=aceito(hash) latin1=aceito 
+c2 G03-recurso-guia-completa: esperado=valid [] navegador=aceito latin1=- 
+c2 G04-total-divergente: esperado=invalid [internal] navegador=aceito(hash) latin1=aceito 
+c2 G05-protocolo-nao-numerico: esperado=invalid [xsd,internal] navegador=recusado(hash) latin1=recusado O valor "PROT-1" não é válido para o campo <numeroProtocolo>. Verifique o formato esperado (ex: data no formato AAAA-MM-DD).
+c2 G06-codigo-glosa-inexistente: esperado=invalid [xsd,internal] navegador=recusado(hash) latin1=recusado O valor do campo <codGlosaGuia> não está entre os valores permitidos.
+c2 G07-justificativa-curta: esperado=invalid [internal] navegador=aceito latin1=- 
+c2 G08-forma-trocada: esperado=invalid [internal] navegador=aceito latin1=- 

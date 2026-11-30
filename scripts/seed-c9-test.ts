@@ -192,6 +192,18 @@ async function setupClinic(suffix: 'a' | 'b', nome: string, slug: string): Promi
 }
 
 async function main(): Promise<void> {
+  // 0. S5/0171: com a barreira append-only das trilhas instalada, o CASCADE de clínica com histórico
+  //    TISS (hi_account_events) é recusado pelo banco (requisito 85 da ANS). Recusa ANTES de apagar
+  //    qualquer coisa, como o `reset:dev`, em vez de falhar no meio com o erro do gatilho.
+  const [{ barrier } = { barrier: false }] = (await dbAdmin.execute(
+    sql`SELECT exists(SELECT 1 FROM pg_trigger WHERE tgname = 'audit_events_append_only_row') AS barrier`,
+  )) as unknown as Array<{ barrier: boolean }>;
+  if (barrier) {
+    throw new Error(
+      '[seed:c9] recusado: a barreira append-only das trilhas (0171) está instalada neste banco. O wipe de TODAS as clínicas não é permitido; use clínicas sintéticas novas.',
+    );
+  }
+
   // 1. WIPE — preserva super_admins (clinic_id null, role super_admin).
   const superRows = (await dbAdmin.execute(
     sql`SELECT id::text AS id FROM public.profiles WHERE role = 'super_admin'`,

@@ -1,0 +1,19 @@
+// A1: envia as sondas sintéticas (literal e controle decodificado) ao Salutem, lidas como Latin-1 (codificação declarada).
+// Uso: node --use-system-ca salutem-a1.mjs <pasta das sondas>
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+const [dir] = process.argv.slice(2);
+const API = 'https://validador.sistemasalutem.com.br/api/validate';
+const XSD = '97ab202e-bf01-45cf-8c7f-f89a2c2e91de';
+const rows = [];
+for (const f of readdirSync(dir).filter((x) => x.endsWith('.xml')).sort()) {
+  const bytes = readFileSync(path.join(dir, f));
+  const res = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ xmlContent: bytes.toString('latin1'), xsdVersionId: XSD, fileName: f }) });
+  const body = await res.json().catch(() => ({}));
+  const row = { file: f, sha256: createHash('sha256').update(bytes).digest('hex'), http: res.status, isValid: body.isValid, hashValid: body.hashValid, errorCount: body.summary?.errorCount, errors: (body.errors ?? []).slice(0, 4).map((e) => (typeof e === 'string' ? e : e.message ?? JSON.stringify(e)).slice(0, 240)) };
+  rows.push(row);
+  console.log(`${f}: http=${row.http} valido=${row.isValid} hash=${row.hashValid} ${row.errors[0] ?? ''}`);
+  await new Promise((r) => setTimeout(r, 1200));
+}
+writeFileSync(path.join(dir, 'SALUTEM_A1.json'), JSON.stringify({ engine: API, xsdVersionId: XSD, date: new Date().toISOString(), rows }, null, 2) + '\n');

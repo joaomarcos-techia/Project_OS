@@ -1,0 +1,10 @@
+
+Running 5 tests using 1 worker
+
+  ok 1 [chromium] › e2e\convenios-s3-s4-senhas-preview.spec.ts:117:1 › S3-1: no alcance, senha sem símbolo é recusada pela regra TISS e o link continua válido (28.9s)
+  ok 2 [chromium] › e2e\convenios-s3-s4-senhas-preview.spec.ts:137:1 › S3-2 + S4-1: a senha nova entra; a sessão aberta antes de outra troca é revogada (21.1s)
+  ok 3 [chromium] › e2e\convenios-s3-s4-senhas-preview.spec.ts:162:1 › S4-2: repetir uma das 10 últimas é recusado (histórico gravado pelas trocas acima) (7.2s)
+  ok 4 [chromium] › e2e\convenios-s3-s4-senhas-preview.spec.ts:182:1 › S4-3: sem troca registrada e perfil ativado há mais de 90 dias, o login diz que a senha venceu e não deixa sessão (4.5s)
+  ok 5 [chromium] › e2e\convenios-s3-s4-senhas-preview.spec.ts:198:1 › S3-3: fora do alcance (clínica sem rastro TISS), a senha sem símbolo vale (só a regra base) (7.3s)
+
+  5 passed (1.2m)

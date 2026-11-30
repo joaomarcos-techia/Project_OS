@@ -293,7 +293,7 @@ async function cleanupFixture(): Promise<void> {
           // Repasses antes da clínica: versão de política e regra são RESTRICT.
           await tx`delete from professional_payouts where clinic_id = ${clinicId}::uuid`;
           await tx`delete from outbox where clinic_id = ${clinicId}::uuid`;
-          await tx`delete from audit_events where clinic_id = ${clinicId}::uuid`;
+          // Sem delete em audit_events: trilha da clínica é append-only (0171, ANS 58/85): as linhas sintéticas ficam; sem FK, não travam a exclusão da clínica.
           await tx`delete from clinics where id = ${clinicId}::uuid`;
         }
       });
@@ -326,7 +326,6 @@ async function cleanupFixture(): Promise<void> {
       const [left] = await db()<{ n: number }[]>`
         select (select count(*)::int from professional_payout_reviews where clinic_id = ${clinicId}::uuid)
              + (select count(*)::int from professional_payouts where clinic_id = ${clinicId}::uuid)
-             + (select count(*)::int from audit_events where clinic_id = ${clinicId}::uuid)
              + (select count(*)::int from outbox where clinic_id = ${clinicId}::uuid) n
       `;
       residue.rows += left?.n ?? 1;

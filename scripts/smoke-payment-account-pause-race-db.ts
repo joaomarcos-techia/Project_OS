@@ -380,7 +380,7 @@ async function cleanup(config: { url: string; key: string }, userId: string | nu
   const errors: string[] = [];
   try {
     await dbAdmin.execute(sql`DELETE FROM outbox WHERE clinic_id = ${clinicId}`);
-    await dbAdmin.execute(sql`DELETE FROM audit_events WHERE clinic_id = ${clinicId}`);
+    // Sem DELETE em audit_events: trilha da clínica é append-only (0171, ANS 58/85): as linhas sintéticas ficam; sem FK, não travam a exclusão da clínica.
     await dbAdmin.execute(sql`DELETE FROM clinics WHERE id = ${clinicId}`);
   } catch (error) {
     errors.push(`banco: ${sanitize(error instanceof Error ? error.message : String(error))}`);
@@ -399,15 +399,14 @@ async function cleanup(config: { url: string; key: string }, userId: string | nu
       (SELECT count(*)::int FROM clinic_payment_accounts WHERE clinic_id = ${clinicId}) AS accounts,
       (SELECT count(*)::int FROM patient_charges WHERE clinic_id = ${clinicId}) AS charges,
       (SELECT count(*)::int FROM patient_checkout_generations WHERE clinic_id = ${clinicId}) AS generations,
-      (SELECT count(*)::int FROM outbox WHERE clinic_id = ${clinicId}) AS outbox,
-      (SELECT count(*)::int FROM audit_events WHERE clinic_id = ${clinicId}) AS audit
+      (SELECT count(*)::int FROM outbox WHERE clinic_id = ${clinicId}) AS outbox
   `);
   const leftovers = Object.entries(residue ?? {}).filter(([, count]) => count !== 0);
   if (!residue || leftovers.length > 0) {
     errors.push(`resíduo ${leftovers.map(([name, count]) => `${name}=${count}`).join(', ')}`);
   }
   if (errors.length > 0) throw new Error(`cleanup incompleto: ${errors.join('; ')}`);
-  console.log('[OK] cleanup: clínica, conta, cobranças, outbox, auditoria e usuário Auth = 0');
+  console.log('[OK] cleanup: clínica, conta, cobranças, outbox e usuário Auth = 0 (trilha append-only preservada)');
 }
 
 async function main(): Promise<void> {

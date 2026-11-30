@@ -1,0 +1,117 @@
+name: 'P11 — agente com o Gemini real (manual, custo com teto)'
+
+# Disparo manual de quem tem escrita no repositório, ou push DESTE arquivo na branch do #55 (amostra); nunca em PR
+# nem fork (segredos não vão para fork). Autorização do fundador de
+# 28/11/2026 (tokens pagos com teto) e de 29/11/2026 (teto total US$ 5). A chave é um segredo de TESTE, chave GCP
+# própria (`GEMINI_API_KEY_P11_TEST`, restrita à Generative Language API): nunca a chave da Production. O banco é o Postgres descartável do runner, com dados sintéticos; só o modelo sai da
+# máquina. O harness para sozinho antes do teto em US$ (`max_usd`).
+#
+# Rodadas (o push só dispara quando ESTE arquivo muda): 29/11 rodada 1 no `4577c212` (7/8; J4 caiu por defeito do
+# harness: depois da passagem para humano a IA fica calada, como deve, e o harness esperava resposta); rodada 2 com o
+# harness corrigido (a fala seguinte à passagem vira prova de que a IA não fala por cima do atendente): 7/8, J4 PASS;
+# J8 caiu porque o harness aplicava a regra "informa valor" ao preço do PARTICULAR (fora de conversa de convênio),
+# mais estrito que a guarda aprovada; rodada 3 com o mesmo escopo da guarda (`isInsuranceTalk`).
+on:
+  # O push roda a AMOSTRA (jornadas 1 e 2, teto US$ 1) e, se ela passar, as 8 (teto US$ 3): só quando este arquivo muda.
+  push:
+    branches: [feat/convenios-tiss-20261110]
+    paths:
+      - '.github/workflows/convenios-gemini-real.yml'
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Jornadas (ex.: 1,2). Vazio = as 8'
+        required: false
+        default: ''
+      max_usd:
+        description: 'Teto da bateria em US$ (preço da tabela cheia)'
+        required: false
+        default: '3'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: convenios-gemini-real
+  cancel-in-progress: false
+
+jobs:
+  gemini-real:
+    name: P11 — Gemini real (Postgres descartável, sintético)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Segredo de teste presente? (sem ele, a bateria NÃO RODA e nada é gasto)
+        id: key
+        env:
+          HAS_KEY: ${{ secrets.GEMINI_API_KEY_P11_TEST != '' }}
+        run: |
+          echo "present=$HAS_KEY" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "::warning::GEMINI_API_KEY_P11_TEST ausente: P11 com o Gemini real NOT RUN (nenhum token gasto)"
+            echo "### P11 Gemini real: NOT RUN (segredo de teste ausente)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: pnpm/action-setup@v4
+        if: steps.key.outputs.present == 'true'
+        with:
+          version: 11.17.0
+
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.present == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.key.outputs.present == 'true'
+        run: pnpm install --frozen-lockfile
+
+      # Push: amostra (jornadas 1 e 2, teto US$ 1) e, só se ela passar, a bateria das 8 (teto US$ 3). Pior caso pela
+      # tabela cheia: US$ 4, dentro do teto de US$ 5 do fundador (29/11/2026); o preço vigente é a metade.
+      - name: P11 com o Gemini real — amostra (jornadas 1 e 2)
+        id: sample
+        if: steps.key.outputs.present == 'true' && github.event_name == 'push'
+        env:
+          P11_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY_P11_TEST }}
+          P11_REAL_MAX_USD: '1'
+        run: |
+          set -o pipefail
+          SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55645 NODE_OPTIONS=--conditions=react-server \
+            pnpm exec tsx scripts/security/agent-insurance-gemini-real-db.ts --only=1,2 | tee p11-real-sample.log
+
+      - name: P11 com o Gemini real — 8 jornadas, teto de custo
+        if: steps.key.outputs.present == 'true' && (github.event_name != 'push' || steps.sample.outcome == 'success')
+        env:
+          P11_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY_P11_TEST }}
+          P11_REAL_MAX_USD: ${{ github.event_name == 'push' && '3' || inputs.max_usd }}
+          ONLY: ${{ github.event_name == 'push' && '' || inputs.only }}
+        run: |
+          set -o pipefail
+          case "$ONLY" in *[!0-9,]*) echo "jornadas inválidas: $ONLY"; exit 2;; esac
+          ARGS=""
+          if [ -n "$ONLY" ]; then ARGS="--only=$ONLY"; fi
+          SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55645 NODE_OPTIONS=--conditions=react-server \
+            pnpm exec tsx scripts/security/agent-insurance-gemini-real-db.ts $ARGS | tee p11-real-full.log
+
+      - name: Resultado (JSON das jornadas, sem segredo)
+        if: always() && steps.key.outputs.present == 'true'
+        run: |
+          for f in p11-real-sample.log p11-real-full.log; do
+            [ -f "$f" ] || continue
+            sed -n '/^P11_REAL_RESULT_BEGIN$/,/^P11_REAL_RESULT_END$/p' "$f" | sed '1d;$d' > "${f%.log}.json"
+            echo "### $f" >> "$GITHUB_STEP_SUMMARY"
+            grep -E '^Resumo:' "$f" >> "$GITHUB_STEP_SUMMARY" || true
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.key.outputs.present == 'true'
+        with:
+          name: p11-gemini-real
+          path: p11-real-*.json
+          if-no-files-found: ignore
+          retention-days: 30

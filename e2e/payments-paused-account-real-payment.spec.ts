@@ -533,7 +533,7 @@ async function cleanupFixture(): Promise<void> {
     try {
       await withNetworkRetry(async () => {
         await db()`delete from outbox where clinic_id = ${clinicId}::uuid`;
-        await db()`delete from audit_events where clinic_id = ${clinicId}::uuid`;
+        // Sem delete em audit_events: trilha da clínica é append-only (0171, ANS 58/85): as linhas sintéticas ficam; sem FK, não travam a exclusão da clínica.
         await db()`delete from clinics where id = ${clinicId}::uuid`;
       }, 60_000);
     } catch (error) {
@@ -554,7 +554,6 @@ async function cleanupFixture(): Promise<void> {
       select
         (select count(*)::int from clinics where slug = ${clinicSlug}) clinics,
         (select count(*)::int from outbox where clinic_id = ${clinicId || null}::uuid) outbox,
-        (select count(*)::int from audit_events where clinic_id = ${clinicId || null}::uuid) audit,
         (select count(*)::int from profiles where id = ${ownerId || null}::uuid) profiles
     `;
     const leftovers = Object.entries(residue ?? {}).filter(([, count]) => count !== 0);

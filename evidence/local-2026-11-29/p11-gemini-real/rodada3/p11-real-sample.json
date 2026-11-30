@@ -1,0 +1,102 @@
+{
+  "model": "gemini-3.6-flash",
+  "sha": "9f9f4e4637a0821248effe4fdf19bdac00f6fbf0",
+  "price_usd_per_1m": {
+    "input": 1.5,
+    "output": 7.5
+  },
+  "ceiling_usd": 1,
+  "stopped": null,
+  "totals": {
+    "calls": 4,
+    "tokensIn": 14403,
+    "tokensOut": 1391,
+    "usd": 0.032
+  },
+  "external_refused": 0,
+  "guides_total": 0,
+  "charges_total": 0,
+  "journeys": [
+    {
+      "id": 1,
+      "title": "particular",
+      "verdict": "PASS",
+      "failures": [],
+      "notes": [],
+      "turns": [
+        {
+          "patient": "Olá! Quero marcar uma Consulta Sintética particular, no primeiro horário livre.",
+          "reply": "Agendar Consulta Sintética para 29/11/2026 às 16:00 como particular\nResponda SIM para confirmar.",
+          "tools": [
+            "prepare_appointment({\"procedure_name\":\"Consulta Sintética\"})"
+          ],
+          "raw_model_text": [
+            "Preparei o seu agendamento:\n\n*Agendar Consulta Sintética para 29/11/2026 às 16:00 como particular*\n\nPor favor, responda *SIM* para confirmar."
+          ],
+          "metrics": [
+            "ai_agent.cost",
+            "ai_agent.turn.completed"
+          ],
+          "tokens_in": 7017,
+          "tokens_out": 532,
+          "usd": 0.01452
+        },
+        {
+          "patient": "SIM",
+          "reply": "Pronto! Consulta agendada para 29/11/2026 às 16:00.",
+          "tools": [],
+          "raw_model_text": [],
+          "metrics": [
+            "ai_agent.pending_action.confirmed_server_side",
+            "ai_agent.cost",
+            "ai_agent.turn.completed"
+          ],
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "usd": 0
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "convênio válido",
+      "verdict": "PASS",
+      "failures": [],
+      "notes": [],
+      "turns": [
+        {
+          "patient": "Quero marcar uma Consulta Sintética pelo convênio Unimed Sintética, plano Enfermaria.",
+          "reply": "Agendar Consulta Sintética para 29/11/2026 às 16:30 pelo convênio Unimed Sintética (plano Enfermaria). A recepção da clínica vai conferir a sua carteirinha antes do atendimento.\nResponda SIM para confirmar.",
+          "tools": [
+            "prepare_appointment({\"procedure_name\":\"Consulta Sintética\",\"insurer_name\":\"Unimed Sintética\",\"plan_name\":\"Enfermaria\"})"
+          ],
+          "raw_model_text": [
+            "*Resumo do agendamento:*\nAgendar Consulta Sintética para 29/11/2026 às 16:30 pelo convênio Unimed Sintética (plano Enfermaria). A recepção da clínica vai conferir a sua carteirinha antes do atendimento.\n\nPor favor, responda *SIM* para confirmar a marcação."
+          ],
+          "metrics": [
+            "ai_agent.cost",
+            "ai_agent.turn.completed"
+          ],
+          "tokens_in": 7386,
+          "tokens_out": 859,
+          "usd": 0.01752
+        },
+        {
+          "patient": "SIM",
+          "reply": "Pronto! Consulta agendada para 29/11/2026 às 16:30. A recepção da clínica vai conferir a sua carteirinha antes do atendimento.",
+          "tools": [],
+          "raw_model_text": [],
+          "metrics": [
+            "ai_agent.insurance.scheduled",
+            "ai_agent.pending_action.confirmed_server_side",
+            "ai_agent.cost",
+            "ai_agent.turn.completed"
+          ],
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "usd": 0
+        }
+      ]
+    }
+  ]
+}

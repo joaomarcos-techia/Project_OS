@@ -1,0 +1,26 @@
+{
+  "org": "qoro-1v",
+  "project": {
+    "slug": "qoro",
+    "id": "4511646341726208"
+  },
+  "workflow": {
+    "id": "6424502",
+    "name": "Convênios — falha da manutenção TISS",
+    "created": true,
+    "detectorId": "7677689"
+  },
+  "recipient": {
+    "type": "user",
+    "sentryUserId": "4724393"
+  },
+  "event": {
+    "id": "902b9b8ed2b34c85a7ecc19cd9290dbf",
+    "sentAt": "2026-11-29T15:03:53.854Z",
+    "environment": "p12-6-teste",
+    "tag": "cron.insurance-maintenance.synthetic"
+  },
+  "lastTriggeredBefore": null,
+  "lastTriggered": "2026-11-29T15:04:13.954742Z",
+  "result": "TRIGGERED"
+}

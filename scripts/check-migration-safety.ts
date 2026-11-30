@@ -62,7 +62,50 @@ const PRIVILEGE_STATEMENT = /^\s*(grant|revoke)\b/i;
  * para o arquivo inteiro. Mesmo raciocínio que motivou PRIVILEGE_STATEMENT.
  */
 const DEFAULT_PRIVILEGE_STATEMENT = /^\s*alter\s+default\s+privileges\b/i;
+
+/**
+ * `CREATE TRIGGER ... BEFORE TRUNCATE ON tabela` também traz a palavra sem apagar nada: ali
+ * TRUNCATE é o EVENTO que o gatilho escuta, e um gatilho assim existe para RECUSAR o esvaziamento
+ * (trilha append-only de `super_admin_actions`). Sem esta linha, a única saída seria
+ * `destructive-approved` no arquivo inteiro, o mesmo falso positivo das duas regras acima.
+ *
+ * A isenção vale só para o statement que DEFINE o gatilho. Um TRUNCATE-comando depois dele e a
+ * palavra dentro do corpo de uma função continuam acusados (src/lib/db/migration-safety.test.ts).
+ */
+const TRIGGER_DEFINITION_STATEMENT =
+  /^\s*create\s+(?:or\s+replace\s+)?(?:constraint\s+)?trigger\b/i;
 const TRUNCATE_KIND = 'TRUNCATE';
+
+/**
+ * O mesmo raciocínio onde o começo do statement não ajuda: o `REVOKE ... TRUNCATE` dentro de um bloco `DO $$` (o
+ * statement começa com `DO`), dentro de `EXECUTE 'REVOKE ...'`/`format('REVOKE ...')`, e o EVENTO de gatilho
+ * `BEFORE TRUNCATE`, que é o OPOSTO de apagar: o gatilho existe para RECUSAR o TRUNCATE (0171, trilhas append-only).
+ * Benigno só quando o `TRUNCATE` é item da lista de privilégios logo depois de GRANT/REVOKE, ou o evento logo depois de
+ * BEFORE/AFTER/OR. Um `TRUNCATE tabela` de verdade continua acusado em qualquer lugar, inclusive dentro de `EXECUTE`.
+ */
+const TRUNCATE_AS_PRIVILEGE =
+  /\b(?:grant|revoke)\s+(?:(?:select|insert|update|delete|truncate|references|trigger|maintain)\s*,\s*)*truncate\b/giu;
+const TRUNCATE_AS_TRIGGER_EVENT = /\b(?:before|after|or)\s+truncate\b/giu;
+
+/** Posições (fim do token `truncate`) em que o TRUNCATE é privilégio ou evento de gatilho. */
+function benignTruncateEnds(statement: string): Set<number> {
+  const ends = new Set<number>();
+  for (const re of [TRUNCATE_AS_PRIVILEGE, TRUNCATE_AS_TRIGGER_EVENT]) {
+    re.lastIndex = 0;
+    for (let m = re.exec(statement); m; m = re.exec(statement)) ends.add(m.index + m[0].length);
+  }
+  return ends;
+}
+
+/** O primeiro TRUNCATE do statement que é COMANDO (nem privilégio nem evento de gatilho), se houver. */
+function firstTruncateCommand(statement: string): RegExpExecArray | null {
+  const benign = benignTruncateEnds(statement);
+  const all = /\btruncate\b/giu;
+  for (let m = all.exec(statement); m; m = all.exec(statement)) {
+    if (!benign.has(m.index + m[0].length)) return m;
+  }
+  return null;
+}
 
 export interface Finding {
   file: string;
@@ -122,11 +165,16 @@ export function scanSql(file: string, raw: string): Finding[] {
   for (const statement of code.split(';')) {
     const isPrivilegeStatement =
       PRIVILEGE_STATEMENT.test(statement) || DEFAULT_PRIVILEGE_STATEMENT.test(statement);
+    const isTriggerDefinition = TRIGGER_DEFINITION_STATEMENT.test(statement);
     for (const d of DESTRUCTIVE) {
-      const match = d.re.exec(statement);
+      // Dentro de GRANT/REVOKE, TRUNCATE é o nome do privilégio; num CREATE TRIGGER, é o evento
+      // escutado (#59). Nenhum dos dois apaga nada. Fora deles, só conta o TRUNCATE que é COMANDO
+      // (`firstTruncateCommand`: o REVOKE dentro de DO/EXECUTE e o evento `BEFORE TRUNCATE` num
+      // corpo de função, como na 0171, não contam; um `TRUNCATE tabela` continua acusado).
+      if (d.kind === TRUNCATE_KIND && (isPrivilegeStatement || isTriggerDefinition)) continue;
+      const match =
+        d.kind === TRUNCATE_KIND ? firstTruncateCommand(statement) : d.re.exec(statement);
       if (!match) continue;
-      // Dentro de GRANT/REVOKE, TRUNCATE é o nome do privilégio — não apaga nada.
-      if (d.kind === TRUNCATE_KIND && isPrivilegeStatement) continue;
       const line = code.slice(0, cursor + match.index).split('\n').length;
       findings.push({
         file,

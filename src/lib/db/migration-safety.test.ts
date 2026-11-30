@@ -9,6 +9,9 @@
  * em primeiro lugar; então o afrouxamento (TRUNCATE-como-privilégio) vem com a
  * contraprova de que TRUNCATE-como-comando AINDA é pego.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { scanSql, assertMigrationJournalOrder } from '../../../scripts/check-migration-safety';
@@ -112,12 +115,98 @@ describe('scanSql — TRUNCATE: privilégio vs comando', () => {
     ).toEqual(['TRUNCATE']);
   });
 
+  // 0171 (trilhas append-only): o REVOKE dentro de DO/EXECUTE e o EVENTO de gatilho BEFORE TRUNCATE (que existe
+  // para RECUSAR o TRUNCATE) não são comandos que apagam.
+  it('NÃO acusa REVOKE ... TRUNCATE dentro de DO $$ nem dentro de EXECUTE/format', () => {
+    expect(
+      kinds(
+        'DO $$\nBEGIN\n  REVOKE UPDATE, DELETE, TRUNCATE ON public.audit_events FROM PUBLIC, anon;\n' +
+          "  EXECUTE 'REVOKE UPDATE, DELETE, TRUNCATE ON public.audit_events FROM qoro_runtime';\n" +
+          "  EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON %s FROM %s', part, roles);\nEND $$;",
+      ),
+    ).toEqual([]);
+  });
+
+  it('NÃO acusa o evento de gatilho BEFORE TRUNCATE (nem INSERT OR TRUNCATE)', () => {
+    expect(
+      kinds(
+        'CREATE TRIGGER t_stmt BEFORE TRUNCATE ON public.audit_events\n' +
+          '  FOR EACH STATEMENT EXECUTE FUNCTION public.clinic_audit_append_only();\n' +
+          'CREATE TRIGGER t2 AFTER INSERT OR TRUNCATE ON public.t FOR EACH STATEMENT EXECUTE FUNCTION f();',
+      ),
+    ).toEqual([]);
+  });
+
+  it('AINDA acusa o TRUNCATE-comando dentro de DO/EXECUTE, mesmo ao lado de um REVOKE ou de um gatilho', () => {
+    expect(
+      kinds(
+        "DO $$\nBEGIN\n  REVOKE TRUNCATE ON public.t FROM anon;\n  EXECUTE 'TRUNCATE public.patients';\nEND $$;",
+      ),
+    ).toEqual(['TRUNCATE']);
+    expect(
+      kinds(
+        "DO $$ BEGIN EXECUTE format('CREATE TRIGGER x BEFORE TRUNCATE ON %s', t); TRUNCATE public.t; END $$;",
+      ),
+    ).toEqual(['TRUNCATE']);
+    // Um OR de outra expressão não isenta o TRUNCATE-comando do statement seguinte.
+    expect(kinds('SELECT 1 WHERE false OR true;\nTRUNCATE public.t;')).toEqual(['TRUNCATE']);
+  });
+
   it('ALTER DEFAULT PRIVILEGES não isenta DROP (não existe privilégio DROP)', () => {
     expect(
       kinds(
         'ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon;\nDROP TABLE public.t;',
       ),
     ).toEqual(['DROP TABLE']);
+  });
+});
+
+// Trilha da plataforma append-only: o gatilho que RECUSA o esvaziamento precisa da palavra no
+// CREATE TRIGGER. A isenção é do statement que define o gatilho, e só dele.
+describe('scanSql — TRUNCATE como evento de gatilho', () => {
+  const triggerDef =
+    'CREATE TRIGGER t_stmt\n  BEFORE TRUNCATE ON public.t\n  FOR EACH STATEMENT EXECUTE FUNCTION public.f();';
+
+  it('NÃO acusa CREATE TRIGGER ... BEFORE TRUNCATE', () => {
+    expect(kinds(triggerDef)).toEqual([]);
+  });
+
+  it('NÃO acusa CREATE OR REPLACE TRIGGER com TRUNCATE entre os eventos', () => {
+    expect(
+      kinds(
+        'CREATE OR REPLACE TRIGGER t_stmt BEFORE UPDATE OR DELETE OR TRUNCATE ON public.t\n' +
+          '  FOR EACH STATEMENT EXECUTE FUNCTION public.f();',
+      ),
+    ).toEqual([]);
+  });
+
+  it('a isenção do gatilho não cega o TRUNCATE-comando seguinte', () => {
+    expect(kinds(`${triggerDef}\nTRUNCATE TABLE public.t;`)).toEqual(['TRUNCATE']);
+  });
+
+  it('CREATE TRIGGER não isenta DROP', () => {
+    expect(kinds(`${triggerDef}\nDROP TABLE public.t;`)).toEqual(['DROP TABLE']);
+  });
+
+  it('a palavra no corpo de uma função de gatilho continua acusada', () => {
+    expect(
+      kinds(
+        'CREATE OR REPLACE FUNCTION public.f() RETURNS trigger LANGUAGE plpgsql AS $$\n' +
+          "BEGIN IF TG_OP = 'TRUNCATE' THEN RAISE EXCEPTION 'x'; END IF; END $$;",
+      ),
+    ).toEqual(['TRUNCATE']);
+  });
+
+  it('a candidata da trilha append-only passa no gate sem destructive-approved', () => {
+    const raw = readFileSync(
+      resolve(
+        process.cwd(),
+        'docs/security/migrations/0165_super_admin_actions_append_only.candidate.sql',
+      ),
+      'utf8',
+    );
+    expect(raw).not.toMatch(/migration:destructive-approved/i);
+    expect(scanSql('0165_super_admin_actions_append_only.candidate.sql', raw)).toEqual([]);
   });
 });
 

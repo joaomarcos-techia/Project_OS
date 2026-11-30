@@ -103,6 +103,9 @@ importers:
       tailwind-merge:
         specifier: 3.6.0
         version: 3.6.0
+      xmllint-wasm:
+        specifier: 5.3.0
+        version: 5.3.0(@types/node@22.19.19)
       zod:
         specifier: ^4.6.6
         version: 4.6.6
@@ -5062,6 +5065,12 @@ packages:
         optional: true
       utf-8-validate:
         optional: true
+
+  xmllint-wasm@5.3.0:
+    resolution: {integrity: sha512-sEgRXdf2t13eYCFCURmCE6h2hwleEOIS9VL/jOh9JJJnez2YXIooi2Ghm05/JZEPXyPawN8sMASPVZlmh8Sd6A==}
+    engines: {node: '>=16'}
+    peerDependencies:
+      '@types/node': '>=16'
 
   y18n@4.0.3:
     resolution: {integrity: sha512-JKhqTOwSrqNA1NY5lSztJ1GrBiUodLMmIZuLiDaMRJ+itFd+ABVE8XBjOvIWL+rSqNDC74LCSFmlb/U4UZ4hJQ==}
@@ -10089,6 +10098,10 @@ snapshots:
       strip-ansi: 6.0.1
 
   ws@8.23.0: {}
+
+  xmllint-wasm@5.3.0(@types/node@22.19.19):
+    dependencies:
+      '@types/node': 22.19.19
 
   y18n@4.0.3: {}
 

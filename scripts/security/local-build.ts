@@ -29,6 +29,9 @@ const copied = [
   'scripts/abacatepay-checkout-session.ts',
   'scripts/recovery-scheduled-backup.ts',
   'scripts/recovery-backup-alert.ts',
+  // Núcleo da carga TUSS (só módulos do Node): o harness de desempenho da P14.4, em
+  // scripts/security, o importa, e a checagem de tipos do build o precisa na cópia.
+  'scripts/tiss/terminology/load-core.ts',
   // Next 16 type-checks imports in src tests copied into this isolated build.
   'scripts/delete-test-clinics-prod.ts',
   'scripts/check-migration-safety.ts',
@@ -38,6 +41,8 @@ const copied = [
   'scripts/_local-bin.ts',
   'scripts/_env.ts',
   'scripts/reset-prod-data.ts',
+  // Alvo declarado do db:migrate:prod (src/lib/operations/prod-migration-target.test.ts o importa).
+  'scripts/prod-migration-target.ts',
   'scripts/abacatepay-live-catalog.ts',
   'scripts/release-archive.ts',
   'scripts/abacatepay-renewal-observation.ts',

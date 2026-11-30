@@ -17,6 +17,10 @@
       "schedule": "0 4 1 * *"
     },
     {
+      "path": "/api/cron/audit-anchor-seal",
+      "schedule": "30 3 * * *"
+    },
+    {
       "path": "/api/cron/cash-flow-rollup",
       "schedule": "30 3 * * *"
     },

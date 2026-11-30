@@ -190,7 +190,7 @@ async function main() {
     await sql.begin(async (tx) => {
       await tx`delete from processed_webhooks where clinic_id = ${fixture.clinic_id}::uuid`;
       await tx`delete from outbox where clinic_id = ${fixture.clinic_id}::uuid`;
-      await tx`delete from audit_events where clinic_id = ${fixture.clinic_id}::uuid`;
+      // Sem delete em audit_events: trilha da clínica é append-only (0171, ANS 58/85): as linhas sintéticas ficam; sem FK, não travam a exclusão da clínica.
       await tx`delete from clinics where id = ${fixture.clinic_id}::uuid and slug = ${slug}`;
     });
     const [left] = await sql<{ n: number }[]>`

@@ -1,0 +1,13 @@
+[launcher] variáveis no ambiente do aplicador: APPDATA, ComSpec, DATABASE_URL, HOMEDRIVE, HOMEPATH, LOCALAPPDATA, NODE_ENV, NUMBER_OF_PROCESSORS, OS, PATH, PATHEXT, PROCESSOR_ARCHITECTURE, Path, SYSTEMROOT, SystemRoot, TEMP, TMP, USERPROFILE, windir
+[migrate:dev-limited] 2026-11-29T20:39:09.313Z alvo: postgresql://postgres.pqhkirrszzpwezdaqrai:***@aws-1-us-west-1.pooler.supabase.com:5432/postgres?sslmode=require
+[migrate:dev-limited] 2026-11-29T20:39:19.535Z composição antes: ok, pendentes 2
+[migrate:dev-limited] 2026-11-29T20:39:19.535Z aviso APPLIED_HASH_MISMATCH 0033_messaging_connection_status: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:dev-limited] 2026-11-29T20:39:19.535Z aviso APPLIED_HASH_MISMATCH 0037_profiles_invite_and_crm: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:dev-limited] 2026-11-29T20:39:19.535Z aviso APPLIED_HASH_MISMATCH 0051_ai_conversations_panel: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:dev-limited] 2026-11-29T20:39:19.535Z aviso APPLIED_HASH_MISMATCH 0071_runtime_role_timeouts: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:dev-limited] 2026-11-29T20:39:19.535Z aviso APPLIED_HASH_MISMATCH 0093_ai_clinic_config_convenios: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:dev-limited] 2026-11-29T20:39:19.535Z aviso APPLIED_HASH_MISMATCH 0124_offer_2026_trial_deadline: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:dev-limited] 2026-11-29T20:39:19.720Z ledger antes: 169 linhas, última 1795814573857 (0168_saas_pix_replacement_intents)
+[migrate:dev-limited] 2026-11-29T20:39:19.721Z pendentes (2): 0169_hi_historical_coverages, 0170_auth_password_history
+[migrate:dev-limited] 2026-11-29T20:39:19.721Z dry-run: nada aplicado
+[launcher] aplicador terminou com código 0 em 12229 ms

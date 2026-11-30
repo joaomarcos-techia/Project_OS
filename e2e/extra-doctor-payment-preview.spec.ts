@@ -281,7 +281,7 @@ async function cleanup(): Promise<void> {
       await sql().begin(async (tx) => {
         await tx`delete from processed_webhooks where clinic_id = ${clinicId}::uuid`;
         await tx`delete from outbox where clinic_id = ${clinicId}::uuid`;
-        await tx`delete from audit_events where clinic_id = ${clinicId}::uuid`;
+        // Sem delete em audit_events: trilha da clínica é append-only (0171, ANS 58/85): as linhas sintéticas ficam; sem FK, não travam a exclusão da clínica.
         await tx`delete from clinics where id = ${clinicId}::uuid and slug = ${slug}`;
       });
       const [left] = await sql()<{ n: number }[]>`

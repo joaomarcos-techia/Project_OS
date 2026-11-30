@@ -1,0 +1,1113 @@
+{
+  "engine": "https://validador.sistemasalutem.com.br/api/validate",
+  "xsdVersionId": "97ab202e-bf01-45cf-8c7f-f89a2c2e91de",
+  "date": "2026-11-28T18:49:12.036Z",
+  "results": [
+    {
+      "set": "c1",
+      "id": "V1a-consulta-pj-codigo-operadora",
+      "sha256": "383c483bd08fb3cefca0c0557f0e02d6a25aaadb23e61bdba23bd88ce2c0870d",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "V1b-consulta-cnpj-alfanumerico-cnes",
+      "sha256": "feb5495ab697a0edc7264f8fb276b91b0cf12f3a5f55e4fd97b2ea6e7177f44d",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "V1c-consulta-pf-cpf-sem-nome",
+      "sha256": "ddf6d9a74a5b7da8f56263793c0d56ec88dccd3bc984e6951873d775295b628c",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "V1d-consulta-tipos-e-regimes",
+      "sha256": "744c6cf276adcd09cc9fc78af3bbc7076dd9c9068a157ce980dbd16f63f635af",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "V1e-consulta-opcionais-valor-maximo",
+      "sha256": "72a552d143179e2e373089091c4ad07cdea2fef57c7b7c560fcf933323f4fcae",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c1",
+      "id": "V4-consulta-lote-100-guias",
+      "sha256": "86c5ef053cca62b5833e2dd55e79534b3334862660ab59cfae515ba9840bf0dc",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "V18-consulta-acentos-latin1",
+      "sha256": "60588ec774e160d1b48b1ece76470b1dea0be871a1f1275f7ac9d2b093dd9d8b",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c1",
+      "id": "V2a-sadt-sessoes-autorizacao-equipe",
+      "sha256": "92be359109047a1e3fdc8e8bfb6f636ce4206c2ab38e671d9c6f1e30f9461822",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c1",
+      "id": "V2b-sadt-sem-autorizacao",
+      "sha256": "2071b13af7d4045b16435d4fb0413204f3c34382a74032a3d77fdb97016ed4c4",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c1",
+      "id": "V2c-sadt-itens-variados",
+      "sha256": "60d73f595cc33cb52aa194f4b435116e710fcfcade78db52ae5d486613f8693e",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c1",
+      "id": "V2d-sadt-solicitante-externo",
+      "sha256": "66ff826ba548d41f27a1725ac781187d92be92a5f5689e4206cdd1c76e236bab",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c1",
+      "id": "V2e-sadt-consulta-tipo-04",
+      "sha256": "c38fcd8832fa0a08f63133eccef56390415d4f3dbc28e36ecf6cb8b0809c37a3",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c1",
+      "id": "V2f-sadt-lote-100-guias",
+      "sha256": "ac34118e4c3a809cafa4eb554d02aec7c3bc78c3ba2ad890448755f9899f5f72",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c1",
+      "id": "N06-consulta-registro-ans-5-digitos",
+      "sha256": "1a9bcc38d82504040c8efba19e87756d685eced522fabe69b3fb7a43ead5db4e",
+      "expected": "invalid",
+      "rejectedBy": [
+        "xsd",
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": true,
+        "errorCount": 2,
+        "errors": [
+          "O formato do campo <registroANS> está inválido. Verifique se está no padrão correto.",
+          "O formato do campo <registroANS> está inválido. Verifique se está no padrão correto."
+        ]
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "N07-consulta-carteira-21",
+      "sha256": "dc0b898cdbc1ff402eeec22b9556a5e55807a1d16a1dc0a6b0fe19432d5a201c",
+      "expected": "invalid",
+      "rejectedBy": [
+        "xsd",
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": true,
+        "errorCount": 1,
+        "errors": [
+          "O campo <numeroCarteira> tem 21 caracteres, mas o máximo permitido é 20 caracteres."
+        ]
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "N14-consulta-carteira-ausente",
+      "sha256": "0aac7ee5f439434b554d633282a179813c24fe98ff9df3ce97f161d14ec0bca1",
+      "expected": "invalid",
+      "rejectedBy": [
+        "xsd",
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": true,
+        "errorCount": 1,
+        "errors": [
+          "O elemento <atendimentoRN> está na posição errada. O elemento esperado nesta posição é <numeroCarteira>."
+        ]
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "N08-consulta-cbo-fora-do-dominio",
+      "sha256": "427ad649cb18a1ffe91afd48d4066e4abf119e0efd0ec0fa3d1002c46c204c35",
+      "expected": "invalid",
+      "rejectedBy": [
+        "xsd",
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": true,
+        "errorCount": 1,
+        "errors": [
+          "O valor do campo <CBOS> não está entre os valores permitidos."
+        ]
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "N09-consulta-conselho-fora-do-dominio",
+      "sha256": "21814f180fde79b0d31ddca215b52bb4223ac453fd1d23c6a9d67f9ba70ae5dc",
+      "expected": "invalid",
+      "rejectedBy": [
+        "xsd",
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": true,
+        "errorCount": 1,
+        "errors": [
+          "O valor do campo <conselhoProfissional> não está entre os valores permitidos."
+        ]
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "N12-consulta-cnes-8-digitos",
+      "sha256": "52711010ac8ce73805a7dba5aa2d372106267e7eace94f4a87730c7d14ebae34",
+      "expected": "invalid",
+      "rejectedBy": [
+        "xsd",
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": true,
+        "errorCount": 1,
+        "errors": [
+          "O campo <CNES> tem 8 caracteres, mas o máximo permitido é 7 caracteres."
+        ]
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "N13-consulta-cnpj-formato",
+      "sha256": "dfda719a439f08af08c22f1aba0893061e4289f4897fc84e2e8be82b8b01d4bb",
+      "expected": "invalid",
+      "rejectedBy": [
+        "xsd",
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": true,
+        "errorCount": 1,
+        "errors": [
+          "O formato do campo <cnpjContratado> está inválido. Verifique se está no padrão correto."
+        ]
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "N16a-consulta-valor-3-casas",
+      "sha256": "cc6f2ce2417add15aa47e36b71f7567dec84330f0b0f63de0f1e53f2d71805b3",
+      "expected": "invalid",
+      "rejectedBy": [
+        "xsd",
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": true,
+        "errorCount": 1,
+        "errors": [
+          "O campo <valorProcedimento> tem mais casas decimais que o permitido."
+        ]
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "N16b-consulta-valor-negativo",
+      "sha256": "450b3e4768f4e811c982829c25b1dba666a1c5af0d5631ee6761d843053c824a",
+      "expected": "invalid",
+      "rejectedBy": [
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "N10-consulta-tuss-inexistente",
+      "sha256": "3b5b4048a75e8a065fb5a87b67fe7c6563ee669f3589ea133ded1215d47c201c",
+      "expected": "invalid",
+      "rejectedBy": [
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "N11-consulta-tuss-fora-de-vigencia",
+      "sha256": "14bb12ded81ff033d7f30c8fda8acea20039df4ff9dcc7c817d78d333c7a75e6",
+      "expected": "invalid",
+      "rejectedBy": [
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "N15a-consulta-atendimento-futuro",
+      "sha256": "24261ac70c3d904ae222382677212f1a3bec2a372cf1a3a75eb65b3bf5f866c0",
+      "expected": "invalid",
+      "rejectedBy": [
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "N15b-sadt-senha-vence-antes-da-autorizacao",
+      "sha256": "399151d0eedb8d3e8799d46e35e7e3b64ff26948728b2a8c3bf3baa5d996d857",
+      "expected": "invalid",
+      "rejectedBy": [
+        "rules"
+      ],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c1",
+      "id": "N-sadt-terapia-sem-indicacao-clinica",
+      "sha256": "f639edefd2ea9568f39aefdeb50328300eeb2b9367c7f098e66f3b24cadc0b38",
+      "expected": "invalid",
+      "rejectedBy": [
+        "rules"
+      ],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c1",
+      "id": "N22-consulta-guias-duplicadas",
+      "sha256": "665ae5fe37a9ac2acd821e8eab4164c94ccfee7e6418a37321ed0c35d0ce64df",
+      "expected": "invalid",
+      "rejectedBy": [
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "N24-consulta-versao-4-02-00",
+      "sha256": "de1fbdbd5719dcde9d536adcf1c6d1aa8d245767be4274b595445586c897b19a",
+      "expected": "invalid",
+      "rejectedBy": [
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "N-consulta-operadora-diferente-do-destino",
+      "sha256": "d8fcef923cca6ba009afd70fbfa2c3848bb77aa7f518e7f4fbe4d477e8c3e7f4",
+      "expected": "invalid",
+      "rejectedBy": [
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "N-consulta-cnpj-digito-errado",
+      "sha256": "8c18db139103ea9e618d61a82811f0c390245f45c5c4140985c17c4961e0fc64",
+      "expected": "invalid",
+      "rejectedBy": [
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "N-consulta-cpf-digito-errado",
+      "sha256": "95ee173f206022809b82472d452f7df37bc9caa2eb13f48558bfd7dea83fc3f0",
+      "expected": "invalid",
+      "rejectedBy": [
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "B-consulta-nome-fora-do-latin1",
+      "expected": "invalid",
+      "rejectedBy": [
+        "builder",
+        "rules"
+      ],
+      "salutem": "sem arquivo"
+    },
+    {
+      "set": "c1",
+      "id": "N05-consulta-lote-101-guias",
+      "sha256": "1987c6ac6dc68df6012ef5437d5e12afb1236d343d491609ba99ac016ce96ea6",
+      "expected": "invalid",
+      "rejectedBy": [
+        "builder",
+        "xsd",
+        "rules"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": true,
+        "errorCount": 1,
+        "errors": [
+          "O elemento <guiaConsulta> está na posição errada ou não é permitido neste contexto."
+        ]
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "N23-lote-tipos-misturados",
+      "sha256": "96cf4f49140cfd147fbe887b1f6a99154a99f19eb1d7997efde9d4873de83e5c",
+      "expected": "invalid",
+      "rejectedBy": [
+        "xsd"
+      ],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": false,
+        "errorCount": 1,
+        "errors": [
+          "O elemento <guiaSP-SADT> está na posição errada ou não é permitido neste contexto."
+        ]
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": true,
+        "errorCount": 1,
+        "errors": [
+          "O elemento <guiaSP-SADT> está na posição errada ou não é permitido neste contexto."
+        ]
+      }
+    },
+    {
+      "set": "c1",
+      "id": "M17-consulta-utf8-declarado-iso",
+      "sha256": "52e4265ccdb1aa9f11d7bccd898fc1b7bcf5bc4a6fdcc8a507b115b234bc53b5",
+      "expected": "invalid",
+      "rejectedBy": [
+        "encoding",
+        "hash"
+      ],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c1",
+      "id": "M19-consulta-namespace-incorreto",
+      "sha256": "e039b2fb3269449a39b85c8c5bb6bf45ccd2c7f503022bec563602b1dcbeacb0",
+      "expected": "invalid",
+      "rejectedBy": [
+        "xsd"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": true,
+        "errorCount": 1,
+        "errors": [
+          "O elemento <mensagemTISS> não é reconhecido no schema TISS."
+        ]
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "M20-consulta-hash-incorreto",
+      "sha256": "ecd0fb1e9c648c006d8f7d210f74e2e0329c00cb0bf37cbe9767c95acc234116",
+      "expected": "invalid",
+      "rejectedBy": [
+        "hash"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    },
+    {
+      "set": "c1",
+      "id": "M21-consulta-truncado",
+      "sha256": "3d44fcf61dc36a813e06957d6dcd16cacd4cff26d1a208f4550cf89f4c966ab4",
+      "expected": "invalid",
+      "rejectedBy": [
+        "xsd",
+        "hash"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": false,
+        "errorCount": 1,
+        "errors": [
+          "Erro de validação XML. Verifique a estrutura do documento."
+        ]
+      },
+      "latin1": null
+    },
+    {
+      "set": "c2",
+      "id": "R01-solicitacao-valida",
+      "sha256": "92708194a44bbb31e0eb0dda4f06c2f2bb8f41f26370582a0d38ac7c3dc33266",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c2",
+      "id": "R02-solicitacao-sem-indicacao",
+      "sha256": "e6866dbd316d51ffb29a31b82d2eb68b0a775d51ffdd3223c3337fd4d9b0ee82",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c2",
+      "id": "R03-quantidade-acima",
+      "sha256": "eb865a8dd9ae8d01e40fd4ff24fa7102d53523ca6d7aef2b3147f2324ced0b17",
+      "expected": "invalid",
+      "rejectedBy": [
+        "xsd",
+        "internal"
+      ],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": false,
+        "errorCount": 1,
+        "errors": [
+          "O campo <quantidadeSolicitada> tem mais dígitos que o permitido."
+        ]
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": true,
+        "errorCount": 1,
+        "errors": [
+          "O campo <quantidadeSolicitada> tem mais dígitos que o permitido."
+        ]
+      }
+    },
+    {
+      "set": "c2",
+      "id": "R04-data-futura",
+      "sha256": "c07f707d906e72ea2dfe436d0f4c263388e8d089b78c32046c82678c90b42c92",
+      "expected": "invalid",
+      "rejectedBy": [
+        "internal"
+      ],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c2",
+      "id": "R05-procedimento-repetido",
+      "sha256": "b6541e9de123b2477be8d97bef4ac7f542b0bd5a7e274b4c7a65b83edf884cd4",
+      "expected": "invalid",
+      "rejectedBy": [
+        "internal"
+      ],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c2",
+      "id": "R06-carater-invalido",
+      "sha256": "d5ad7886c337b23a74bb274fc34b4d97d296419d02fba2de983df88bd63c0d20",
+      "expected": "invalid",
+      "rejectedBy": [
+        "xsd",
+        "internal"
+      ],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": false,
+        "errorCount": 1,
+        "errors": [
+          "O valor do campo <caraterAtendimento> não está entre os valores permitidos."
+        ]
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": true,
+        "errorCount": 1,
+        "errors": [
+          "O valor do campo <caraterAtendimento> não está entre os valores permitidos."
+        ]
+      }
+    },
+    {
+      "set": "c2",
+      "id": "G01-recurso-protocolo",
+      "sha256": "3e3deeaae64765cfa386d14f86a43c528d3403bf70933d8b4c4419fb92ace026",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c2",
+      "id": "G02-recurso-itens",
+      "sha256": "3488fa78ddea96324c0d771c8817fd390a831ca90f00f289a9ddcba3c3f8733b",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c2",
+      "id": "G03-recurso-guia-completa",
+      "sha256": "4158200e14ac406c78db4fe07dc50ce26ddb60cbcdcc045fb4b63cf8689ab3ca",
+      "expected": "valid",
+      "rejectedBy": [],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    },
+    {
+      "set": "c2",
+      "id": "G04-total-divergente",
+      "sha256": "b85134f44ac8b1a9c4a97ebd2c51a7a9ef1f03d035e373c8f3c9ffa623c29127",
+      "expected": "invalid",
+      "rejectedBy": [
+        "internal"
+      ],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": false,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      }
+    },
+    {
+      "set": "c2",
+      "id": "G05-protocolo-nao-numerico",
+      "sha256": "4da8424968014b7f4590e2554d3107b5b40e56bbb7a4c41f5c028f30732ec816",
+      "expected": "invalid",
+      "rejectedBy": [
+        "xsd",
+        "internal"
+      ],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": false,
+        "errorCount": 1,
+        "errors": [
+          "O valor \"PROT-1\" não é válido para o campo <numeroProtocolo>. Verifique o formato esperado (ex: data no formato AAAA-MM-DD)."
+        ]
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": true,
+        "errorCount": 1,
+        "errors": [
+          "O valor \"PROT-1\" não é válido para o campo <numeroProtocolo>. Verifique o formato esperado (ex: data no formato AAAA-MM-DD)."
+        ]
+      }
+    },
+    {
+      "set": "c2",
+      "id": "G06-codigo-glosa-inexistente",
+      "sha256": "4e32d948b874392fd045e87c0e69426edbf0d667480372ba845f0fa3636f6ffd",
+      "expected": "invalid",
+      "rejectedBy": [
+        "xsd",
+        "internal"
+      ],
+      "nonAscii": true,
+      "browser": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": false,
+        "errorCount": 1,
+        "errors": [
+          "O valor do campo <codGlosaGuia> não está entre os valores permitidos."
+        ]
+      },
+      "latin1": {
+        "http": 200,
+        "isValid": false,
+        "hashValid": true,
+        "errorCount": 1,
+        "errors": [
+          "O valor do campo <codGlosaGuia> não está entre os valores permitidos."
+        ]
+      }
+    },
+    {
+      "set": "c2",
+      "id": "G07-justificativa-curta",
+      "sha256": "2465d2b726abad2a4bd8628db769467839452ace35594091e2f66586fa62fc74",
+      "expected": "invalid",
+      "rejectedBy": [
+        "internal"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    },
+    {
+      "set": "c2",
+      "id": "G08-forma-trocada",
+      "sha256": "62f8d283d6de8cf6d559d4dffee85878b5b6c07bf6b31b89dfa058f1b8b3ca58",
+      "expected": "invalid",
+      "rejectedBy": [
+        "internal"
+      ],
+      "nonAscii": false,
+      "browser": {
+        "http": 200,
+        "isValid": true,
+        "hashValid": true,
+        "errorCount": 0,
+        "errors": []
+      },
+      "latin1": null
+    }
+  ]
+}

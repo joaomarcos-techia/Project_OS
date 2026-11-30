@@ -1,0 +1,50 @@
+[
+  {
+    "id": "A1-consulta-observacao",
+    "field": "observacao (consulta)",
+    "original": "SpO2 < 90% em ar ambiente & dispneia; glicemia > 200 mg/dL",
+    "readBack": "SpO2 < 90% em ar ambiente & dispneia; glicemia > 200 mg/dL",
+    "identical": true,
+    "literalHash": "0424636672bafb3b67ab3c561a630c35",
+    "decodedHash": "fd227a4c206aca2ff9bfa59713cf7340",
+    "hashDependsOnConvention": true,
+    "selfCheck": "literal",
+    "xsdLibxml2": {
+      "valid": true,
+      "engine": "xmllint-wasm (libxml2)",
+      "errors": []
+    }
+  },
+  {
+    "id": "A1-sadt-indicacao-clinica",
+    "field": "indicacaoClinica (SP/SADT)",
+    "original": "Hb <7 g/dL; dose < 5 mg/kg & reavaliar se PA > 140/90",
+    "readBack": "Hb <7 g/dL; dose < 5 mg/kg & reavaliar se PA > 140/90",
+    "identical": true,
+    "literalHash": "d3056627105161328c28b6f37b75283a",
+    "decodedHash": "f988ca2a81e4d6b2d98bbf211acb9ae2",
+    "hashDependsOnConvention": true,
+    "selfCheck": "literal",
+    "xsdLibxml2": {
+      "valid": true,
+      "engine": "xmllint-wasm (libxml2)",
+      "errors": []
+    }
+  },
+  {
+    "id": "A1-sadt-descricao-procedimento",
+    "field": "descricaoProcedimento (SP/SADT)",
+    "original": "Sessão > 30 min & reavaliação <quinzenal>",
+    "readBack": "Sessão > 30 min & reavaliação <quinzenal>",
+    "identical": true,
+    "literalHash": "16f6ba36e15cb0111712a4c641753f7c",
+    "decodedHash": "0f9168a5ff51c67ea3bf250fc5613e00",
+    "hashDependsOnConvention": true,
+    "selfCheck": "literal",
+    "xsdLibxml2": {
+      "valid": true,
+      "engine": "xmllint-wasm (libxml2)",
+      "errors": []
+    }
+  }
+]

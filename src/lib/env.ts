@@ -377,6 +377,37 @@ const EnvSchema = z
     ),
     EMAIL_FROM: z.preprocess(emptyToUndefined, z.string().min(3).max(320).optional()),
 
+    // --- S5: selo diário das trilhas de auditoria (cron `audit-anchor-seal`) ---
+    // Desligado por padrão: ligar só com o bucket privado `audit-seals` criado e a segunda cópia configurada.
+    // Leitura TOLERANTE de propósito: estas variáveis são opcionais e o valor na Production é protegido; um valor fora
+    // do formato não pode derrubar o app inteiro no deploy. Só `true` liga; o e-mail é conferido no uso.
+    AUDIT_ANCHOR_SEAL_ENABLED: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .max(20)
+        .optional()
+        .transform((v) => v?.trim().toLowerCase() === 'true'),
+    ),
+    /**
+     * Na Production, ligado NÃO basta: o selo só roda com o GO do release TISS autorizado, no formato
+     * `release-tiss-AAAA-MM-DD` (ordem do fundador de 29/11/2026: variável configurada não é funcionalidade aprovada).
+     */
+    AUDIT_ANCHOR_SEAL_PRODUCTION_GO: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .max(40)
+        .optional()
+        .transform((v) =>
+          v && /^release-tiss-\d{4}-\d{2}-\d{2}$/u.test(v.trim()) ? v.trim() : undefined,
+        ),
+    ),
+    /** Autoridades RFC 3161, separadas por vírgula (padrão: DigiCert e Sectigo, gratuitas e sem conta). */
+    AUDIT_ANCHOR_TSA_URLS: z.preprocess(emptyToUndefined, z.string().max(1000).optional()),
+    /** Segunda cópia do selo (destino de outra administração, ex.: e-mail do fundador). Conferido no envio. */
+    AUDIT_SEAL_COPY_TO: z.preprocess(emptyToUndefined, z.string().max(320).optional()),
+
     // --- C14: Proactive Jobs (templates Meta aprovados) ---
     // Cloud API envia template por NOME (não ID opaco). Em código vivem a CHAVE
     // canônica + ordem das variáveis; o NOME aprovado por ambiente vem daqui
