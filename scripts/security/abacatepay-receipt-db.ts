@@ -137,6 +137,46 @@ try {
   checks++;
   assert.equal((await getAbacatePayReceiptsForInvoices(randomUUID(), [invoice.id])).size, 0);
   checks++;
+
+  const [renewalInvoice] = await sql<{ id: string }[]>`
+    INSERT INTO public.invoices
+      (clinic_id,subscription_id,total_amount,status,due_date,period_start,period_end,paid_at,payment_method)
+    VALUES (${clinic}::uuid,${subscription.id}::uuid,${catalog.amount},'paid',current_date,
+      current_date,current_date+30,now(),'PIX') RETURNING id::text`;
+  assert.ok(renewalInvoice);
+  const renewalReceipt = 'https://app.abacatepay.com/receipt/synthetic_renewal';
+  const renewalEvent = 'evt_receipt_renewed';
+  const renewalPayment = 'pay_receipt_renewal';
+  await sql`INSERT INTO billing_gateway.event_inbox
+    (account_id,event_id,event_type,payload_hash,subscription_id,clinic_id,
+      external_subscription_id,external_checkout_id,external_payment_id,external_customer_id,receipt_url)
+    VALUES (${account}::uuid,${renewalEvent},'subscription.renewed',${'e'.repeat(64)},
+      ${subscription.id}::uuid,${clinic}::uuid,'subs_receipt_test','bill_receipt_renewal',
+      ${renewalPayment},'cust_receipt_test',${renewalReceipt})`;
+  await sql`INSERT INTO billing_gateway.recurring_payment_observations
+    (account_id,payment_id,statement_id,checkout_id,origin_checkout_id,
+      external_subscription_id,external_customer_id,subscription_id,clinic_id,source_event_id,
+      price_id,product_id,amount_minor,currency,charge_created_at,confirmed_at,
+      observed_recurrence,settlement)
+    VALUES (${account}::uuid,${renewalPayment},'tran_receipt_renewal','bill_receipt_renewal',
+      'bill_receipt_test','subs_receipt_test','cust_receipt_test',${subscription.id}::uuid,
+      ${clinic}::uuid,${renewalEvent},${catalog.price_id}::uuid,'prod_synthetic_receipt',
+      (${catalog.amount}::numeric*100)::bigint,'BRL',now(),now(),'running','unknown')`;
+  await sql`INSERT INTO billing_gateway.recurring_access_periods
+    (account_id,payment_id,external_subscription_id,subscription_id,clinic_id,invoice_id,
+      cycle_index,anchor_start,period_start,period_end,access_effect)
+    VALUES (${account}::uuid,${renewalPayment},'subs_receipt_test',${subscription.id}::uuid,
+      ${clinic}::uuid,${renewalInvoice.id}::uuid,1,'2026-01-01T00:00:00Z',
+      '2026-02-01T00:00:00Z','2026-03-01T00:00:00Z','advanced')`;
+  assert.equal((await getAbacatePayReceiptsForInvoices(clinic, [renewalInvoice.id])).size, 0);
+  checks++;
+  await sql`UPDATE billing_gateway.event_inbox SET state='applied',processed_at=now()
+    WHERE account_id=${account}::uuid AND event_id=${renewalEvent}`;
+  assert.deepEqual(
+    await getAbacatePayReceiptsForInvoices(clinic, [renewalInvoice.id]),
+    new Map([[renewalInvoice.id, renewalReceipt]]),
+  );
+  checks++;
   console.log(`[abacatepay-receipt-db] PASS ${checks} checks on disposable PostgreSQL`);
 } finally {
   await cluster.stop();
