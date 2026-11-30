@@ -1,5 +1,16 @@
 ﻿# Auditoria de interface comercial — 30/11/2026
 
+## Checkpoint posterior — 30/11/2026, 18h25 de Brasília
+
+- `app.qoro.dev` permanece no deployment Production `dpl_2x5E9jGYsyiiJ3CoCUqaXX31B4pZ`, READY na leitura atual da Vercel. A promoção anterior vinculou esse deployment ao SHA `613fa7e6dd4b112895f99512cf965c25d878c313`. A main avançou ao merge `26de19006271a9ea4e4a4c081bcc61ce523d346f` do PR #74; a CI `46484266819` concluiu com sucesso. Esse SHA da main não substituiu o deployment isolado.
+- O titular confirmou nesta sessão, na conta piloto `joaolettes`, que Dashboard e Configurações → Assinatura abrem após autenticação e mostram Consultório ativo, R$ 197/mês e a mensalidade paga no histórico. Verificação humana da jornada publicada: **PASS no escopo observado**. Não houve automação autenticada pelo agente nesta rodada; a auditoria visual integral das 82 páginas segue fora do escopo.
+- Leitura da Production: um `subscription.completed` aplicado e um `checkout.completed` antigo em revisão (`lifecycle_readback_required`). O histórico pago na tela não é comprovante do provedor.
+- Vercel, janela de três horas: 180 requisições ao cron do outbox, 179 com HTTP 200 e uma com HTTP 500 às 15h35 de Brasília. Os logs vinculam o 500 a duas falhas de transporte na leitura `/products/get` da AbacatePay pelo job `abacatepay_recovery`. Na última hora consultada, 60/60 chamadas do outbox retornaram 200. Isso demonstra recuperação do endpoint, sem provar recuperação da leitura externa ou de toda a conciliação. O token de API do Sentry ainda retorna 401. Vercel **PARTIAL**; Sentry **BLOCKED**.
+- O suporte a comprovantes está em branch separada, baseada no PR #75, com migration 0175. Não foi publicado. A 0175 não foi aplicada em DEV nem em Production; DEV tem journal até 0172, Production até 0159. Recibos antigos permanecem indisponíveis sem fonte verificável.
+- Nessa branch, 54 testes direcionados, 13 verificações do journal e 9 verificações em PostgreSQL descartável passaram; TypeScript e a checagem de migrations passaram. A suíte completa executada antes do último ajuste teve 9.477 testes aprovados e duas falhas: o teste do journal já foi corrigido e reexecutado; o gate de leituras privilegiadas do PR #75 ainda não inclui quatro usos de `dbAdmin` em `user-document-service.ts`. Esse último ponto é dependência do PR #75, sem alteração funcional de TISS nesta branch. Build e CI do SHA final ainda não foram executados.
+
+**Classificação prevalente:** UI comercial publicada `PASS` no cenário autenticado confirmado pelo titular; comprovantes `RELEASE POSTERIOR`; monitoramento `PARTIAL`/Sentry `BLOCKED`; aquisição pública `CLOSED`; TISS Production `NO-GO`.
+
 ## Checkpoint de publicação — 30/11/2026
 
 - Landing: PR `joaomarcos-techia/landing_page#7` integrado; `qoro.dev` serve o deployment `dpl_Avda9Lf4tYFZ9QUuAdYFNzrjPWgi`, SHA `7500c18ec4e4a9348e795d342b40743975426e0a`. `GET /precos` e `GET /llms.txt` responderam 200 e mostram a ressalva de indisponibilidade operacional do TISS. A cópia revisada separa a mensalidade SaaS AbacatePay das cobranças de pacientes Asaas e não promete prorrata automática. Antes do merge: 34 testes e build de 81 páginas passaram.

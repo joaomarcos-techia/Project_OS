@@ -92,8 +92,9 @@ const shape = journalShape(journal, MANIFEST);
 const pr53Tags = new Set(pr53Pinned(MANIFEST).map((p) => p.tag));
 /** A união na ordem do DEV (main + #53 + #55): igual nos dois estados do journal. */
 const union = withPr53(journal, MANIFEST);
-/** A faixa do convênio: do 136 em diante, sem as do #53 (que podem ou não estar no journal). */
-const tiss = journal.filter((e) => e.idx >= 136 && !pr53Tags.has(e.tag));
+/** Comprovantes SaaS entram após a faixa atual do convênio, em 0175. */
+const commercialTags = new Set([...pr53Tags, '0175_saas_payment_receipt_reference']);
+const tiss = journal.filter((e) => e.idx >= 136 && !commercialTags.has(e.tag));
 
 describe('ordem das migrations na composição com o #53 (D22)', () => {
   it('o journal é a branch sozinha OU a composição inteira; as do #53 presentes são as fixadas', () => {

@@ -10,13 +10,6 @@ ALTER TABLE billing_gateway.event_inbox
     )
   );--> statement-breakpoint
 
-ALTER TABLE public.invoices
-  ADD COLUMN receipt_url text
-  CONSTRAINT invoices_receipt_url_check CHECK (
-    receipt_url IS NULL OR
-      receipt_url ~ '^https://app[.]abacatepay[.]com/receipt/[A-Za-z0-9_-]{1,200}$'
-  );--> statement-breakpoint
-
 CREATE OR REPLACE FUNCTION billing_gateway.preserve_event() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, billing_gateway AS $$
 BEGIN

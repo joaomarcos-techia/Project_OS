@@ -1,5 +1,11 @@
 # Operação e recuperação AbacatePay
 
+## Comprovantes de mensalidade — candidato isolado, ainda não publicado
+
+A branch `feat/abacatepay-receipts-20261130` captura `payment.receiptUrl` somente de eventos autenticados `subscription.completed` e `subscription.renewed`. A migration `0175_saas_payment_receipt_reference` guarda a referência no inbox privado `billing_gateway.event_inbox`, com formato restrito e identidade imutável. A tela de assinatura consulta apenas invoices pagas da clínica e só mostra o link após correlacionar o evento aplicado, a assinatura e o pagamento; na ausência da referência exibe que o comprovante não está disponível. O link não prova pagamento nem concede acesso. Mensalidades anteriores ao deploy não recebem comprovantes retroativamente sem evidência do provedor.
+
+Esta é uma mudança futura. O journal do DEV termina em `0172` no último preflight; `0173` e `0174` pertencem ao PR #75 do TISS. A `0175` não pode ser aplicada isoladamente nem incluída no release comercial atual. Antes de qualquer release de comprovantes, recompor formalmente as migrations anteriores, validar a cadeia em banco descartável, aprovar o DDL no ambiente de destino e executar CI no SHA final. Production continua sem a `0175`; este registro não autoriza DDL, merge ou deploy.
+
 ## Estado prevalente — candidato comercial PR #68, 28/11/2026
 
 O candidato comercial contém o pedido **assistido** de troca para Pix. A migration `0168_saas_pix_replacement_intents` está no [manifesto Pix](../decoupling/asaas-to-abacatepay/migrations/pix-release-manifest.json) após as oito entradas compartilhadas `0160`–`0167`. O DEV possui 169 entradas e a tabela Pix; o último preflight de Production encontrou 160 entradas, até `0159`, e a tabela ausente. A cadeia de 160 para 169 entradas e o operador atômico passaram em PostgreSQL descartável na [qualificação de schema](https://github.com/joaomarcos-techia/Project_OS/actions/runs/46178575230), incluindo rollback diante de SQL inválido. **Production continua sem a 0168; nenhum DDL está autorizado por este runbook.** O código verifica a presença da tabela e mantém o pedido indisponível enquanto ela faltar. Os parágrafos datados abaixo preservam checkpoints históricos e não substituem este estado.

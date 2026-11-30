@@ -87,6 +87,8 @@ describe('AbacatePay authenticated notification parser (no durable receiver)', (
       'https://app.abacatepay.com.evil.test/receipt/card_test',
       'http://app.abacatepay.com/receipt/card_test',
       'https://app.abacatepay.com/receipt/card_test?token=secret',
+      'https://app.abacatepay.com/receipt/card_test ',
+      'https://app.abacatepay.com:443/receipt/card_test',
       'https://app.abacatepay.com/pay/bill_test',
     ]) {
       const payload = {

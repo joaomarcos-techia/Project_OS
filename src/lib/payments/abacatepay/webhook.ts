@@ -29,7 +29,8 @@ export function validAbacatePayReceiptUrl(value: unknown): string | null {
   if (typeof value !== 'string' || value.length > 2048) return null;
   try {
     const url = new URL(value);
-    return url.origin === RECEIPT_ORIGIN &&
+    return url.href === value &&
+      url.origin === RECEIPT_ORIGIN &&
       !url.username &&
       !url.password &&
       !url.search &&
