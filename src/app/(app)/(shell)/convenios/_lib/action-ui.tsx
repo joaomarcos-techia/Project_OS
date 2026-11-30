@@ -384,11 +384,14 @@ export function AnswerAppealForm({
   appealId,
   version,
   glosses,
+  filedOn,
   action,
 }: {
   appealId: string;
   version: number;
   glosses: Array<{ id: string; label: string; amountCents: number }>;
+  /** Data de apresentação do recurso: a resposta não pode ser anterior (o servidor e o banco recusam também). */
+  filedOn?: string | null;
   action: (input: {
     appealId: string;
     version: number;
@@ -425,8 +428,20 @@ export function AnswerAppealForm({
         );
       }}
     >
-      <Field label="Data da resposta" htmlFor={`${id}-d`} required>
-        <Input id={`${id}-d`} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+      <Field
+        label="Data da resposta"
+        htmlFor={`${id}-d`}
+        required
+        hint="A data em que a operadora respondeu: entre o envio do recurso e hoje."
+      >
+        <Input
+          id={`${id}-d`}
+          type="date"
+          value={date}
+          min={filedOn ?? undefined}
+          max={localToday()}
+          onChange={(e) => setDate(e.target.value)}
+        />
       </Field>
       {glosses.map((g) => (
         <Field

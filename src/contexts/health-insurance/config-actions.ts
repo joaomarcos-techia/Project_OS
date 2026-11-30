@@ -41,8 +41,10 @@ import { CoverageInputError, recordAppointmentCoverage } from './internal/covera
 import { readMembershipCardNumberAudited } from './internal/membership-access';
 import { ConveniosModuleDisabledError } from './internal/module-guard';
 import { revokeInsurerCredentialTx, saveInsurerCredentialTx } from './internal/insurer-credentials';
+import { UserDocumentError, registerMemberCpf } from './internal/user-document-service';
 import { allows } from './rights';
 import { ModalityChangeError, changeAppointmentModalityTx } from './modality-change';
+import { isClinicInTissScope } from './user-documents';
 import { CONTRACT_IMPORT_LIMITS, ContractImportFileError } from './internal/contract-import';
 import {
   ContractImportError,
@@ -75,6 +77,7 @@ function messageOf(error: unknown): string {
   if (error instanceof ConveniosModuleDisabledError) return error.message;
   if (error instanceof z.ZodError) return error.issues[0]?.message ?? 'Dados inválidos.';
   if (error instanceof cfg.InsuranceConfigError) return error.message;
+  if (error instanceof UserDocumentError) return error.message;
   if (error instanceof ModalityChangeError) return error.message;
   if (error instanceof ContractImportFileError || error instanceof ContractImportError)
     return error.message;
@@ -596,6 +599,38 @@ export async function saveProfessionalProfileAction(
       },
     );
     return null;
+  });
+}
+
+// ── S6-A: documento do usuário (requisito 41) ────────────────────────────
+
+const UserDocument = z.object({
+  memberId: uuid,
+  // A mensagem nunca repete o que foi digitado (o CPF não volta em erro, log nem trilha).
+  cpf: z.string().trim().min(11, 'Informe os 11 números do CPF.').max(14, 'CPF inválido. Confira os 11 números.'),
+});
+
+/**
+ * CPF de um usuário SEM registro no conselho, numa clínica no alcance TISS (S6-A). Só quem administra Convênios
+ * (owner e gestor). O CPF vai cifrado por clínica; a trilha registra só o fato e o tipo (`registerMemberCpf`).
+ */
+export async function registerUserDocumentAction(
+  input: z.input<typeof UserDocument>,
+): Promise<ConfigResult<{ masked: string }>> {
+  return run(async () => {
+    const d = UserDocument.parse(input);
+    const user = await requireUser();
+    await requireCachedPermission(MANAGE);
+    const clinicId = await requireClinicId();
+    const r = await registerMemberCpf({
+      clinicId,
+      memberId: d.memberId,
+      cpf: d.cpf,
+      inScope: await isClinicInTissScope(clinicId),
+      actorUserId: user.userId,
+      requestContext: await requestContext(),
+    });
+    return { masked: r.masked };
   });
 }
 

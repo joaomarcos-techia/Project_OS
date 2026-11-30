@@ -88,6 +88,8 @@ describe('isAfterClinicToday (datas administrativas que não podem estar no futu
       return c >= 0 && w >= 0 && c < w;
     };
     expect(before(account, 'isAfterClinicToday(tx, a.clinicId, a.filedOn)', 'public.hi_gloss_appeal_file(')).toBe(true);
+    // Resposta da operadora ao recurso (resíduo de 30/11): sem guarda de futuro até a 0174; o app confere antes.
+    expect(before(account, 'isAfterClinicToday(tx, a.clinicId, a.answeredOn)', 'public.hi_gloss_appeal_answer(')).toBe(true);
     expect(before(account, 'isAfterClinicToday(tx, a.clinicId, a.paidOn)', 'public.hi_payment_record(')).toBe(true);
     expect(before(cancel, 'isAfterClinicToday(tx, input.clinicId, input.requestedOn)', 'INSERT INTO public.hi_guide_cancellations')).toBe(true);
     expect(

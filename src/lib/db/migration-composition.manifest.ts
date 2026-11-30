@@ -361,5 +361,26 @@ export const MIGRATION_COMPOSITION_MANIFEST: CompositionManifest = {
       requires: ['0171_audit_trails_append_only'],
       sentinel: 'function:public.super_admin_actions_append_only()',
     },
+    {
+      // S6-A (requisito 41): documento do usuário — unicidade do registro no conselho por clínica e CPF cifrado só
+      // para quem não tem conselho. Diretriz do fundador e GO de migration adicional no DEV de 30/11/2026.
+      tag: '0173_user_identity_documents',
+      idx: 173,
+      when: 1796246573857,
+      sha256: 'e09eddcb56d70863c1265e747870db66c246c77c285c8c99ce838b9368ef89ae',
+      owner: 'PR #55 (convênios)',
+      requires: ['0172_super_admin_actions_append_only'],
+      sentinel: 'relation:public.user_identity_documents',
+    },
+    {
+      // Data da resposta ao recurso de glosa no calendário da clínica (segunda camada; o app confere antes). 30/11/2026.
+      tag: '0174_hi_gloss_appeal_answer_date',
+      idx: 174,
+      when: 1796332973857,
+      sha256: '0a56585350f676423c49df1965ca31b3b2b53bc47ae02dcce05f351b2b14f999',
+      owner: 'PR #55 (convênios)',
+      requires: ['0173_user_identity_documents'],
+      sentinel: 'function:public.hi_gloss_appeal_answer_date_guard()',
+    },
   ],
 };

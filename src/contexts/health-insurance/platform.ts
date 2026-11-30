@@ -27,6 +27,14 @@ import { requireSuperAdmin, requireUser } from '@/lib/auth/tenant-context';
 import type { Tx } from '@/lib/db';
 import { getPlatformSetting } from '@/lib/platform-settings';
 
+import {
+  readPlatformStaffDocumentMask,
+  registerPlatformStaffCpfTx,
+} from './internal/user-document-service';
+
+// S6-A: erro do documento do usuário (mensagem pronta para a tela, sem o documento).
+export { UserDocumentError } from './internal/user-document-service';
+
 /** Chave da disponibilidade comercial (o console a acrescenta à lista de flags dele, como booleano). */
 export const CONVENIOS_AVAILABILITY_KEY = 'convenios.available';
 
@@ -256,4 +264,41 @@ export async function listConveniosModuleStates(
     (tx) => listConveniosModuleStatesTx(tx, input),
   );
   return { available, clinics };
+}
+
+/**
+ * S6-A (requisito 41) — documento do SUPORTE da plataforma, que entra nas clínicas no alcance TISS. O super admin
+ * (AAL2) registra o PRÓPRIO CPF: cifrado no escopo `platform`, trilha em `super_admin_actions` só com o tipo.
+ */
+export async function registerOwnPlatformStaffDocument(
+  input: { cpf: string },
+  requestContext: RequestContext,
+): Promise<{ masked: string }> {
+  await requireSuperAdmin();
+  const user = await requireUser();
+  const cpf = z.string().trim().min(11).max(14).safeParse(input.cpf);
+  if (!cpf.success) throw new ConveniosPlatformError('CPF inválido. Confira os 11 números.', 'invalid');
+  return superAdminAction(
+    {
+      action: 'platform.user_document.registered',
+      targetClinicId: null,
+      payload: { kind: 'cpf' },
+      requestContext,
+    },
+    async (tx) => {
+      const r = await registerPlatformStaffCpfTx(tx, {
+        profileId: user.userId,
+        cpf: cpf.data,
+        actorUserId: user.userId,
+      });
+      return { masked: r.masked };
+    },
+  );
+}
+
+/** Máscara do documento de plataforma do super admin da sessão (AAL2); `installed` = a 0173 está no banco. */
+export async function readOwnPlatformStaffDocument(): Promise<{ installed: boolean; masked: string | null }> {
+  await requireSuperAdmin();
+  const user = await requireUser();
+  return readPlatformStaffDocumentMask(user.userId);
 }

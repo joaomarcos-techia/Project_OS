@@ -213,6 +213,11 @@ export async function answerAppealInTx(
       note: z.string().trim().max(500).nullable().default(null),
     })
     .parse(input);
+  // Calendário da clínica, antes de qualquer escrita: a resposta da operadora não chega no futuro. O banco repete a
+  // regra no gatilho da 0174 (fuso da clínica) e a função da 0152 recusa resposta anterior à apresentação.
+  if (await isAfterClinicToday(tx, a.clinicId, a.answeredOn)) {
+    throw new InsuranceAccountError('A data da resposta da operadora não pode estar no futuro.', 'invalid');
+  }
   return call<number>(
     tx,
     sql`SELECT public.hi_gloss_appeal_answer(${a.clinicId}::uuid, ${a.appealId}::uuid, ${a.version}, ${a.answeredOn}::date,

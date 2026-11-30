@@ -4,6 +4,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { useActionState, useState, type FormEvent } from 'react';
 
 import { loginFrame } from '@/components/shared/login-frame';
+import { usePasswordRevealAllowed } from '@/components/shared/password-reveal-policy';
 import { signupFrame } from '@/components/shared/signup-frame';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -30,6 +31,8 @@ const INITIAL: ResetState = { error: null };
 export function ResetPasswordForm({ username }: { username?: string | null }) {
   const [state, formAction, pending] = useActionState(resetPasswordAction, INITIAL);
   const [showPw, setShowPw] = useState(false);
+  // Requisito 43 (perfil de segurança TISS ligado): sem o botão "Mostrar senha".
+  const revealAllowed = usePasswordRevealAllowed();
   const [clientError, setClientError] = useState<string | null>(null);
 
   // A regra é a mesma do servidor; checar aqui só poupa a ida e volta e mostra
@@ -64,7 +67,7 @@ export function ResetPasswordForm({ username }: { username?: string | null }) {
           <Input
             id="password"
             name="password"
-            type={showPw ? 'text' : 'password'}
+            type={showPw && revealAllowed ? 'text' : 'password'}
             required
             autoComplete="new-password"
             autoFocus
@@ -72,15 +75,17 @@ export function ResetPasswordForm({ username }: { username?: string | null }) {
             aria-invalid={error ? true : undefined}
             onChange={() => setClientError(null)}
           />
-          <button
-            type="button"
-            onClick={() => setShowPw((v) => !v)}
-            aria-label={showPw ? 'Ocultar senha' : 'Mostrar senha'}
-            disabled={pending}
-            className={signupFrame.passwordToggle}
-          >
-            {showPw ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-          </button>
+          {revealAllowed ? (
+            <button
+              type="button"
+              onClick={() => setShowPw((v) => !v)}
+              aria-label={showPw ? 'Ocultar senha' : 'Mostrar senha'}
+              disabled={pending}
+              className={signupFrame.passwordToggle}
+            >
+              {showPw ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+            </button>
+          ) : null}
         </div>
       </Field>
       {error ? <Alert variant="danger">{error}</Alert> : null}

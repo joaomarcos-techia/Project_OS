@@ -29,10 +29,12 @@ import {
   requireFreshPermission,
   requireUser,
 } from '@/lib/auth/tenant-context';
+import { isTissProfileEnforced } from '@/lib/auth/security-profile/tiss-scope';
 import { withTenant } from '@/lib/db/tenant';
 import { softwareIdentity } from '@/lib/software-identity';
 import { premiumAccessErrorFrom, premiumDenialMessage } from '@/lib/premium-access';
 import { ConveniosModuleDisabledError, assertConveniosOperableTx } from './internal/module-guard';
+import { memberHasDocument } from './user-documents';
 import {
   AuthorizationError,
   attachAuthorizationReceipt,
@@ -87,11 +89,29 @@ const cents = z.number().int().min(1).max(9_999_999_999);
 const reason = z.string().trim().min(10, 'Informe o motivo (10 a 500 caracteres).').max(500);
 const key = z.string().min(8).max(200);
 
-/** Portão: sessão → QUALQUER código da regra (matriz I.2) → clínica da sessão. */
+/**
+ * S6-A (requisito 41), SÓ com o perfil de segurança TISS ligado (`TISS_SECURITY_PROFILE_ENFORCE`): quem ainda não
+ * foi vinculado a um documento de identificação (registro no conselho no perfil TISS, ou CPF registrado por quem
+ * administra) não opera Convênios. A configuração não passa por aqui: quem administra registra os documentos.
+ */
+class UserDocumentRequiredError extends Error {
+  constructor() {
+    super(
+      'Seu usuário ainda não foi vinculado a um documento de identificação (requisito 41 da ANS). Peça a quem ' +
+        'administra a clínica para registrá-lo em Convênios › Configuração › Documento dos usuários.',
+    );
+    this.name = 'UserDocumentRequiredError';
+  }
+}
+
+/** Portão: sessão → QUALQUER código da regra (matriz I.2) → clínica da sessão → documento (perfil TISS ligado). */
 async function gate(rule: ConveniosRule): Promise<{ clinicId: string; userId: string }> {
   const user = await requireUser();
   await requireCachedAnyPermission(CONVENIOS_RULES[rule]);
   const clinicId = await requireClinicId();
+  if (isTissProfileEnforced(process.env) && !(await memberHasDocument(clinicId, user.userId))) {
+    throw new UserDocumentRequiredError();
+  }
   return { clinicId, userId: user.userId };
 }
 
@@ -118,6 +138,7 @@ function messageOf(error: unknown): string {
   const premium = premiumAccessErrorFrom(error);
   if (premium) return premiumDenialMessage(premium.feature, premium.reason);
   if (error instanceof ConveniosModuleDisabledError) return error.message;
+  if (error instanceof UserDocumentRequiredError) return error.message;
   if (error instanceof z.ZodError) return error.issues[0]?.message ?? 'Dados inválidos.';
   // Autorização da operadora (P6.1/P6.3): a mensagem já é para o usuário e não leva dado pessoal.
   if (error instanceof AuthorizationError) return error.message;

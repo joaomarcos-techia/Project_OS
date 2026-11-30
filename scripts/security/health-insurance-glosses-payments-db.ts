@@ -439,7 +439,84 @@ try {
   assert.deepEqual([lancAfter, histNoPii], [lancBefore, 0]);
   pass('livro financeiro: nenhum lançamento particular criado em todo o ciclo; cada guia enviada tem UM recebível da operadora (0153); a guia substituída por fora dos gatilhos aparece na conferência (recebível vivo) e o reprocessamento a cancela; divergência vazia; histórico sem nome de paciente nem carteirinha');
 
-  console.log(`\nOK — ${passed}/16 provas da 0152 (glosas, recursos, pagamentos e conta da guia) em Postgres descartável.`);
+  // ── 17. Data da RESPOSTA ao recurso no calendário da clínica (0174 + app, resíduo de 30/11) ─
+  // a. "Hoje" da clínica em instantes fixos: virada de dia, de mês e de ano, em São Paulo e em Fortaleza.
+  await sql`update public.clinics set timezone = 'America/Fortaleza' where id = ${B.clinicId}::uuid`;
+  const todayAt = async (c: Clinic, iso?: string) =>
+    (iso
+      ? await sql`select public.hi_clinic_today(${c.clinicId}::uuid, ${iso}::timestamptz)::text as d`
+      : await sql`select public.hi_clinic_today(${c.clinicId}::uuid)::text as d`)[0]!.d as string;
+  for (const c of [A, B]) {
+    assert.equal(await todayAt(c, '2026-12-01T01:30:00Z'), '2026-11-30', 'virada de dia e de mês: 22h30 de 30/11 local');
+    assert.equal(await todayAt(c, '2026-12-01T03:30:00Z'), '2026-12-01', 'depois da meia-noite local já é 01/12');
+    assert.equal(await todayAt(c, '2027-01-01T02:30:00Z'), '2026-12-31', 'virada de ano: 23h30 de 31/12 local');
+  }
+  const shift = (d: string, n: number) => {
+    const x = new Date(`${d}T12:00:00Z`);
+    x.setUTCDate(x.getUTCDate() + n);
+    return x.toISOString().slice(0, 10);
+  };
+  const snapshot = async (c: Clinic, guideId: string, glossId: string, appealId: string) => {
+    const g = await glossRow(glossId);
+    const [ap] = await sql`select status, version, answered_on, accepted_cents from public.hi_gloss_appeals where id = ${appealId}::uuid`;
+    const [{ n: events }] = (await sql`select count(*)::int as n from public.hi_account_events where guide_id = ${guideId}::uuid`) as unknown as [{ n: number }];
+    const acc = await account(c, guideId);
+    return JSON.stringify([g.status, g.reversed_cents, g.definitive_cents, ap!.status, ap!.version, ap!.answered_on, ap!.accepted_cents, events, acc.status, acc.pendingCents, acc.glossOpenCents]);
+  };
+  const filedAppeal = async (c: Clinic, batch: { batchId: string; analysisReturn: string }, guideId: string, filedOn: string) => {
+    const gl = await asSystem(c, (tx) => acct.recordGlossInTx(tx, { clinicId: c.clinicId, batchId: batch.batchId, guideId, code: '1909', amountCents: VALUE, source: 'statement', returnId: batch.analysisReturn, idempotencyKey: `dem:${batch.analysisReturn}:${guideId}:1909` }));
+    const ap = await asUser(c, (tx) => acct.createAppealInTx(tx, { clinicId: c.clinicId, guideId, items: [{ glossId: gl }], justification: 'Procedimento autorizado pela operadora e realizado na data; segue a comprovação.', idempotencyKey: key('rec') }));
+    await asUser(c, (tx) => acct.fileAppealInTx(tx, { clinicId: c.clinicId, appealId: ap, version: 1, channel: 'manual', filedOn, protocol: `REC-${randomUUID().slice(0, 8)}` }));
+    return { gl, ap };
+  };
+  const answered: string[] = [];
+  for (const c of [A, B]) {
+    const today = await todayAt(c);
+    const [{ local }] = (await sql`select (now() at time zone (select timezone from public.clinics where id = ${c.clinicId}::uuid))::date::text as local`) as unknown as [{ local: string }];
+    assert.equal(today, local, 'hi_clinic_today = data civil no fuso da clínica');
+    const L = await sentBatch(c, 3);
+    const [ga, gb, gc] = L.guides as [string, string, string];
+    const p1 = await filedAppeal(c, L, ga, shift(today, -2));
+    const before = await snapshot(c, ga, p1.gl, p1.ap);
+    // b. amanhã: o app recusa antes de escrever; chamando a função direto (sem o app), o gatilho da 0174 recusa.
+    await rejects('invalid', () => asUser(c, (tx) => acct.answerAppealInTx(tx, { clinicId: c.clinicId, appealId: p1.ap, version: 2, answeredOn: shift(today, 1), items: [{ glossId: p1.gl, acceptedCents: 5000 }] })), /futuro/u);
+    await rejects('23514', () => asUser(c, (tx) => tx.execute(sqlTag`SELECT public.hi_gloss_appeal_answer(${c.clinicId}::uuid, ${p1.ap}::uuid, 2, ${shift(today, 1)}::date, ${JSON.stringify([{ glossId: p1.gl, acceptedCents: 5000 }])}::jsonb, null)`)), /futuro/u);
+    // c. anterior à apresentação: recusada (função da 0152).
+    await rejects('invalid', () => asUser(c, (tx) => acct.answerAppealInTx(tx, { clinicId: c.clinicId, appealId: p1.ap, version: 2, answeredOn: shift(today, -3), items: [{ glossId: p1.gl, acceptedCents: 5000 }] })), /anterior/u);
+    // d. qualquer caminho: nem o dono do banco grava resposta no futuro direto na tabela.
+    await assert.rejects(async () => {
+      await sql`update public.hi_gloss_appeals set answered_on = ${shift(today, 1)}::date where id = ${p1.ap}::uuid`;
+    }, /futuro/u);
+    // e. nada mudou: glosa, recurso, histórico e conta da guia iguais aos de antes das recusas.
+    assert.equal(await snapshot(c, ga, p1.gl, p1.ap), before, 'recusa não pode mexer em valor nenhum');
+    // f. ontem e hoje aceitos (e hoje no mesmo dia da apresentação), com o efeito financeiro correto.
+    await asUser(c, (tx) => acct.answerAppealInTx(tx, { clinicId: c.clinicId, appealId: p1.ap, version: 2, answeredOn: shift(today, -1), items: [{ glossId: p1.gl, acceptedCents: 5000 }], note: 'Parcial' }));
+    const r1 = await glossRow(p1.gl);
+    assert.deepEqual([r1.status, Number(r1.reversed_cents), Number(r1.definitive_cents)], ['definitive', 5000, VALUE - 5000]);
+    const p2 = await filedAppeal(c, L, gb, shift(today, -2));
+    await asUser(c, (tx) => acct.answerAppealInTx(tx, { clinicId: c.clinicId, appealId: p2.ap, version: 2, answeredOn: today, items: [{ glossId: p2.gl, acceptedCents: VALUE }] }));
+    assert.equal((await glossRow(p2.gl)).status, 'reversed');
+    const p3 = await filedAppeal(c, L, gc, today);
+    await asUser(c, (tx) => acct.answerAppealInTx(tx, { clinicId: c.clinicId, appealId: p3.ap, version: 2, answeredOn: today, items: [{ glossId: p3.gl, acceptedCents: 0 }] }));
+    assert.deepEqual([(await glossRow(p3.gl)).status, Number((await glossRow(p3.gl)).definitive_cents)], ['definitive', VALUE]);
+    answered.push(`${c === A ? 'São Paulo' : 'Fortaleza'} (hoje ${today})`);
+  }
+  // g. dado antigo não é corrigido sozinho: uma resposta gravada antes da 0174 (simulada sem gatilhos) continua como
+  //    está, e mudar outra coluna dela não esbarra na guarda (só `answered_on` novo ou alterado é conferido).
+  const tomorrowA = shift(await todayAt(A), 1);
+  await sql.begin(async (t) => {
+    await t`set local session_replication_role = replica`;
+    await t`update public.hi_gloss_appeals set answered_on = ${tomorrowA}::date where id = ${ap}::uuid`;
+  });
+  await sql`update public.hi_gloss_appeals set answer_note = 'Nota revisada' where id = ${ap}::uuid`;
+  assert.equal(((await sql`select answered_on::text as d from public.hi_gloss_appeals where id = ${ap}::uuid`)[0]!.d as string), tomorrowA);
+  await sql.begin(async (t) => {
+    await t`set local session_replication_role = replica`;
+    await t`update public.hi_gloss_appeals set answered_on = '2026-11-11', answer_note = 'Revisão parcial da operadora' where id = ${ap}::uuid`;
+  });
+  pass(`resposta ao recurso no calendário da clínica (${answered.join(', ')}): "hoje" certo nas viradas de dia, mês e ano; amanhã recusado pelo app e pelo gatilho da 0174 (também chamando a função direto e pelo dono do banco); anterior à apresentação recusada; glosa, recurso, histórico e conta intactos depois das recusas; ontem e hoje aceitos com reversão parcial, total e negativa corretas; resposta antiga não é corrigida nem bloqueada`);
+
+  console.log(`\nOK — ${passed}/17 provas da 0152 e da 0174 (glosas, recursos, pagamentos, conta da guia e data da resposta) em Postgres descartável.`);
 } finally {
   await cluster.stop();
 }

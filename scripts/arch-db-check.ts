@@ -176,6 +176,9 @@ const ALLOWED_DB_VALUE_IMPORTS: Record<string, Set<string>> = {
     'src/lib/auth/login-audit.ts',
     // S4 (requisitos 81/82 da ANS): histórico de verificadores de senha (auth_password_history, só service_role).
     'src/lib/auth/password-history.ts',
+    // S6-A (requisito 41 da ANS): documento do usuário (user_identity_documents, só service_role). Comando estreito:
+    // a action confere a permissão antes; tudo preso a clinicId + memberId, com trilha na mesma transação.
+    'src/contexts/health-insurance/internal/user-document-service.ts',
     // Perfil da clínica (tenant-facing): clinics UPDATE é super_admin via RLS
     // (S5) → escrita do tenant via dbAdmin+audit, colunas fixas + WHERE id=clinicId
     // (do request). Irmão do connection-store de mensageria.

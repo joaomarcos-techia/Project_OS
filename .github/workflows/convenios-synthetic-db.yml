@@ -41,6 +41,7 @@ on:
       - 'scripts/security/agent-insurance-*-db.ts'
       - 'scripts/security/audit-*-db.ts'
       - 'scripts/security/auth-password-history-db.ts'
+      - 'scripts/security/user-identity-documents-db.ts'
       - 'scripts/security/login-attempts-retention-db.ts'
       - 'scripts/security/migration-final-order-db.ts'
       - 'src/contexts/ai-agent/**'
@@ -291,7 +292,13 @@ jobs:
           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55644 NODE_OPTIONS=--conditions=react-server \
             pnpm exec tsx scripts/security/agent-insurance-conversation-db.ts
 
-      - name: "Release 0169–0172 com limites de sessão — lock da 0171 negado em 3 s sem aplicar nada, recuperação, pós-voo e a trava das specs de Production (7 provas)"
+      - name: "S6-A (0173) — documento do usuário: dado legado, unicidade por clínica, CPF cifrado, recusas, banco, concorrência, suporte e reversão (9 provas)"
+        if: ${{ !cancelled() }}
+        run: |
+          SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55654 NODE_OPTIONS=--conditions=react-server \
+            pnpm exec tsx scripts/security/user-identity-documents-db.ts
+
+      - name: "Release 0169–0174 com limites de sessão — lock da 0171 negado em 3 s sem aplicar nada, recuperação, pós-voo e a trava das specs de Production (7 provas)"
         if: ${{ !cancelled() }}
         run: |
           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55653 NODE_OPTIONS=--conditions=react-server \

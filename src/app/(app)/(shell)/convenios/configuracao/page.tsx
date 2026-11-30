@@ -7,9 +7,10 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { PanelCard } from '@/components/ui/panel-card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableWrap } from '@/components/ui/table';
 import { getInsuranceSetup, INSURER_STATUS_LABELS, PROVIDER_ID_LABELS } from '@/contexts/health-insurance/config-queries';
+import { readUserDocumentStatus } from '@/contexts/health-insurance/user-documents';
 
 import { ConveniosHeader, conveniosAccess } from '../_lib/access';
-import { NewInsurerForm, ProfessionalProfileForm, ProviderIdentityForm } from '../_lib/config-ui';
+import { NewInsurerForm, ProfessionalProfileForm, ProviderIdentityForm, UserDocumentForm } from '../_lib/config-ui';
 
 export const metadata: Metadata = { title: 'Configuração de convênios' };
 
@@ -28,6 +29,9 @@ export default async function ConfiguracaoConveniosPage() {
   if (!access.ok) return access.view;
   const setup = await getInsuranceSetup(access.clinicId);
   const pending = setup.readiness.filter((r) => !r.ok);
+  // S6-A (requisito 41): situação do documento de cada usuário, só para quem administra (a máscara é dado pessoal).
+  const documents = access.rights.configure ? await readUserDocumentStatus(access.clinicId) : null;
+  const missingDocuments = documents ? documents.members.filter((m) => m.active && !m.decision.satisfied) : [];
 
   return (
     <>
@@ -148,6 +152,49 @@ export default async function ConfiguracaoConveniosPage() {
           </ul>
         )}
       </PanelCard>
+
+      {documents ? (
+        <PanelCard title="Documento dos usuários (requisito 41 da ANS)" regionLabel="Documento dos usuários" className="mb-(--sp-4)">
+          <p className="mb-(--sp-3) text-(length:--fs-sm) text-fg-muted">
+            Cada usuário da clínica fica ligado a um documento que identifica uma só pessoa: o profissional de saúde pelo registro no
+            conselho (perfil TISS acima); os demais, pelo CPF, guardado cifrado e mostrado só mascarado. Um documento não identifica
+            dois usuários desta clínica, nem um usuário inativo. O CPF dos pacientes não muda: continua opcional.
+          </p>
+          {!documents.installed ? (
+            <Alert variant="info">O registro de documentos chega com o release TISS (migration 0173) e ainda não está neste ambiente.</Alert>
+          ) : !documents.inScope ? (
+            <Alert variant="info">Esta clínica ainda não trata dados do Padrão TISS: nenhum documento de usuário é pedido.</Alert>
+          ) : (
+            <>
+              {missingDocuments.length > 0 ? (
+                <Alert variant="warning" className="mb-(--sp-3)" data-testid="user-documents-missing">
+                  {missingDocuments.length === 1 ? '1 usuário ativo sem documento.' : `${missingDocuments.length} usuários ativos sem documento.`}
+                </Alert>
+              ) : null}
+              <ul className="flex flex-col divide-y divide-border" data-testid="user-documents">
+                {documents.members.map((m) => (
+                  <li key={m.memberId} className="flex flex-col gap-(--sp-2) py-(--sp-3)" data-testid="user-document-row" data-satisfied={m.decision.satisfied ? 'true' : 'false'}>
+                    <div className="flex flex-wrap items-center gap-(--sp-2)">
+                      <span className="font-medium">{m.name}</span>
+                      {!m.active ? <Badge tone="gray">Inativo</Badge> : null}
+                      {m.decision.kind === 'council' ? (
+                        <Badge tone="green">Registro no conselho</Badge>
+                      ) : m.masked ? (
+                        <span className="text-(length:--fs-sm) text-fg-muted">CPF {m.masked}</span>
+                      ) : (
+                        <Badge tone="amber">Sem documento</Badge>
+                      )}
+                    </div>
+                    {m.decision.kind === 'cpf' && m.active ? (
+                      <UserDocumentForm member={{ memberId: m.memberId, name: m.name, hasCpf: m.masked !== null }} />
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </PanelCard>
+      ) : null}
 
       <Alert variant="info">
         Carteirinhas dos pacientes ficam em <Link href="/convenios/carteirinhas" className="underline">Carteirinhas</Link>; a regra de repasse de cada profissional, em{' '}

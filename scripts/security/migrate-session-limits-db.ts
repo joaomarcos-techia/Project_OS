@@ -1,20 +1,22 @@
 /**
  * Ensaio do migrador da Production com LIMITES DE SESSÃO (`scripts/migrate-session-limits.ts`) em Postgres
  * DESCARTÁVEL: o banco começa como a Production está hoje (0000–0168 aplicadas, ledger do Drizzle com 169 linhas) e
- * recebe o release TISS 0169–0172 pelo MESMO caminho do `db:migrate:prod`, com `PRODUCTION_MIGRATION_LIMITS`.
+ * recebe o release TISS 0169–0174 pelo MESMO caminho do `db:migrate:prod`, com `PRODUCTION_MIGRATION_LIMITS` (0173 = S6-A,
+ * documento do usuário; 0174 = data da resposta ao recurso de glosa, ambas de 30/11 à noite).
  *
- *   1. ponto de partida: ledger 169 linhas (última 0168) e o Drizzle veria exatamente 0169–0172 pendentes;
+ *   1. ponto de partida: ledger 169 linhas (última 0168) e o Drizzle veria exatamente 0169–0174 pendentes;
  *   2. CONTRAPROVA (o risco que motivou a mudança): uma transação aberta com gravação em `audit_events` e um pedido
  *      de SHARE ROW EXCLUSIVE SEM `lock_timeout` (o que o CREATE TRIGGER da 0171 pede pela CLI antiga): a gravação
  *      seguinte da aplicação (com o `lock_timeout` de 15 s do runtime) fica presa na fila enquanto ele esperar;
  *   3. LOCK NEGADO com os limites da Production: o migrador desiste em ~3 s com 55P03; a gravação enfileirada atrás
- *      dele espera no máximo esse tempo e PASSA; nada aplicado (ledger 169, tabelas da 0169/0170 ausentes, barreira
- *      da 0171 ausente: a falha parcial foi desfeita inteira); a conexão volta sem `lock_timeout` nem nome;
- *   4. RECUPERAÇÃO: sem a transação longa, a mesma chamada aplica 0169–0172 numa transação (ledger 173, hashes do
+ *      dele espera no máximo esse tempo e PASSA; nada aplicado (ledger 169, tabelas da 0169/0170/0173 ausentes,
+ *      barreira da 0171 e gatilho da 0174 ausentes: a falha parcial foi desfeita inteira); a conexão volta sem
+ *      `lock_timeout` nem nome;
+ *   4. RECUPERAÇÃO: sem a transação longa, a mesma chamada aplica 0169–0174 numa transação (ledger 175, hashes do
  *      journal), e a conexão volta limpa;
  *   5. PÓS-VOO: as duas trilhas (clínica e plataforma) conferidas pelo verificador único `append-only-barrier.ts`;
  *      `audit_events` aceita gravação comum depois do release (lock da 0171 liberado);
- *   6. NOVA EXECUÇÃO não aplica nada (ledger continua em 173);
+ *   6. NOVA EXECUÇÃO não aplica nada (ledger continua em 175);
  *   7. TRAVA DAS SPECS DE PRODUCTION (`guardProtectedTrails`) no banco com as barreiras instaladas: DELETE, UPDATE,
  *      TRUNCATE, ALTER/DROP, modo réplica, exclusão de clínica (cascata), INSERT forjado, savepoint, transação e bloco
  *      DO são recusados no cliente, antes de ir ao banco; sem a trava, o próprio banco ainda recusa (TRUNCATE barrado
@@ -68,9 +70,12 @@ assert.deepEqual(
     '0170_auth_password_history',
     '0171_audit_trails_append_only',
     '0172_super_admin_actions_append_only',
+    '0173_user_identity_documents',
+    '0174_hi_gloss_appeal_answer_date',
   ],
-  'o release ensaiado é exatamente 0169–0172',
+  'o release ensaiado é exatamente 0169–0174',
 );
+const RELEASE_TO = RELEASE_FROM + release.length; // linhas do ledger depois do release
 const fileHash = (tag: string) =>
   createHash('sha256')
     .update(readFileSync(path.join(FOLDER, `${tag}.sql`)).toString())
@@ -109,11 +114,13 @@ try {
 
   const q: CatalogQuery = async (text, params) => (await sql.unsafe(text, params as never[])) as never;
   const releaseObjects = async () => {
-    const [r] = await sql<{ cov: string | null; pwd: string | null }[]>`
-      select to_regclass('public.hi_historical_coverages')::text cov, to_regclass('public.auth_password_history')::text pwd`;
+    const [r] = await sql<{ cov: string | null; pwd: string | null; uid: string | null; ans: boolean }[]>`
+      select to_regclass('public.hi_historical_coverages')::text cov, to_regclass('public.auth_password_history')::text pwd,
+             to_regclass('public.user_identity_documents')::text uid,
+             exists (select 1 from pg_trigger where tgname = 'hi_gloss_appeals_answer_date_guard') ans`;
     const clinic = await inspectAppendOnlyBarrier(q, CLINIC_AUDIT_BARRIER, new Date());
     const platform = await inspectAppendOnlyBarrier(q, PLATFORM_AUDIT_BARRIER, new Date());
-    return { cov: r!.cov, pwd: r!.pwd, clinic, platform };
+    return { cov: r!.cov, pwd: r!.pwd, uid: r!.uid, ans: r!.ans, clinic, platform };
   };
   const sessionState = async (conn: typeof migrator) => {
     const [r] = await conn<{ lt: string; st: string; tt: string; app: string }[]>`
@@ -210,13 +217,15 @@ try {
   assert.equal(objectsAfterAbort.pwd, null, '0170 ficou pela metade');
   assert.equal(objectsAfterAbort.clinic.installed, false, 'barreira da 0171 ficou pela metade');
   assert.equal(objectsAfterAbort.platform.installed, false, 'barreira da 0172 ficou pela metade');
+  assert.equal(objectsAfterAbort.uid, null, '0173 ficou pela metade');
+  assert.equal(objectsAfterAbort.ans, false, '0174 ficou pela metade');
   const cleanAfterAbort = await sessionState(migrator);
   assert.equal(cleanAfterAbort.lt, '0');
   assert.notEqual(cleanAfterAbort.app, PRODUCTION_MIGRATION_LIMITS.applicationName);
   pass(
     3,
     `lock negado: 55P03 em ${migratorMs} ms; a gravação atrás dele esperou ${behindResult.waitedMs} ms e passou; ` +
-      `ledger 169, 0169/0170/0171/0172 ausentes (falha parcial desfeita); conexão sem lock_timeout nem nome`,
+      `ledger 169, 0169–0174 ausentes (falha parcial desfeita); conexão sem lock_timeout nem nome`,
   );
 
   // ── 4. recuperação: sem a transação longa, a mesma chamada aplica ───────────────────────────────────
@@ -224,10 +233,10 @@ try {
   await holderDone;
   const applied = await migrateWithSessionLimits(migrator, FOLDER, PRODUCTION_MIGRATION_LIMITS);
   const end = await ledger();
-  assert.equal(end.n, 173);
+  assert.equal(end.n, RELEASE_TO);
   assert.equal(end.last, String(release.at(-1)!.when));
   const rows = await sql<{ hash: string; created_at: string }[]>`
-    select hash, created_at::text from drizzle.__drizzle_migrations order by created_at desc limit 4`;
+    select hash, created_at::text from drizzle.__drizzle_migrations order by created_at desc limit ${release.length}`;
   for (const e of release) {
     assert.ok(
       rows.some((r) => r.created_at === String(e.when) && r.hash === fileHash(e.tag)),
@@ -243,13 +252,13 @@ try {
   assert.equal(cleanAfterApply.tt ?? '0', '0');
   pass(
     4,
-    `recuperação: 0169–0172 numa transação em ${applied.elapsedMs} ms (limites ${JSON.stringify(applied.applied)}); ` +
-      'ledger 173 com os hashes do journal; conexão limpa',
+    `recuperação: 0169–0174 numa transação em ${applied.elapsedMs} ms (limites ${JSON.stringify(applied.applied)}); ` +
+      `ledger ${RELEASE_TO} com os hashes do journal; conexão limpa`,
   );
 
   // ── 5. pós-voo ──────────────────────────────────────────────────────────────────────────────────────
   const post = await releaseObjects();
-  assert.ok(post.cov && post.pwd, 'tabelas da 0169/0170 ausentes');
+  assert.ok(post.cov && post.pwd && post.uid && post.ans, 'objetos da 0169/0170/0173/0174 ausentes');
   assert.ok(post.clinic.installed && post.clinic.ok, JSON.stringify(post.clinic.findings));
   assert.ok(post.platform.installed && post.platform.ok, JSON.stringify(post.platform.findings));
   const write = await appWrite();
@@ -262,8 +271,8 @@ try {
 
   // ── 6. nova execução não aplica nada ────────────────────────────────────────────────────────────────
   await migrateWithSessionLimits(migrator, FOLDER, PRODUCTION_MIGRATION_LIMITS);
-  assert.equal((await ledger()).n, 173);
-  pass(6, 'nova execução: nada pendente, ledger continua em 173');
+  assert.equal((await ledger()).n, RELEASE_TO);
+  pass(6, `nova execução: nada pendente, ledger continua em ${RELEASE_TO}`);
 
   // ── 7. trava das specs de Production, no banco com as barreiras ────────────────────────────────────
   const raw = connectScratch(url, 1);

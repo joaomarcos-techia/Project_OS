@@ -10,6 +10,7 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AuthScreenSkeleton } from '@/components/shared/auth-screen-skeleton';
+import { usePasswordRevealAllowed } from '@/components/shared/password-reveal-policy';
 import { LoginFrame, LoginIntro, loginFrame } from '@/components/shared/login-frame';
 import { signupFrame } from '@/components/shared/signup-frame';
 import { TurnstileWidget } from '@/components/shared/turnstile-widget';
@@ -44,6 +45,8 @@ function LoginScreen() {
   const reason = params.get('reason');
   const [state, formAction, pending] = useActionState(loginAction, INITIAL);
   const [showPw, setShowPw] = useState(false);
+  // Requisito 43 (perfil de segurança TISS ligado): sem o botão "Mostrar senha", a digitação fica sempre mascarada.
+  const revealAllowed = usePasswordRevealAllowed();
   // O token do Turnstile é DE USO ÚNICO. Sem este contador, a segunda tentativa
   // reenviaria o token já gasto e levaria `timeout-or-duplicate` — o usuário
   // veria "verificação de segurança" com a senha certa.
@@ -114,20 +117,22 @@ function LoginScreen() {
               <Input
                 id="password"
                 name="password"
-                type={showPw ? 'text' : 'password'}
+                type={showPw && revealAllowed ? 'text' : 'password'}
                 required
                 autoComplete="current-password"
                 disabled={pending}
               />
-              <button
-                type="button"
-                onClick={() => setShowPw((v) => !v)}
-                aria-label={showPw ? 'Ocultar senha' : 'Mostrar senha'}
-                disabled={pending}
-                className={signupFrame.passwordToggle}
-              >
-                {showPw ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-              </button>
+              {revealAllowed ? (
+                <button
+                  type="button"
+                  onClick={() => setShowPw((v) => !v)}
+                  aria-label={showPw ? 'Ocultar senha' : 'Mostrar senha'}
+                  disabled={pending}
+                  className={signupFrame.passwordToggle}
+                >
+                  {showPw ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                </button>
+              ) : null}
             </div>
           </div>
 

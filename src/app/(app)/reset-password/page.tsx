@@ -31,10 +31,12 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
 import { LoginFrame, LoginIntro, loginFrame } from '@/components/shared/login-frame';
+import { PasswordRevealPolicy } from '@/components/shared/password-reveal-policy';
 import { signupFrame } from '@/components/shared/signup-frame';
 import { Alert } from '@/components/ui/alert';
 import { buttonVariants } from '@/components/ui/button';
 import { RECOVERY_GRANT_COOKIE, readRecoveryGrant } from '@/lib/auth/recovery-grant';
+import { isTissProfileEnforced } from '@/lib/auth/security-profile/tiss-scope';
 import { createServerClient } from '@/lib/auth/supabase-server';
 
 import { ResetPasswordForm } from './reset-password-form';
@@ -90,8 +92,11 @@ export default async function ResetPasswordPage({
               : 'Para criar uma senha nova, use um link de redefinição recente.'
           }
         />
+        {/* Requisito 43: com o perfil TISS ligado, sem o botão "Mostrar senha". */}
         {live ? (
-          <ResetPasswordForm username={username} />
+          <PasswordRevealPolicy allowed={!isTissProfileEnforced(process.env)}>
+            <ResetPasswordForm username={username} />
+          </PasswordRevealPolicy>
         ) : (
           <div className={loginFrame.form}>
             <Alert variant="danger" title="Link inválido ou expirado">
