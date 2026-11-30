@@ -379,6 +379,7 @@ export default async function GuiaPage({ params }: { params: Promise<{ guideId: 
                       appealId={a.id}
                       version={a.version}
                       glosses={g.glosses.filter((x) => a.glossIds.includes(x.id)).map((x) => ({ id: x.id, label: `código ${x.code} (${brl(x.amountCents)})`, amountCents: x.amountCents }))}
+                      filedOn={a.filedOn}
                       action={answerAppealAction}
                     />
                   ) : null}

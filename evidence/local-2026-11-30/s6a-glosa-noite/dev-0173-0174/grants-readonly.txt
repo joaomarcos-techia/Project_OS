@@ -1,0 +1,10 @@
+public.auth_password_history	anon	(nenhum)
+public.auth_password_history	authenticated	(nenhum)
+public.auth_password_history	postgres	DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+public.auth_password_history	qoro_runtime	DELETE,INSERT,SELECT,UPDATE
+public.auth_password_history	service_role	DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+public.user_identity_documents	anon	(nenhum)
+public.user_identity_documents	authenticated	(nenhum)
+public.user_identity_documents	postgres	DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE
+public.user_identity_documents	qoro_runtime	DELETE,INSERT,SELECT,UPDATE
+public.user_identity_documents	service_role	DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE

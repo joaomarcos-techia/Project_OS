@@ -114,7 +114,10 @@ assert.ok(
   chain.some((m) => m.file.startsWith('0159_')),
   'cadeia sem a 0159',
 );
-for (const m of repoChain.filter((x) => Number(x.file.slice(0, 4)) >= 168)) {
+// 0173 (S6-A) e 0174 (data da resposta ao recurso) nasceram no journal em 30/11 (noite), sem candidata no manifesto de
+// 26/11: entram no fim da cadeia, com os bytes do repositório (o hash delas é o do journal, conferido no ensaio de lock).
+const AFTER_MANIFEST = 173;
+for (const m of repoChain.filter((x) => Number(x.file.slice(0, 4)) >= 168 && Number(x.file.slice(0, 4)) < AFTER_MANIFEST)) {
   const pinnedBody = [m0168, ...tiss, { file: P59_PROMOTED, body: m0172.body }].find(
     (x) => x.file.replace(/\.candidate\.sql$/u, '.sql') === m.file,
   );
@@ -128,6 +131,7 @@ const all = [
     (t) => repoChain.find((m) => m.file === t.file.replace(/\.candidate\.sql$/u, '.sql')) ?? t,
   ),
   repoChain.find((m) => m.file === P59_PROMOTED) ?? m0172,
+  ...repoChain.filter((m) => Number(m.file.slice(0, 4)) >= AFTER_MANIFEST),
 ];
 const cluster = await startScratchSchema({ port: PORT, maxConnections: 4, migrations: all });
 const { sql } = cluster;
@@ -144,7 +148,7 @@ try {
   assert.deepEqual(objs, { pix: true, hist: true, pwd: true, sv171: true, sv172: true });
   pass(
     2,
-    `${all.length} arquivos aplicados na ordem 0000–0167 (com a 0159) → 0168 → 0169 → 0170 → 0171 → 0172; objetos de cada uma presentes`,
+    `${all.length} arquivos aplicados na ordem 0000–0167 (com a 0159) → 0168 → 0169 → 0170 → 0171 → 0172 → 0173 → 0174; objetos de cada uma presentes`,
   );
 
   // ── 3. o mesmo verificador nas duas trilhas ────────────────────────────────────────────────────

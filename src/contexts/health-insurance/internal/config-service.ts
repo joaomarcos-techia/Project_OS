@@ -1164,8 +1164,16 @@ export async function saveProfessionalProfileTx(
         set: { council, councilNumber, councilUf, cbo },
       });
   } catch (e) {
-    if (pgCode(e).code === '23503')
+    const pg = pgCode(e);
+    if (pg.code === '23503')
       fail('PROFESSIONAL_NOT_FOUND', 'Profissional não encontrado nesta clínica.');
+    // S6-A (requisito 41, 0173): o registro no conselho identifica UM usuário por clínica, contando os inativos.
+    if (pg.code === '23505' && pg.constraint === 'hi_professional_profiles_council_key_uniq')
+      fail(
+        'COUNCIL_DUPLICATE',
+        'Este registro no conselho já identifica outro usuário desta clínica (ativo ou inativo). Um documento ' +
+          'identifica um só usuário: reative o usuário existente em vez de cadastrar outro.',
+      );
     throw e;
   }
   return {

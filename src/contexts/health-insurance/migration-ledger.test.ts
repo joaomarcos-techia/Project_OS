@@ -127,6 +127,9 @@ describe('ordem das migrations na composição com o #53 (D22)', () => {
       '0171_audit_trails_append_only',
       // ADR-075 (#59, integrado por merge): trilha da plataforma append-only, renumerada de 0165 para 0172.
       '0172_super_admin_actions_append_only',
+      // S6-A (requisito 41 da ANS): documento do usuário, diretriz do fundador de 30/11 e GO de migration adicional
+      // no DEV do mesmo dia. (A 0174, `hi_`, segue a regra do prefixo.)
+      '0173_user_identity_documents',
     ]);
   });
 

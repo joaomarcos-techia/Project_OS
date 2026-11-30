@@ -25,7 +25,7 @@
  *     on a single labelled connection (`application_name`), so Postgres itself refuses any write.
  *   - `--expect-to <tag>` (required to migrate, scripts/prod-migration-target.ts): the LAST pending
  *     migration must be exactly that tag — nothing beyond it is ever applied — and pending entries
- *     from 0169 on (TISS release: 0169–0172) also need `TISS_PRODUCTION_DDL_GO=release-tiss-<today UTC>`.
+ *     from 0169 on (TISS release: 0169–0174) also need `TISS_PRODUCTION_DDL_GO=release-tiss-<today UTC>`.
  *     Checked read-only before the backup and again inside the lock.
  *   - SESSION LIMITS (scripts/migrate-session-limits.ts, `PRODUCTION_MIGRATION_LIMITS`): the Drizzle migrator runs
  *     in-process on ONE session-pooler connection with `lock_timeout` 3s, `statement_timeout` 60s,

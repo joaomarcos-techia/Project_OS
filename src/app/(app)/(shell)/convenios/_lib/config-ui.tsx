@@ -25,6 +25,7 @@ import {
   createPlanAction,
   listSchedulingCardsAction,
   recordAppointmentCoverageAction,
+  registerUserDocumentAction,
   replaceMembershipAction,
   revealMembershipNumberAction,
   reviseContractLineAction,
@@ -1995,6 +1996,59 @@ export function InsurerRulesForm({
             </Select>
           </Field>
           <Actions pending={pending} onCancel={close} submit="Salvar regras" />
+        </Box>
+      )}
+    </Toggle>
+  );
+}
+
+/**
+ * S6-A (requisito 41): CPF de quem não tem registro no conselho, só nas clínicas no alcance TISS. O campo nunca é
+ * pré-preenchido (o CPF não volta do servidor; só a máscara com os 2 dígitos verificadores) e é limpo depois do envio.
+ */
+export function UserDocumentForm({ member }: { member: { memberId: string; name: string; hasCpf: boolean } }) {
+  const id = useId();
+  const [cpf, setCpf] = useState('');
+  const { pending, run } = useRun();
+  return (
+    <Toggle label={member.hasCpf ? 'Substituir CPF' : 'Registrar CPF'} variant={member.hasCpf ? 'secondary' : 'primary'}>
+      {(close) => (
+        <Box
+          onSubmit={() =>
+            run(
+              () => registerUserDocumentAction({ memberId: member.memberId, cpf }),
+              `Documento de ${member.name} registrado.`,
+              () => {
+                setCpf('');
+                close();
+              },
+            )
+          }
+        >
+          <Field
+            label={`CPF de ${member.name}`}
+            htmlFor={`${id}-cpf`}
+            required
+            hint="Guardado cifrado, só para o requisito 41 da ANS. Depois de salvo, aparece só mascarado."
+          >
+            <Input
+              id={`${id}-cpf`}
+              inputMode="numeric"
+              autoComplete="off"
+              value={cpf}
+              onChange={(e) => setCpf(e.target.value)}
+              maxLength={14}
+              placeholder="000.000.000-00"
+            />
+          </Field>
+          <div className="flex gap-(--sp-2)">
+            <Button type="submit" size="sm" disabled={pending || cpf.replace(/\D/gu, '').length !== 11}>
+              {pending ? 'Aguarde…' : 'Salvar'}
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={close}>
+              Voltar
+            </Button>
+          </div>
         </Box>
       )}
     </Toggle>

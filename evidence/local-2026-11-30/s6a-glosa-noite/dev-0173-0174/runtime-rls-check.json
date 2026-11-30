@@ -1,0 +1,13 @@
+{
+ "roles": [
+  "authenticated: bypassrls=false super=false",
+  "postgres: bypassrls=true super=false",
+  "qoro_runtime: bypassrls=false super=false",
+  "service_role: bypassrls=true super=false"
+ ],
+ "runtime_select_rows": 0,
+ "runtime_insert": "outro erro 23503",
+ "runtime_update_rows": 0,
+ "runtime_delete_rows": 0,
+ "rows_after_rollback": 0
+}

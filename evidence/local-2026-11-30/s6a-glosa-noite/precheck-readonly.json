@@ -1,0 +1,45 @@
+{
+ "lido_em": "2026-11-30T20:57:04.979Z",
+ "DEV": {
+  "postgres": "17.6",
+  "ledger": 173,
+  "perfil_tiss": {
+   "linhas": 29,
+   "clinicas": 25
+  },
+  "duplicidade_conselho": {
+   "grupos_repetidos": 0,
+   "linhas_nos_grupos": 0
+  },
+  "recursos": {
+   "respondidos": 9,
+   "resposta_futura": 0,
+   "resposta_antes_do_envio": 0
+  },
+  "objetos": {
+   "tabela_0173": false,
+   "gatilho_0174": false
+  }
+ },
+ "PRODUCTION": {
+  "postgres": "17.6",
+  "ledger": 169,
+  "perfil_tiss": {
+   "linhas": 0,
+   "clinicas": 0
+  },
+  "duplicidade_conselho": {
+   "grupos_repetidos": 0,
+   "linhas_nos_grupos": 0
+  },
+  "recursos": {
+   "respondidos": 0,
+   "resposta_futura": 0,
+   "resposta_antes_do_envio": 0
+  },
+  "objetos": {
+   "tabela_0173": false,
+   "gatilho_0174": false
+  }
+ }
+}

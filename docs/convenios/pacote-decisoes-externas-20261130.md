@@ -6,9 +6,23 @@ jurídico, resposta da ANS ou homologação de operadora. Cada item diz o que j�
 
 Estado lido em 30/11/2026, só leitura (atualizado às 14h UTC):
 - `main` em `d475a3cd`;
-- `app.qoro.dev` em `dpl_A26WSLDX…` (`dc094dcf`, comercial);
+- `app.qoro.dev` em `dpl_A26WSLDX…` (`dc094dcf`, comercial) até 18:12Z; desde então em `dpl_2x5E9jGY…` (`613fa7e6`,
+  UI comercial, promovido pela frente comercial; **sem código TISS**: não contém o #55 nem o #72);
 - ledger da Production com 169 linhas (última 0168); DEV com 173 (0172);
 - PR #72 com os resíduos técnicos e a segurança do release.
+
+## Atualização de 30/11 (noite): GO mestre de conclusão
+
+| Item | Estado | Onde |
+| --- | --- | --- |
+| S6 | **variante S6-A**: diretriz empresarial do fundador, enviada por prompt em 30/11 (noite). Implementação conservadora feita: migration **0173**, tela, suporte e portão. **Não** é declaração de conformidade: a pergunta 4 segue na ANS | §1 e `s6a-documento-usuario.md` |
+| S9-E1 (alcance) | **APROVADA** como exceção decidida, conferida contra o texto integral | §2.1 |
+| S9-E4 (requisito 43) | **APROVADA** para o gerenciador de senhas. Achado novo, resolvido sem exceção: o botão "Mostrar senha" do login e da redefinição sai quando o perfil TISS estiver ligado | §2.2 |
+| S9-E5 (requisito 77) | **CONDICIONAL**: bcrypt custo 10 conferido nos dois bancos; a consulta à ANS precisa ser enviada antes de passar da primeira clínica, e há condições de suspensão | §2.3 |
+| ANS | **4 PREPARADAS / 0 ENVIADAS / 0 RESPONDIDAS**; o envio exige a identificação da empresa (é do fundador) | §2 |
+| Data da resposta ao recurso de glosa | corrigida: o app confere no calendário da clínica, e a migration **0174** é a segunda camada no banco | `liberacao-p15-8-p15-9.md` §0 |
+| Backup do release | decisão **B**: restauração não comprovada; risco específico e alternativa proporcional para o fundador decidir | §7 |
+| Release | cadeia **0169–0174**, preparada e não aplicada; etapas A–D | §8 e `liberacao-p15-8-p15-9.md` §0 |
 
 **Como ler "§1–§2":** o §1 é a **S6**. O §2 traz as **três exceções da S9** (perguntas 1, 4 e 5 à ANS), cada uma
 agora com decisão e texto de aprovação próprios (§2.1 a §2.3). Não há uma "S9 §1" e uma "S9 §2" separadas: o
@@ -121,7 +135,18 @@ a associação de um mesmo documento de identificação a dois usuários no sist
 (Para a variante S6-B, troque o item 2 por: "o mesmo documento não pode estar ligado a dois usuários ativos na
 plataforma; o profissional de mais de uma clínica só usa o perfil TISS em uma delas até a decomposição do modelo".)
 
-**Estado:** RECOMENDADA, não aprovada. Este pacote não registra aprovação sua.
+**Estado em 30/11 (noite):**
+- **Variante S6-A escolhida** por diretriz empresarial do fundador, enviada por prompt em 30/11 (noite). Fica
+  registrada como diretriz, não como assinatura do texto acima.
+- **Implementação técnica conservadora feita no DEV:** migration 0173, tela, suporte e portão. Detalhes, texto
+  integral do requisito 41 e testes em `s6a-documento-usuario.md`.
+- **Mudança em relação à proposta:** a unicidade conta também os usuários **inativos** da clínica, não só os ativos.
+  O requisito fala em "dois usuários no sistema", sem distinguir, e assim o índice único fecha a corrida sem gatilho.
+  Quem volta é reativado, não recadastrado.
+- **Conformidade regulatória: não declarada.** O caso multiclínica é exceção decidida pela empresa, com a pergunta 4
+  aberta na ANS.
+- **Antes de usuário real** (§6 de `s6a-documento-usuario.md`): aviso de coleta aprovado, documentos registrados e
+  perfil TISS ligado.
 
 ---
 
@@ -160,6 +185,27 @@ fundador. Eu não tenho acesso nem autorização para protocolar.
 
 (O item 4 do formulário é novo, de 30/11 à tarde: veio da análise da S6, §1.1. As perguntas originais 1, 4 e 5
 seguem com o mesmo texto.)
+
+**Correspondência e estado (30/11, noite):**
+
+| Item do formulário | Pergunta de origem (`consulta-regulatoria-s9.md` §4) | Requisitos | Decisão enquanto não há resposta | Estado |
+| --- | --- | --- | --- | --- |
+| (1) Alcance | pergunta 1 | 67, 81, 82, 83 (escopo do componente) | S9-E1 aprovada (§2.1) | preparada, não enviada |
+| (2) Gerenciador de senhas | pergunta 4 | 43 | S9-E4 aprovada (§2.2) | preparada, não enviada |
+| (3) Armazenamento da senha | pergunta 5 | 77 | S9-E5 condicional (§2.3) | preparada, não enviada |
+| (4) Unicidade multiclínica | nova (S6, §1.1) | 41 | S6-A (§1) | preparada, não enviada |
+
+**ANS QUESTIONS: 4 PREPARED / 0 SUBMITTED / 0 ANSWERED.** Nenhum protocolo existe. O formulário de prestador da
+Central de Atendimento exige identificar a empresa e quem responde por ela, então o envio é ato do fundador. Eu não
+tenho acesso institucional nem autorização para me identificar como a empresa.
+
+**Passo a passo do envio (até o último clique):**
+1. Abrir gov.br/ans › Central de Atendimento a Operadoras e Prestadores › formulário de prestador (ou ligar 0800 701
+   9656).
+2. Identificação: razão social e CNPJ da empresa, nome e contato de quem responde.
+3. Assunto e corpo: o texto do bloco acima, sem mudar.
+4. Guardar o número de protocolo e a data na seção "Protocolo do envio" de `consulta-regulatoria-s9.md`. É a condição da S9-E5
+   para passar da primeira clínica.
 
 **Enquanto a ANS não responde (decisão do fundador):**
 
@@ -241,8 +287,61 @@ primeira clínica.
 > consulta é enviada antes de ampliar o piloto além da primeira clínica, e uma resposta que exija saída de 256 bits
 > abre o projeto de migração da autenticação antes dessa ampliação.
 
-**Estado das três:** RECOMENDADAS, não aprovadas. A consulta está pronta e não foi enviada: o protocolo exige
-identificar a empresa, então o envio é seu.
+**Estado das três (até 30/11 à tarde):** RECOMENDADAS, não aprovadas. Substituído pelo §2.4.
+
+### 2.4 Conferência integral e adoção (30/11, noite)
+
+O fundador preferiu as três alternativas recomendadas, condicionando a adoção à conferência do texto integral, dos
+riscos e das condições de cada uma. A conferência foi feita contra o texto oficial
+(`data/tiss/seguranca/202511/requisitos.json`) e contra o código e os bancos, com leitura agregada e só leitura.
+Registro como adotado só o que a conferência sustentou.
+
+#### S9-E1: alcance dos requisitos de usuário
+
+| Campo | Conteúdo |
+| --- | --- |
+| Texto original | escopo do componente: "todos os sistemas e portais que tratam os dados que fazem parte do Padrão TISS" (Organizacional 202609, item 123). Requisitos de usuário: 67 (mínimo de 8 caracteres com maiúscula, minúscula, número e símbolo), 81 (troca em até 90 dias), 82 (diferente das 10 últimas), 83 (bloqueio em até 10 min de inatividade, sem que o usuário possa desligar) |
+| Regra | todos os usuários do sistema que trata dado TISS |
+| Exceção | 67/81/82/83 valem para os usuários das clínicas com dado TISS (módulo ligado ou dado guardado) e para o suporte nelas; os requisitos de sistema valem na plataforma inteira |
+| Justificativa | expiração e bloqueio por inatividade em clínica sem convênio trazem atrito sem proteger dado TISS; o NIST SP 800-63B desaconselha expiração periódica |
+| Riscos | a ANS ler "a plataforma inteira" |
+| Controles | alcance decidido pelo DADO (`tiss-scope.ts`): a clínica entra sozinha ao ter o primeiro dado TISS; desligar o módulo não tira do alcance; super admin herda o alcance da clínica; rastro ilegível = dentro do alcance; autenticação (limite de tentativas, MFA, revogação de sessão), isolamento e trilha valem para todos |
+| Testes | `tiss-scope.test.ts`, `password-policy.test.ts`, `tiss-policies.test.ts`, harness `auth-password-history-db.ts` e o portão de inatividade (S2) |
+| Dependência regulatória | item (1) do formulário à ANS |
+| Estado | **APROVADA** (exceção decidida). Reversão imediata: `TISS_SECURITY_PROFILE_SCOPE=platform`. Se a ANS divergir, o modo `platform` é ligado antes de ampliar o piloto |
+
+#### S9-E4: requisito 43 (memorização e máscara de credenciais)
+
+| Campo | Conteúdo |
+| --- | --- |
+| Texto original | "A interface de usuário utilizada para digitação de credenciais [...] deve impedir a memorização e a visualização de dados anteriores (lista de logins já digitados, lembrança automática de senhas associadas a um login, etc.). Além disso, toda e qualquer digitação direta de senhas deve ser feita por meio de máscara de caracteres que impeça sua visualização por outras pessoas." |
+| Regra | o sistema não memoriza nem mostra credenciais anteriores, e a senha é sempre digitada mascarada |
+| Exceção | o gerenciador de senhas **da própria pessoa** continua permitido (`autocomplete="current-password"`). O Qoro não memoriza, não lista e não exibe credenciais |
+| Justificativa | gerenciador favorece senha forte e única (NIST SP 800-63B-4); `autocomplete="off"` é ignorado pelos navegadores em login (MDN) e piora a acessibilidade (WCAG 2.1, 1.3.5) |
+| Riscos | um auditor ler a primeira frase ao pé da letra |
+| **Achado da conferência** | a segunda frase pede máscara em **toda** digitação de senha, e o login e a redefinição têm o botão "Mostrar senha" (senha mascarada por padrão; mostrar é escolha da pessoa). O pacote anterior não tratava disso. **Resolvido sem exceção:** com o perfil TISS ligado, o botão sai das duas telas (`PasswordRevealPolicy`, decidido no servidor). Com o perfil desligado, nada muda. As telas de cadastro de clínica nova continuam com o botão: clínica nova não tem dado TISS, e no modo `platform` elas entram na mesma regra antes da ativação |
+| Controles | senha sai do campo depois do erro (3 testes); nada de credencial em storage do navegador; sessão só em cookie HttpOnly |
+| Testes | `clear-password-field.test.ts`, `password-reveal-policy.test.ts`, `reset-password-form.test.tsx` (perfil ligado: sem botão, sempre mascarada) |
+| Dependência regulatória | item (2) do formulário à ANS (só a parte do gerenciador) |
+| Estado | **APROVADA** para o gerenciador de senhas. A máscara passa a ser atendida literalmente com o perfil ligado. Se a ANS exigir o bloqueio do gerenciador, o atributo é trocado antes de ampliar o piloto |
+
+#### S9-E5: requisito 77 (armazenamento da senha)
+
+| Campo | Conteúdo |
+| --- | --- |
+| Texto original | "a) A senha deve ser armazenada em banco de dados, de forma codificada por algoritmo criptográfico no mínimo igual a 256 bits. b) As codificações das senhas de acesso dos usuários devem ser protegidas contra acesso não autorizado." (mais itens de biometria e OTP, que o Qoro não usa como fator de senha) |
+| Regra | codificação da senha com algoritmo "no mínimo igual a 256 bits", protegida contra acesso |
+| Exceção | as senhas de login ficam no Supabase Auth em bcrypt. **Conferido em 30/11 (agregado, só leitura):** 77 contas no DEV e 20 na Production, todas `$2a$`, custo 10, 60 caracteres, nenhum algoritmo legado (`evidence/local-2026-11-30/s6a-glosa-noite/e5-hash-params-readonly.json`). O histórico da S4 usa scrypt com saída de 256 bits |
+| Justificativa | o provedor de autenticação gerenciado define o algoritmo; bcrypt com custo ≥ 10 é recomendado pela OWASP; o que resiste a ataque é o custo adaptativo e o sal, não o tamanho da saída |
+| Riscos | **médio na leitura regulatória:** se "256 bits" for o tamanho da saída, o bcrypt (184 bits de saída) não atende, e a correção (migrar a autenticação) é cara. Técnicos: bcrypt trunca em 72 bytes (a política TISS já recusa senha acima de 72 bytes); bcrypt não está na lista de funções aprovadas do NIST (PBKDF2/Balloon) |
+| Controles | item b) atendido: `auth.users` fora do alcance dos papéis da aplicação; limite de tentativas no app (5 por e-mail e 10 por IP em 15 min) e no firewall; MFA; trilha de login |
+| Testes | `password-policy.test.ts` (72 bytes), `auth-password-history-db.ts` (scrypt de 256 bits no histórico) |
+| Dependência regulatória | item (3) do formulário à ANS. O requisito não prevê autorização prévia da ANS; a exigência mais restritiva aplicável é a condição abaixo |
+| Condições e suspensão | (1) a consulta precisa estar **enviada antes de passar da primeira clínica**, e ausência de resposta não é aprovação tácita; (2) uma resposta que exija saída de 256 bits **suspende a ampliação** e abre o projeto de migração (argon2id/scrypt) antes dela; (3) qualquer conta fora de `$2a$`/`$2b$` com custo ≥ 10 numa leitura de pré-voo também suspende |
+| Estado | **CONDICIONAL**: adotada como exceção decidida só sob as três condições acima |
+
+**Resumo do §2.4:** E1 **APROVADA**, E4 **APROVADA** (com a correção da máscara), E5 **CONDICIONAL**. A consulta continua
+pronta e não enviada: o protocolo exige identificar a empresa, então o envio é do fundador.
 
 ---
 
@@ -354,29 +453,38 @@ O pacote está em `liberacao-p15-8-p15-9.md`, com a seção de 30/11. Resumo dos
 
 | # | Critério | Hoje |
 | --- | --- | --- |
-| 1 | `main` com o #55 e o #72, CI oficial verde no SHA do release | #55 na `main`; #72 com o CI em andamento |
-| 2 | 0169–0172 em ordem, com os hashes do manifesto, aplicadas no DEV com pós-voo | DEV 20/20 (30/11) |
+| 1 | `main` com o #55, o #72 e o PR da S6-A/glosa, CI oficial verde no SHA do release | #55 e #72 na `main` (`c6eb918d`); o PR de 30/11 (noite) com CI próprio |
+| 2 | **0169–0174** em ordem, com os hashes do manifesto, aplicadas no DEV com pós-voo | **DEV em 0174** (30/11 21:43Z): 0169–0172 (20/20) e 0173–0174 com o migrador limitado (lock 2 s), 173 → 175 em 7,3 s, nenhuma espera por lock; pós-voo com as duas recusas (`evidence/local-2026-11-30/s6a-glosa-noite/dev-0173-0174/`) |
 | 3 | as 22 specs de Production compatíveis com a 0171 e travadas | feito no #72 (não executadas contra a Production) |
-| 4 | backup da Production restaurado e conferido antes da DDL | pendente; é condição da frente comercial |
-| 5 | GO escrito do fundador para a janela, com `--expect-to 0172_super_admin_actions_append_only` e `TISS_PRODUCTION_DDL_GO=release-tiss-<data UTC>` | **não dado** |
-| 6 | promover para `app.qoro.dev` um build da `main` posterior ao merge (com o código TISS inerte) | decisão do fundador |
-| 7 | P12.8 (S6 e exceções da S9) e a revisão jurídica B6, para usuários reais no perfil TISS | §1, §2 e §3 deste pacote |
+| 4 | backup da Production restaurado e conferido antes da DDL | **decisão B (§7)**: não comprovado; o fundador escolhe entre as duas saídas |
+| 5 | GO escrito do fundador para a janela, com `--expect-to 0174_hi_gloss_appeal_answer_date` e `TISS_PRODUCTION_DDL_GO=release-tiss-<data UTC>` | **não dado** |
+| 6 | promover para `app.qoro.dev` um build da `main` posterior ao merge (com o código TISS inerte) | decisão do fundador; o código novo degrada sem a 0173 (etapa A, §8) |
+| 7 | P12.8 (S6 e exceções da S9) e a revisão jurídica B6, para usuários reais no perfil TISS | P12.8 no §1 e §2.4; B6 pendente (§3) |
 
 ---
 
 ## 6. Ações operacionais que dependem do painel do fundador
 
-1. **Resend (chave DEV):**
-   - A API não mostra qual das 4 chaves é a de DEV, e a conta tem chave de Production. **Não revogue nada sem
-     identificar a chave pelo prefixo.**
-   - No painel: compare o início da chave com o de `RESEND_API_KEY_DEV` no `.env.local`.
-   - Crie uma chave nova "Sending access" só para o domínio `qoro.dev`.
-   - Troque a variável no `.env.local` e na Vercel (Preview), se for a mesma.
-   - Peça um envio de teste. Só então revogue a antiga.
-2. **Sentry:**
-   - Revogue o Personal Token criado em 29/11 (alerts:read/write, org:read, project:read).
-   - Resolva o issue sintético `7873329968`.
-   - Não toque nos alertas válidos.
+1. **Resend (chave DEV): PENDENTE, só pelo painel.** A API não mostra qual das 4 chaves é a de DEV, e a conta tem chave
+   de Production. **Não revogue chave ambígua.** Procedimento exato:
+   1. **Identificar:** no painel (API Keys), compare os primeiros caracteres de cada chave com os de
+      `RESEND_API_KEY_DEV` no `.env.local`. Anote o nome da chave que bate. Se duas baterem ou nenhuma, pare.
+   2. **Criar a substituta:** "Sending access" (não "Full access"), restrita ao domínio `qoro.dev`, com nome
+      `qoro-dev-<data>`.
+   3. **Limitar:** confira que a nova não tem permissão de leitura de e-mails, domínios ou chaves.
+   4. **Atualizar:** `.env.local` (`RESEND_API_KEY_DEV`) e, só se a Vercel Preview usar a mesma chave antiga,
+      a variável de Preview. A de Production não é tocada.
+   5. **Testar:** um envio sintético do DEV para um endereço seu (ex.: redefinição de senha de uma conta de teste) e
+      a entrega no painel.
+   6. **Revogar a antiga:** só depois do teste.
+   7. **Conferir a Production:** no painel, a chave de Production continua ativa e com envios depois da troca.
+2. **Sentry: PENDENTE, só pelo painel.** O DSN (endereço público de envio de eventos) não é o token de gerenciamento e
+   não muda.
+   1. User Settings › Personal Tokens: revogue o token criado em 29/11 (escopos alerts:read/write, org:read,
+      project:read). Nenhum código o usa.
+   2. Issues: resolva o issue sintético `7873329968` ("Resolve", sem apagar).
+   3. Não toque nos alertas válidos.
+   4. Se precisar de token de novo: um com o menor escopo da tarefa e validade curta, revogado ao final.
 3. **Firewall da Vercel, regra `rate-limit-login`: APLICADO em 30/11 14:20Z, com o GO de correção segura do
    firewall dado no mesmo dia (versão 6).**
    - **Agora:** conta só POST em `/login` (envio da credencial e "esqueci a senha") e em `/login/mfa` (código do
@@ -437,9 +545,64 @@ O pacote está em `liberacao-p15-8-p15-9.md`, com a seção de 30/11. Resumo dos
      `node --use-system-ca evidence/local-2026-11-30/residuos-release/prod-marco-civil-voo.mjs pos`
      (cópia versionada do script; uma única transação READ ONLY; só agregados, sem e-mail, hash, IP ou id).
    - **Esperado:**
-     - domínio no SHA `dc094dcf`, lido pelo alias da Vercel;
+     - domínio no SHA lido pelo alias da Vercel. Em 30/11 21:20Z era `613fa7e6` (`dpl_2x5E9jGY`), que tem o cron
+       `data-retention` (05:00 UTC do dia 1º) e os 186 dias; se mudar até lá, registrar o SHA lido;
      - heartbeat `data-retention` com `last_run_at` depois de 01/12 05:00 UTC e status ok;
      - o registro de acesso mais antigo continua em 10/08/2026, e o lote de 10/08 a 30/08 segue inteiro;
      - nada dentro dos 186 dias foi removido.
    - **PASS só com essa leitura.**
    - **Proibido:** purga manual e qualquer escrita.
+
+---
+
+## 7. Backup e recuperação do release TISS: decisão B (30/11, noite)
+
+**Decisão operacional: B — restore não comprovado.** O gate do release (`liberacao-p15-8-p15-9.md` §0.3, item 3) pede
+o backup cifrado da Production **restaurado e conferido num banco descartável** antes da DDL. Isso não foi feito e
+não pode ser feito agora sem uma decisão sua. Eu não dispenso o gate.
+
+| # | Pergunta | Resposta |
+| --- | --- | --- |
+| 1 | Qual backup existe | backups físicos diários do Supabase (plano Pro, 7 dias, PITR desligado). O último listado na leitura de 29/11 foi às 09:13 UTC, `COMPLETED`, e precisa ser lido de novo no dia. O `db:migrate:prod` também faz um `pg_dump` cifrado (GPG) antes de migrar, na máquina onde roda. O `db-backup.yml` do Actions está desligado (repositório público) |
+| 2 | Qual recuperação já foi ensaiada | restore lógico real em outubro (histórico); Auth real com identidades sintéticas (29/10, 14 verificações); rotina de backup e restore só sintética no runner (`scheduled-backup-db.ts`); restauração de Storage de 29/10 (histórica) |
+| 3 | Qual restore falta | restore **atual** do backup da Production num banco isolado, conferido (journal, Auth, RLS, contagens) |
+| 4 | Risco próprio de 0169–0174 | as seis são **aditivas**: tabelas novas (0169, 0170, 0173), gatilhos e privilégios (0171, 0172, 0174), um índice único (0173). Tudo numa transação: falha no meio desfaz tudo |
+| 5 | Operações destrutivas | **nenhuma**: nenhum DROP, DELETE ou UPDATE de linha existente |
+| 6 | Alteração irreversível de dado existente | **nenhuma**. A 0171/0172 mudam o comportamento futuro (a trilha passa a recusar UPDATE/DELETE), sem mexer no que existe. A 0173 aborta sozinha se houver duplicidade, e a leitura de hoje deu 0 na Production |
+| 7 | Indisponibilidade por lock | limitada pelo migrador: lock 3 s, instrução 60 s, transação 120 s. Pior caso medido: ~3 s de fila na trilha, e o migrador desiste sem aplicar nada |
+| 8 | Risco financeiro ou clínico | nenhum direto: a Production tem 0 perfis TISS, 0 recursos de glosa e nenhuma clínica com o módulo. Nenhuma tabela financeira ou clínica muda |
+| 9 | Alternativa segura sem custo | **sem custo e sem dado real:** o ensaio completo em banco descartável no CI (7 provas de lock e recuperação + 9 da S6-A + 17 de glosas), mais o pré-voo só de leitura no dia. **Com dado real:** só numa máquina aprovada para dado real. Hoje não há nenhuma: o notebook está excluído desde 15/11, o Actions fica fora enquanto o repositório for público, e host novo é gasto não autorizado |
+| 10 | O gate exige restore físico | **não**: pede restaurar o backup **cifrado** (lógico) num banco descartável. Mas exige restaurar, e isso não está feito |
+
+**Ponto a corrigir antes da janela, qualquer que seja a escolha:** o `db:migrate:prod` grava o `pg_dump` cifrado na
+máquina onde roda. Se rodar no notebook, contraria a decisão de 15/11 (nenhum dump aqui). Defina a máquina do
+operador antes do GO.
+
+**Duas saídas, só suas (nenhuma está decidida):**
+
+- **B1 — cumprir o gate:** aprovar uma máquina para dado real, com o custo à vista antes, e fazer a restauração lógica
+  conferida antes da DDL (`docs/runbooks/disaster-recovery.md`, alternativa lógica).
+- **B2 — aceitar o risco residual só para 0169–0174,** com controles compensatórios: transação única com limites,
+  pré-voo só de leitura no dia (inclusive o backup físico do dia `COMPLETED`), reversão preferida por código
+  (promover de volta o deployment que estava no domínio, hoje `dpl_2x5E9jGY`), nenhuma DDL destrutiva e nenhuma migration de dado. A aceitação de 29/11 do release
+  comercial **não** se estende a isto: precisa de texto próprio.
+
+> **Texto, se escolher B2 (não assinado):** "Aceito, só para as migrations 0169–0174 do release TISS, aplicar a DDL
+> sem a restauração atual comprovada do backup, porque as seis são aditivas, não alteram dado existente, rodam numa
+> transação única com limites de lock e tempo e têm reversão por código. Exijo o pré-voo só de leitura no dia, com o
+> backup físico do dia COMPLETED, e a máquina do operador definida. A aceitação não vale para nenhuma outra migration."
+
+---
+
+## 8. Release TISS em etapas controladas (30/11, noite)
+
+| Etapa | O que é | Estado | Depende de |
+| --- | --- | --- | --- |
+| A — código inerte | promover um build da `main` com o código TISS presente e sem efeito | **pronta para decidir.** Conferido no código: perfil TISS desligado (nenhuma `TISS_*` na Production); módulo desligado em todas as clínicas e `convenios.available` desligado; entitlement no banco (`qoro_premium_denial`); selo S5 recusa sem o GO; deploy não roda migration; o código novo **degrada sem a 0173** (a tela avisa, a gravação recusa); a data da resposta ao recurso usa só o que existe em 0168; nada financeiro muda | GO de promoção |
+| B — schema TISS | aplicar **0169–0174** com `--expect-to 0174_hi_gloss_appeal_answer_date` | **preparada, não aplicada** (pré-voo, pós-voo e reversão em `liberacao-p15-8-p15-9.md` §0) | GO escrito da DDL com a data do dia, gate de backup (§7) e CI verde do SHA |
+| C — operação controlada | ligar o módulo para a clínica piloto | **bloqueada** | assinatura ativa com o módulo, P12.8 (§1 e §2.4), aviso de coleta do CPF, documentos registrados, perfil TISS ligado, operadora e homologação (B5), observabilidade |
+| D — auditoria S5 | ligar o selo das âncoras | **bloqueada** | `AUDIT_ANCHOR_SEAL_PRODUCTION_GO=release-tiss-AAAA-MM-DD`, **não configurada** |
+
+**Nenhuma clínica envia guia real por acidente:** o interruptor por clínica é do console da plataforma (super admin
+com TOTP), o banco recusa operação com o módulo desligado (0164), e o conector exige credencial da operadora
+cadastrada pela clínica.

@@ -1,0 +1,68 @@
+{
+ "mode": "post",
+ "at": "2026-11-30T21:43:45.018Z",
+ "checks": {
+  "ledger_175": true,
+  "ledger_0173_hash": true,
+  "ledger_0174_hash": true,
+  "objects_present": true,
+  "rls_forced_no_policy": true,
+  "app_roles_no_access": true,
+  "service_role_rw_no_delete": false,
+  "table_empty": true,
+  "counts_unchanged": true,
+  "refusals": true
+ },
+ "catalog": {
+  "led": {
+   "n": 175,
+   "last": "1796332973857"
+  },
+  "tail": [
+   {
+    "hash": "0a56585350f676423c49df1965ca31b3b2b53bc47ae02dcce05f351b2b14f999",
+    "created_at": "1796332973857"
+   },
+   {
+    "hash": "e09eddcb56d70863c1265e747870db66c246c77c285c8c99ce838b9368ef89ae",
+    "created_at": "1796246573857"
+   }
+  ],
+  "obj": {
+   "t": true,
+   "i": true,
+   "f": true,
+   "g": true
+  },
+  "dup": {
+   "grupos": 0
+  },
+  "cnt": {
+   "pp": 29,
+   "ap": 10,
+   "answered": 9
+  },
+  "sess": {
+   "longas_30s": 0,
+   "idle_in_tx": 0
+  },
+  "locks": {
+   "n": 0
+  },
+  "sec": {
+   "rls": true,
+   "force_rls": true,
+   "policies": 0,
+   "auth_select": false,
+   "anon_select": false,
+   "service_rw": true,
+   "service_delete": true,
+   "rows": 0
+  }
+ },
+ "refusals": {
+  "plaintext_cpf": "recusado (CHECK)",
+  "future_answer": "recusado (gatilho)"
+ },
+ "ok": false
+}

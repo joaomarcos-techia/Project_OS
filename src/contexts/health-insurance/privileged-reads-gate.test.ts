@@ -28,6 +28,9 @@ const AUDITED: Record<string, number> = {
   'src/contexts/health-insurance/billing-gap-candidates.ts': 3,
   // §2 e §3: a 3ª transação é a varredura do estorno externo (R54), que roda dentro dela.
   'src/app/api/cron/financial-reconcile/route.ts': 3,
+  // §6 documento do usuário (S6-A, 0173): gravar o CPF, situação por usuário, portão e máscara do suporte
+  // (prova: user-identity-documents-db.ts 9/9).
+  'src/contexts/health-insurance/internal/user-document-service.ts': 4,
 };
 
 /** Recebem a transação privilegiada do chamador (sem uso próprio), e também precisam estar na auditoria. */

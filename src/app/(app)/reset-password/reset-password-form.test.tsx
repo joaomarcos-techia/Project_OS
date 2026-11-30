@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({ resetPasswordAction: vi.fn() }));
 
 vi.mock('./actions', () => ({ resetPasswordAction: mocks.resetPasswordAction }));
 
+import { PasswordRevealPolicy } from '@/components/shared/password-reveal-policy';
+
 import { ResetPasswordForm } from './reset-password-form';
 
 afterEach(() => {
@@ -18,6 +20,16 @@ function passwordInput(): HTMLInputElement {
 }
 
 describe('ResetPasswordForm', () => {
+  it('requisito 43, perfil TISS ligado: sem o botão "Mostrar senha"; a senha fica sempre mascarada', () => {
+    render(
+      <PasswordRevealPolicy allowed={false}>
+        <ResetPasswordForm />
+      </PasswordRevealPolicy>,
+    );
+    expect(passwordInput().type).toBe('password');
+    expect(screen.queryByRole('button', { name: 'Mostrar senha' })).toBeNull();
+  });
+
   it('mostra e oculta a nova senha, como a tela de login', () => {
     render(<ResetPasswordForm />);
 

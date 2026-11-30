@@ -389,6 +389,11 @@ const config = [
       // permissão efetiva dessa pessoa (effective_permissions_v lê role_permissions, que
       // authenticated não vê) é conferida aqui, só leitura, escopo fixo usuário+clínica.
       'src/contexts/health-insurance/internal/delegation-permission.ts',
+      // S6-A (requisito 41 da ANS, 0173): `user_identity_documents` é só do service_role
+      // (RLS forçada sem política). Comando estreito: a action confere a permissão antes;
+      // tudo preso a clinicId + memberId, com a trilha na mesma transação. Mesma entrada
+      // da allowlist do arch:db-check.
+      'src/contexts/health-insurance/internal/user-document-service.ts',
       // I-11a (0042): auditoria de login roda por service_role (dbAdmin), não mais por
       // anon via PostgREST. record_login_attempt é SECURITY DEFINER (D9); dbAdmin tem
       // EXECUTE. Ponto ÚNICO e privilegiado — best-effort, nunca bloqueia o login.
