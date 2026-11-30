@@ -108,7 +108,12 @@ de pendentes quando houver). O botão do console da plataforma tinha o mesmo def
 - Snyk e Semgrep verdes;
 - provas sintéticas: o harness novo parou na lacuna de `profiles`, corrigida no commit seguinte.
 
-O resultado final está no PR #72.
+`760630a2` (sobre a `main` `3312223a`, depois do #71 comercial):
+- provas sintéticas **verdes**, incluindo o harness de fuso;
+- Snyk e Semgrep verdes;
+- CI com **878/879 arquivos**. O único que falha é `cadastro/plano/plan-selection-form.test.tsx`, comercial, que falha igual na própria `main` (run 46415994158). Avisei no #71.
+
+No Preview do `760630a2`, as 32 visitas da gestora não têm violação séria nem crítica no axe (botão "Menu" corrigido).
 
 ## 7. Segurança da sessão de trabalho
 
