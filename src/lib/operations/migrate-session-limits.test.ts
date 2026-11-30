@@ -81,7 +81,7 @@ describe('limites de sessão do migrador', () => {
 type Sql = Parameters<typeof migrateWithSessionLimits>[0];
 
 /** Conexão falsa: grava o que foi pedido; `ignoreSet` simula o pooler que não guarda SET de sessão. */
-function fakeSql(options: { ignoreSet?: boolean; version?: number }) {
+function fakeSql(options: { ignoreSet?: boolean; version?: number; prepare?: boolean }) {
   const calls: string[] = [];
   const state = new Map<string, string>([
     ['lock_timeout', '0'],
@@ -112,6 +112,7 @@ function fakeSql(options: { ignoreSet?: boolean; version?: number }) {
     return Promise.resolve([]);
   };
   const sql = Object.assign(tag, {
+    options: { prepare: options.prepare ?? false },
     unsafe: (text: string) => {
       calls.push(text);
       return Promise.resolve([]);
@@ -135,6 +136,14 @@ describe('migrateWithSessionLimits (fail-closed antes do migrador)', () => {
     ]) {
       expect(calls).toContain(`RESET ${name}`);
     }
+  });
+
+  it('recusa conexão com prepared statement (blocos com vários comandos falhariam no meio)', async () => {
+    const { sql, calls } = fakeSql({ prepare: true });
+    await expect(
+      migrateWithSessionLimits(sql, 'drizzle/migrations', PRODUCTION_MIGRATION_LIMITS),
+    ).rejects.toThrow(/prepare: false/u);
+    expect(calls).toHaveLength(0);
   });
 
   it('recusa limites incoerentes antes de qualquer conexão', async () => {

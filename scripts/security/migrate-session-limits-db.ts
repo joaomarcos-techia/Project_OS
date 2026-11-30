@@ -86,7 +86,7 @@ const { sql, url } = cluster;
 const holder = connectScratch(url, 1); // a transação longa (gravação aberta na trilha)
 const writer = connectScratch(url, 1); // a próxima gravação da aplicação
 const ddl = connectScratch(url, 1); // o pedido de lock SEM limite (contraprova)
-const migrator = connectScratch(url, 1); // a conexão única do db:migrate:prod
+const migrator = connectScratch(url, 1, { prepare: false }); // a conexão única do db:migrate:prod, como lá
 
 try {
   // ── 1. ponto de partida = Production hoje ─────────────────────────────────────────────────────────
@@ -128,6 +128,8 @@ try {
     await tx`lock table public.audit_events in row exclusive mode`;
     await new Promise<void>((r) => (releaseHolder = r));
   });
+  // Se uma prova falhar com a transação aberta, o `finally` fecha a conexão: a rejeição não pode esconder o erro real.
+  holderDone.catch(() => undefined);
   await sleep(200);
 
   /** A próxima gravação da aplicação, com os limites do runtime (0071): espera e resultado. */
@@ -186,7 +188,13 @@ try {
     () => ({ ok: true as const }),
     (error: unknown) => ({ ok: false as const, failure: describeMigrationFailure(error) }),
   );
-  await waitUntilLockWait(PRODUCTION_MIGRATION_LIMITS.applicationName);
+  // Se o migrador terminar sem chegar a esperar o lock, a prova falha com o motivo dele (não com um prazo genérico).
+  await Promise.race([
+    waitUntilLockWait(PRODUCTION_MIGRATION_LIMITS.applicationName),
+    attempt.then((o) => {
+      throw new Error(`o migrador terminou antes de esperar o lock da 0171: ${JSON.stringify(o)}`);
+    }),
+  ]);
   const behind = appWrite();
   const outcome = await attempt;
   const migratorMs = Math.round(performance.now() - t0);

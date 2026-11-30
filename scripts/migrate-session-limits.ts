@@ -14,6 +14,7 @@
  *    banco), são lidos de volta e conferidos (fail-closed se o pooler os ignorar) e saem com `RESET`
  *    no fim, com ou sem falha, antes de a conexão voltar ao pooler;
  *  - `lock_timeout` < `statement_timeout` < `transaction_timeout` (quando o servidor tem, PG ≥ 17);
+ *  - conexão com `prepare: false` (conferido): os blocos entre breakpoints podem ter vários comandos;
  *  - sem retry automático: uma falha devolve o erro com o código do Postgres e quem chamou decide;
  *  - a transação do migrador é única: lock negado ou tempo estourado desfaz TODAS as pendentes.
  *
@@ -155,6 +156,11 @@ export async function migrateWithSessionLimits(
   onLimits?: (applied: AppliedLimits) => void,
 ): Promise<{ applied: AppliedLimits; elapsedMs: number }> {
   assertSessionLimits(limits);
+  // Blocos de migration podem ter mais de um comando: com prepared statement (protocolo estendido) o Postgres recusa
+  // 'cannot insert multiple commands'. O db:migrate:prod e o dev-limited conectam com `prepare: false`; recusa o resto.
+  if ((sql as unknown as { options?: { prepare?: boolean } }).options?.prepare !== false) {
+    throw new Error('conexão do migrador precisa de prepare: false (blocos com vários comandos)');
+  }
   const [version] = await sql<{ v: number }[]>`
     select current_setting('server_version_num')::int v`;
   const serverVersionNum = version?.v ?? 0;

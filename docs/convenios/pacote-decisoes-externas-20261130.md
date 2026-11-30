@@ -4,8 +4,15 @@
 **Estado:** engenharia pronta para release; **TISS em Production = NO-GO** até o GO específico. Nada aqui é parecer
 jurídico, resposta da ANS ou homologação de operadora. Cada item diz o que já está provado e o que falta decidir.
 
-Estado lido em 30/11/2026, só leitura: `main` `f41a4b10`; `app.qoro.dev` `dpl_A26WSLDX…` (`dc094dcf`, comercial);
-ledger da Production com 169 linhas (última 0168); DEV com 173 (0172). PR #72 com os resíduos técnicos deste ciclo.
+Estado lido em 30/11/2026, só leitura (atualizado às 14h UTC):
+- `main` em `d475a3cd`;
+- `app.qoro.dev` em `dpl_A26WSLDX…` (`dc094dcf`, comercial);
+- ledger da Production com 169 linhas (última 0168); DEV com 173 (0172);
+- PR #72 com os resíduos técnicos e a segurança do release.
+
+**Como ler "§1–§2":** o §1 é a **S6**. O §2 traz as **três exceções da S9** (perguntas 1, 4 e 5 à ANS), cada uma
+agora com decisão e texto de aprovação próprios (§2.1 a §2.3). Não há uma "S9 §1" e uma "S9 §2" separadas: o
+relatório anterior se referia às seções deste pacote.
 
 ---
 
@@ -50,6 +57,72 @@ segue a minimização já aprovada (B6).
 > operou é inativado, nunca excluído; (6) a implementação fica no DEV até o release TISS, e o aviso ao usuário
 > sobre a coleta é aprovado antes da Production.
 
+### 1.1 Análise complementar (30/11, tarde)
+
+**Requisito (texto, Componente de Segurança e Privacidade 202511, requisito 41):** "toda pessoa usuária do sistema
+deverá ser vinculada minimamente a um documento de identificação pessoal unívoco [...] o sistema não deve permitir
+a associação de um mesmo documento de identificação a dois usuários no sistema."
+
+| Ponto | Exigência regulatória | Escolha de arquitetura |
+| --- | --- | --- |
+| Vincular cada usuário a um documento unívoco | **sim** (requisito 41) | qual documento: conselho para o profissional e CPF para os demais |
+| Não repetir o documento entre dois usuários | **sim, "no sistema"** | o escopo da unicidade (ver o achado abaixo) |
+| CPF de todos | **não** está escrito; o texto pede "documento unívoco" | descartado: o profissional já tem identidade por lei |
+| CPF do paciente | **fora** do requisito 41 (que trata de quem usa o sistema) | continua opcional |
+| Coleta fora das clínicas TISS | depende da pergunta 1 à ANS (§2.1) | só no alcance TISS |
+
+**Achado que muda o desenho (precisa da sua escolha):**
+- No modelo atual (ADR-032), cada login pertence a uma única clínica (`profiles.id = auth.users.id`, um
+  `clinic_id`).
+- Um profissional que atende em duas clínicas tem, portanto, **dois usuários** com o mesmo registro no conselho.
+  O índice atual também é por clínica (`profiles_clinic_crm_unique`).
+- A leitura literal do requisito ("dois usuários no sistema") não admite isso.
+
+| Opção | Atende o texto literal? | Efeito na clínica | Efeito técnico |
+| --- | --- | --- | --- |
+| **S6-A (recomendada agora):** unicidade entre os usuários **ativos da mesma clínica**; o profissional em duas clínicas fica com um usuário em cada, com o mesmo registro, como **exceção decidida** até a decomposição pessoa → vínculo da ADR-032 | **não** no caso multiclínica (exceção registrada) | nenhuma: o profissional entra nas duas | migration pequena (colunas do documento e índice por clínica) |
+| S6-B: unicidade na **plataforma inteira** já agora | sim | o profissional de duas clínicas é **bloqueado** no perfil TISS da segunda até a decomposição do modelo | índice global; fluxo de suporte para consolidar |
+| S6-C: decompor já pessoa → vínculo (um login, várias clínicas) | sim | nenhuma | mudança grande de identidade (ADR-032), fora do release |
+
+**Minimização (LGPD):**
+- O profissional não informa nada novo (conselho, número e UF já estão no perfil TISS).
+- O CPF só é coletado de quem não tem conselho, só nas clínicas TISS e com finalidade escrita (obrigação
+  regulatória, LGPD art. 7º, II).
+- Fica cifrado e é exibido mascarado (`***.***.***-12`) só a quem administra a clínica. Nunca vai para log,
+  telemetria ou URL, e não serve de identificador público.
+- A unicidade usa **HMAC com chave secreta**, não SHA simples: o espaço do CPF é pequeno, e um hash simples seria
+  revertido por força bruta.
+
+**Profissional × administrativo:**
+- O registro no conselho é dado público, consultável no conselho.
+- O CPF é dado pessoal com risco de fraude. Por isso só para quem não tem outro documento unívoco.
+
+**Implementação:**
+- **Ainda não feita.** O índice de unicidade depende da escolha S6-A/S6-B acima, e começar antes seria retrabalho
+  na migration.
+- Também entra numa migration nova, depois da 0172, cujo número precisa ser coordenado com as outras frentes, e
+  exige o aviso ao usuário aprovado.
+- **Logo depois da sua escolha:** migration candidata fora do journal, ensaio no cluster descartável (unicidade,
+  cifra, máscara, RLS, recusa de CPF inválido, nada em log) e E2E do convite e do perfil.
+- O release 0169–0172 **não depende disso**, porque o perfil TISS segue desligado na Production.
+
+**Texto para aprovação (S6, com a variante):**
+
+> Aprovo a decisão S6 assim: (1) nas clínicas no alcance do perfil de segurança TISS, cada usuário fica vinculado a
+> um documento unívoco: o profissional de saúde pelo registro no conselho (conselho, número e UF), e os demais
+> usuários pelo CPF, cifrado, exibido só mascarado a quem administra a clínica e guardado só para atender o
+> requisito 41 do Componente de Segurança e Privacidade do Padrão TISS; (2) **variante S6-A**: o mesmo documento
+> não pode estar ligado a dois usuários ativos da mesma clínica, e o profissional que atende em mais de uma clínica
+> fica com um usuário por clínica como exceção decidida até a decomposição pessoa → vínculo da ADR-032, pergunta
+> incluída na consulta à ANS; (3) fora do alcance TISS nenhum documento de usuário é coletado; (4) o CPF do
+> paciente continua opcional; (5) usuário que operou é inativado, nunca excluído; (6) a implementação fica no DEV
+> até o release TISS, e o aviso ao usuário sobre a coleta é aprovado antes da Production.
+
+(Para a variante S6-B, troque o item 2 por: "o mesmo documento não pode estar ligado a dois usuários ativos na
+plataforma; o profissional de mais de uma clínica só usa o perfil TISS em uma delas até a decomposição do modelo".)
+
+**Estado:** RECOMENDADA, não aprovada. Este pacote não registra aprovação sua.
+
 ---
 
 ## 2. As três perguntas residuais à ANS (1, 4 e 5)
@@ -80,20 +153,96 @@ fundador. Eu não tenho acesso nem autorização para protocolar.
 > exige impedir o uso de gerenciadores de senha do próprio usuário (por exemplo `autocomplete="off"`), ou é atendido
 > quando o sistema não memoriza, não lista e não exibe credenciais digitadas antes? (3) Requisito 77: a expressão
 > "algoritmo criptográfico no mínimo igual a 256 bits" se refere ao tamanho da saída do hash? Uma função de
-> derivação de senha adaptativa com sal (bcrypt, com custo adequado) atende o requisito?
+> derivação de senha adaptativa com sal (bcrypt, com custo adequado) atende o requisito? (4) Requisito 41, em
+> plataforma SaaS com várias clínicas: a vedação de associar "um mesmo documento de identificação a dois usuários
+> no sistema" vale por clínica (o ambiente de cada clínica) ou na plataforma inteira, quando o mesmo profissional
+> atende em duas clínicas com um usuário em cada?
+
+(O item 4 do formulário é novo, de 30/11 à tarde: veio da análise da S6, §1.1. As perguntas originais 1, 4 e 5
+seguem com o mesmo texto.)
 
 **Enquanto a ANS não responde (decisão do fundador):**
 
 - P12.8 fecha com o critério do plano: "decisões S1–S9 aprovadas e cada obrigatório atendido **ou com exceção
   decidida**". A resposta da ANS não é pré-requisito se o fundador aceitar as interpretações acima como exceção
   decidida, com o risco residual registrado.
-- **Texto para aprovação (exceções da S9):**
+- As três exceções agora têm decisão separada (§2.1 a §2.3). Você pode aprovar uma e recusar outra.
+- **Nenhuma das três cria privilégio, acesso ou permissão para alguém.** Todas tratam do alcance e da forma de
+  controles de autenticação.
 
-> Aprovo as interpretações das perguntas 1, 4 e 5 da S9 como exceções decididas, com o risco residual registrado
-> em `pacote-decisoes-externas-20261130.md` §2: perfil de usuário só nas clínicas com dado TISS e no suporte
-> nelas; gerenciadores de senha permitidos, sem memorização pelo Qoro; senhas no bcrypt do provedor. A consulta
-> é enviada à ANS pelo canal oficial, e cada resposta que divergir vira tarefa de correção antes de ampliar o
-> piloto.
+**Pesquisa de 30/11 (tarde), fontes oficiais da ANS:**
+- o Componente de Segurança e Privacidade vigente continua o **202511**;
+- o Organizacional é o **202609** (vigência a partir de 01/10/2026, implantação até 31/12/2026);
+- não há versão posterior nem resposta ou FAQ publicada sobre os requisitos 41, 43, 67, 77, 81, 82 e 83.
+- **Ausência de resposta não é autorização:** é interpretação técnica nossa, registrada como exceção decidida.
+
+### 2.1 Exceção S9-E1 — alcance dos requisitos de usuário (pergunta 1)
+
+| Dimensão | Avaliação |
+| --- | --- |
+| Regra original | o componente vale para "todos os sistemas e portais que tratam os dados que fazem parte do Padrão TISS" |
+| Exceção | os requisitos de usuário 67, 81, 82 e 83 (complexidade, expiração e histórico de senha, bloqueio por inatividade) valem para os usuários das clínicas com dado TISS e para o suporte nelas, e não para clínicas sem nenhum dado TISS. Os requisitos de sistema valem na plataforma inteira |
+| Necessidade | operacional: expiração de senha e bloqueio por inatividade em clínicas sem convênio trazem atrito sem proteger dado TISS, e o NIST SP 800-63B desaconselha expiração periódica |
+| Segurança | as demais defesas valem para todos: limite de tentativas, MFA disponível, sessão revogável e trilha |
+| LGPD | neutra (não coleta nada) |
+| Risco | a ANS ler "a plataforma inteira" |
+| Auditoria | o alcance é decidido pelo DADO (`tiss-scope.ts`): a clínica entra sozinha ao ter o primeiro dado TISS, sem passo manual que possa esquecer |
+| Reversão | **imediata:** o modo `platform` está pronto e desligado |
+| Alternativa mais restritiva | ligar o modo `platform` já. É possível, com atrito para quem não usa convênio |
+| Revogação | resposta divergente da ANS, ou exigência de operadora em contrato |
+
+**Recomendação:** aprovar.
+
+> **Texto (S9-E1):** Aprovo como exceção decidida que os requisitos de usuário 67, 81, 82 e 83 do Componente de
+> Segurança e Privacidade valham para os usuários das clínicas com dado TISS e para o suporte nelas, com o alcance
+> decidido pelo dado (`tiss-scope.ts`), e que os requisitos de sistema valham na plataforma inteira. Se a ANS
+> responder que valem para todos, o modo `platform` é ligado antes de ampliar o piloto.
+
+### 2.2 Exceção S9-E4 — gerenciadores de senha (pergunta 4, requisito 43)
+
+| Dimensão | Avaliação |
+| --- | --- |
+| Regra original | a interface "deve impedir a memorização e a visualização de dados anteriores (lista de logins já digitados, lembrança automática de senhas associadas a um login)" |
+| Exceção | o Qoro não memoriza, não lista e não exibe credenciais: a senha é mascarada e sai do campo depois do erro (3 testes). O gerenciador de senhas **da própria pessoa** é permitido (`autocomplete="current-password"`) |
+| Necessidade | segurança: gerenciador favorece senha forte e única (NIST SP 800-63B-4); acessibilidade: WCAG 2.1, 1.3.5 |
+| Segurança | `autocomplete="off"` não daria controle real, porque os navegadores o ignoram em campos de login (MDN) |
+| LGPD | neutra |
+| Risco | um auditor ler o texto ao pé da letra |
+| Auditoria | os testes de componente comprovam o comportamento |
+| Reversão | trivial: um atributo |
+| Alternativa mais restritiva | `autocomplete="off"`: mais restritiva no papel, sem efeito prático e pior para a segurança da senha |
+| Revogação | resposta divergente da ANS |
+
+**Recomendação:** aprovar.
+
+> **Texto (S9-E4):** Aprovo como exceção decidida que o requisito 43 seja atendido pelo Qoro não memorizar, não
+> listar e não exibir credenciais digitadas antes, permitindo o gerenciador de senhas da própria pessoa. Se a ANS
+> exigir o bloqueio do gerenciador, o atributo é trocado antes de ampliar o piloto.
+
+### 2.3 Exceção S9-E5 — armazenamento de senha (pergunta 5, requisito 77)
+
+| Dimensão | Avaliação |
+| --- | --- |
+| Regra original | "a senha deve ser armazenada [...] codificada por algoritmo criptográfico no mínimo igual a 256 bits" |
+| Exceção | as senhas de login ficam no Supabase Auth, com **bcrypt** (função adaptativa com sal; saída de 184 bits). O histórico de senhas da S4 já usa scrypt com saída de 256 bits |
+| Necessidade | técnica: o provedor de autenticação gerenciado define o algoritmo; trocar exigiria migrar a autenticação |
+| Segurança | bcrypt com custo adequado é recomendado pela OWASP para senha; o que protege senha é o custo adaptativo e o sal, não o tamanho da saída. Há ainda limite de tentativas, MFA e trilha. **Ressalva honesta:** bcrypt não está na lista de funções aprovadas do NIST (que cita PBKDF2/Balloon) |
+| LGPD | neutra |
+| Risco | **médio na leitura regulatória:** se "256 bits" for o tamanho da saída, o bcrypt não atende, e a correção tem custo alto e reversão baixa |
+| Auditoria | o algoritmo do provedor é documentado |
+| Alternativa mais restritiva | migrar a autenticação para outra solução (argon2id/scrypt de 256 bits): projeto grande, fora do release |
+| Revogação | resposta divergente da ANS, que abre um projeto de migração de autenticação antes de ampliar o piloto |
+
+**Recomendação:** aprovar **com prazo**: a consulta à ANS precisa ser enviada antes de ampliar o piloto além da
+primeira clínica.
+
+> **Texto (S9-E5):** Aprovo como exceção decidida manter as senhas de login no bcrypt do provedor de autenticação,
+> com o histórico da S4 em scrypt de 256 bits, enquanto a ANS não responde à pergunta sobre o requisito 77. A
+> consulta é enviada antes de ampliar o piloto além da primeira clínica, e uma resposta que exija saída de 256 bits
+> abre o projeto de migração da autenticação antes dessa ampliação.
+
+**Estado das três:** RECOMENDADAS, não aprovadas. A consulta está pronta e não foi enviada: o protocolo exige
+identificar a empresa, então o envio é seu.
 
 ---
 
@@ -228,7 +377,21 @@ O pacote está em `liberacao-p15-8-p15-9.md`, com a seção de 30/11. Resumo dos
    - Revogue o Personal Token criado em 29/11 (alerts:read/write, org:read, project:read).
    - Resolva o issue sintético `7873329968`.
    - Não toque nos alertas válidos.
-3. **Firewall da Vercel, regra `rate-limit-login` (decisão sua; não alterei):**
+3. **Firewall da Vercel, regra `rate-limit-login`: APLICADO em 30/11 14:20Z, com o GO de correção segura do
+   firewall dado no mesmo dia (versão 6).**
+   - **Agora:** conta só POST em `/login` (envio da credencial e "esqueci a senha") e em `/login/mfa` (código do
+     segundo fator). Continua em 20 por minuto por IP, com negação, em todos os ambientes.
+   - **Verificado:**
+     - antes, o 21º GET da tela já levava 403;
+     - depois, 30 GETs no Preview e 25 na Production deram 200;
+     - o 21º POST ainda leva 403;
+     - 5 logins reais seguidos da mesma conta, com a barra da Vercel ligada, sem nenhum 403;
+     - a 6ª tentativa foi recusada pelo limitador do próprio Qoro (5 por e-mail em 15 min), que não mudou.
+   - **Mensagem:** a tela de login nunca é bloqueada. Se o envio for negado, a pessoa vê "Não conseguimos concluir
+     a entrada agora", com o que fazer (`login/error.tsx`, no #72).
+   - **Reversão:** reaplicar a versão 5, guardada fora do repositório (regra com caminho começando em `/login`,
+     qualquer método).
+   - Texto original da proposta, mantido como histórico:
    - **Hoje:** nega com 403 tudo que começa com `/login` acima de 20 requisições por minuto por IP: página, RSC,
      redirecionamentos e o POST. Por isso o 4º login seguido dos E2E caía na página genérica "This request was
      blocked".
@@ -241,7 +404,25 @@ O pacote está em `liberacao-p15-8-p15-9.md`, com a seção de 30/11. Resumo dos
 
      > Autorizo mudar a condição da regra `rate-limit-login` do firewall da Vercel para "método POST e caminho
      > `/login`", mantendo 20 por minuto por IP e a negação.
-4. **Segredo de bypass dos Previews (`VERCEL_AUTOMATION_BYPASS_SECRET`):**
+4. **Segredo de bypass dos Previews (`VERCEL_AUTOMATION_BYPASS_SECRET`): ROTACIONADO em 30/11 13:58Z, com o GO de
+   rotação coordenada.**
+   - **Feito:**
+     - chave nova gerada pela API oficial e marcada como a variável dos deploys;
+     - a variável homônima definida à mão (sensível, Preview) foi atualizada;
+     - o secret `PREVIEW_E2E_BYPASS` do GitHub foi atualizado;
+     - o `.env.local` do repositório principal foi atualizado.
+   - **Prova:** a chave antiga foi revogada e conferida: dá 302 (login da Vercel) nos Previews do TISS e do
+     comercial, e a nova dá 200.
+   - **Exposição:** a chave antiga nunca foi versionada (nenhum commit em nenhuma ref). Estava em dois transcripts
+     locais de sessões anteriores, em traces locais de 15/11 da frente de UI e em três arquivos do meu scratchpad,
+     que apaguei. Os demais ficaram, porque guardam uma chave que já não vale.
+   - **Previews já construídos:** guardam o valor antigo no runtime. Um callback de pagamento num Preview antigo
+     deixa de passar pela proteção. Quem precisar disso gera um deploy novo. O operador da AbacatePay lê a chave
+     da API da Vercel e já pega a nova.
+   - **Alternativa avaliada:** o "Trusted Sources" (OIDC de curta duração, todos os planos, sem custo) serve ao
+     workflow do GitHub, mas não aos webhooks de pagamento nem às execuções locais. Não elimina a chave longa. Fica
+     como melhoria.
+   - Registro anterior, mantido como histórico:
    - **O que houve:** o valor apareceu no meu terminal local ao ler um trace do Playwright (30/11). Não foi
      versionado nem enviado a nenhum serviço externo, e os traces foram apagados.
    - **Por que não rotacionei:** ele só abre Previews ligados ao DEV, mas é compartilhado com o CI das outras
