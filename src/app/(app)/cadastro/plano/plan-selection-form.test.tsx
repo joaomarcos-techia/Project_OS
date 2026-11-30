@@ -12,6 +12,7 @@ const assignMock = vi.fn<(url: string | URL) => void>();
 const ESSENTIAL_ID = '22222222-2222-4222-8222-222222222222';
 const COMPLETE_ID = '33333333-3333-4333-8333-333333333333';
 const CONSULTORIO_2026_ID = '44444444-4444-4444-8444-444444444444';
+const ACTIVE_TRIAL_END = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 const STATE: SignupPlanState = {
   status: 'email_verified',
   rowVersion: 7,
@@ -78,7 +79,7 @@ describe('seleção de plano O-4', () => {
           signupFlow: 'trial_first',
           selectedPlanId: CONSULTORIO_2026_ID,
           trialDays: 14,
-          offerTrialEndsAt: '2026-11-30T12:00:00.000Z',
+          offerTrialEndsAt: ACTIVE_TRIAL_END,
           plans: [
             {
               id: CONSULTORIO_2026_ID,
@@ -110,7 +111,7 @@ describe('seleção de plano O-4', () => {
           signupFlow: 'trial_first',
           selectedPlanId: CONSULTORIO_2026_ID,
           trialDays: 14,
-          offerTrialEndsAt: '2026-11-30T12:00:00.000Z',
+          offerTrialEndsAt: ACTIVE_TRIAL_END,
           plans: [
             {
               id: CONSULTORIO_2026_ID,
