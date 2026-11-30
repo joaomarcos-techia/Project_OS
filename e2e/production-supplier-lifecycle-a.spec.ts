@@ -3,6 +3,8 @@ import { createServerClient as createSsrClient } from '@supabase/ssr';
 import { config as loadDotenv } from 'dotenv';
 import postgres from 'postgres';
 
+import { guardProtectedTrails } from '../src/lib/db/protected-trail-guard';
+
 loadDotenv({ path: '.env.local' });
 
 const authorized = process.env.E2E_PRODUCTION_SUPPLIER_LIFECYCLE === 'ALLOW_SYNTHETIC_CLINIC_A';
@@ -90,7 +92,9 @@ test.describe('produção: fornecedores financeiros na Clínica A', () => {
     }
 
     const { databaseUrl } = productionConfig();
-    const sql = postgres(databaseUrl, { max: 4, ssl: 'require', prepare: false });
+    const sql = guardProtectedTrails(
+      postgres(databaseUrl, { max: 4, ssl: 'require', prepare: false }),
+    );
     const ownerContext = await browser.newContext({ baseURL: baseUrl });
     const financialContext = await browser.newContext({ baseURL: baseUrl });
     const tenantBContext = await browser.newContext({ baseURL: baseUrl });
@@ -370,13 +374,13 @@ test.describe('produção: fornecedores financeiros na Clínica A', () => {
             `;
             const targetIds = targets.map(({ id }) => id);
             const patterns = targetIds.map((id) => `%${id}%`);
-            const removedAudit = await tx<{ id: string }[]>`
-              delete from audit_events
+            // Trilha append-only (0171, ANS 58/85): não se apaga; só se conta o que esta execução deixou.
+            const retainedAudit = await tx<{ id: string }[]>`
+              select id::text from audit_events
                where clinic_id = ${clinicId!}::uuid
                  and (resource_id = any(${targetIds}::text[])
                       or coalesce(before::text, '') like ${`%${marker}%`}
                       or coalesce(after::text, '') like ${`%${marker}%`})
-              returning id::text
             `;
             const removedIdempotency = await tx<{ key: string }[]>`
               delete from idempotency_keys
@@ -408,14 +412,18 @@ test.describe('produção: fornecedores financeiros na Clínica A', () => {
             `;
             return {
               removed: {
-                audit: removedAudit.length,
+                auditRetained: retainedAudit.length,
                 idempotency: removedIdempotency.length,
                 suppliers: removedSuppliers.length,
               },
               remaining,
             };
           });
-          expect(cleanup.remaining).toEqual({ suppliers: 0, audit: 0, idempotency: 0 });
+          expect(cleanup.remaining).toEqual({
+            suppliers: 0,
+            audit: expect.any(Number),
+            idempotency: 0,
+          });
           console.log(`[supplier-lifecycle-a-cleanup] ${JSON.stringify(cleanup)}`);
         }
       } finally {

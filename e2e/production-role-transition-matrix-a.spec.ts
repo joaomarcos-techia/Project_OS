@@ -5,6 +5,8 @@ import { createServerClient as createSsrClient } from '@supabase/ssr';
 import { config as loadDotenv } from 'dotenv';
 import postgres from 'postgres';
 
+import { guardProtectedTrails } from '../src/lib/db/protected-trail-guard';
+
 loadDotenv({ path: '.env.local' });
 
 const authorized = process.env.E2E_PRODUCTION_ROLE_MATRIX === 'ALLOW_SYNTHETIC_CLINIC_A';
@@ -172,7 +174,9 @@ test.describe('produção: matriz de transições de role na Clínica A', () => 
       cookies: { getAll: () => [], setAll: () => undefined },
       auth: { autoRefreshToken: false, persistSession: false },
     });
-    const sql = postgres(databaseUrl, { max: 2, ssl: 'require', prepare: false });
+    const sql = guardProtectedTrails(
+      postgres(databaseUrl, { max: 2, ssl: 'require', prepare: false }),
+    );
     const runId = String(Date.now()).slice(-10);
     const memberName = `[E2E-ROLE-MATRIX-A-${runId}] Colaborador`;
     const [ownerLocal, ownerDomain] = ownerEmail.toLowerCase().split('@');
@@ -380,20 +384,20 @@ test.describe('produção: matriz de transições de role na Clínica A', () => 
                         or response::text like ${`%${memberEmail}%`})
                 returning key
               `;
-              const removedAudit = await tx<{ id: string }[]>`
-                delete from audit_events
+              // Trilha append-only (0171, ANS 58/85): não se apaga; só se conta o que esta execução deixou.
+              const retainedAudit = await tx<{ id: string }[]>`
+                select id::text from audit_events
                  where clinic_id = ${clinicId!}::uuid
                    and (resource_id = ${cleanupMemberId}
                         or coalesce(before::text, '') like ${`%${memberName}%`}
                         or coalesce(after::text, '') like ${`%${memberName}%`}
                         or coalesce(before::text, '') like ${`%${memberEmail}%`}
                         or coalesce(after::text, '') like ${`%${memberEmail}%`})
-                returning id::text
               `;
               return {
                 outbox: removedOutbox.length,
                 idempotency: removedIdempotency.length,
-                audit: removedAudit.length,
+                auditRetained: retainedAudit.length,
               };
             });
             const removed = await admin.auth.admin.deleteUser(cleanupMemberId);
@@ -411,7 +415,7 @@ test.describe('produção: matriz de transições de role na Clínica A', () => 
                       and resource_id = ${cleanupMemberId}) audit
               `;
             });
-            expect(remaining).toEqual({ profiles: 0, outbox: 0, audit: 0 });
+            expect(remaining).toEqual({ profiles: 0, outbox: 0, audit: expect.any(Number) });
             console.log(
               `[role-transition-matrix-a-cleanup] ${JSON.stringify({ ...cleanup, remaining })}`,
             );

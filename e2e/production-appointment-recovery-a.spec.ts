@@ -5,6 +5,8 @@ import { createServerClient as createSsrClient } from '@supabase/ssr';
 import { config as loadDotenv } from 'dotenv';
 import postgres from 'postgres';
 
+import { guardProtectedTrails } from '../src/lib/db/protected-trail-guard';
+
 loadDotenv({ path: '.env.local' });
 
 const authorized = process.env.E2E_PRODUCTION_APPOINTMENT_RECOVERY === 'ALLOW_SYNTHETIC_CLINIC_A';
@@ -216,7 +218,9 @@ test.describe('produção: recuperação de agenda na Clínica A', () => {
     }
 
     const { databaseUrl } = productionConfig();
-    const sql = postgres(databaseUrl, { max: 3, ssl: 'require', prepare: false });
+    const sql = guardProtectedTrails(
+      postgres(databaseUrl, { max: 3, ssl: 'require', prepare: false }),
+    );
     const runId = String(Date.now()).slice(-10);
     const marker = `[E2E-RECOVERY-A-${runId}]`;
     const patientName = `${marker} Paciente`;
@@ -818,14 +822,14 @@ test.describe('produção: recuperação de agenda na Clínica A', () => {
                  where clinic_id = ${clinicId!}::uuid and period_yyyymm = ${period}
               `;
             }
-            const removedAudit = await tx<{ id: string }[]>`
-              delete from audit_events
+            // Trilha append-only (0171, ANS 58/85): não se apaga; só se conta o que esta execução deixou.
+            const retainedAudit = await tx<{ id: string }[]>`
+              select id::text from audit_events
                where clinic_id = ${clinicId!}::uuid
                  and created_at >= ${startedAt}::timestamptz
                  and (resource_id = any(${allResourceIds}::text[])
                       or coalesce(before::text, '') like ${`%${marker}%`}
                       or coalesce(after::text, '') like ${`%${marker}%`})
-              returning id::text
             `;
             const removedIdempotency = await tx<{ key: string }[]>`
               delete from idempotency_keys
@@ -865,7 +869,7 @@ test.describe('produção: recuperação de agenda na Clínica A', () => {
             return {
               outbox: removedOutbox.length,
               ledger: removedLedger.length,
-              audit: removedAudit.length,
+              auditRetained: retainedAudit.length,
               idempotency: removedIdempotency.length,
               prontuarios: removedProntuarios.length,
               appointments: removedAppointments.length,
@@ -900,16 +904,16 @@ test.describe('produção: recuperação de agenda na Clínica A', () => {
             const cleanupAppointmentIds = [scheduledAppointmentId, walkInAppointmentId].filter(
               (id): id is string => Boolean(id),
             );
-            const removedRoleAudit = attendantId
-              ? await tx<{ id: string }[]>`
-                  delete from audit_events
+            const retainedRoleAudit = attendantId
+              ? // Trilha append-only (0171, ANS 58/85): não se apaga; só se conta o que esta execução deixou.
+                await tx<{ id: string }[]>`
+                  select id::text from audit_events
                    where clinic_id = ${clinicId!}::uuid
                      and resource_id = ${attendantId}
                      and action = 'internal.user.role_changed'
                      and created_at >= ${startedAt}::timestamptz
                      and before ->> 'role' in ('attendant', 'doctor')
                      and after ->> 'role' in ('attendant', 'doctor')
-                  returning id::text
                 `
               : [];
             const [remaining] = await tx<
@@ -942,7 +946,7 @@ test.describe('produção: recuperação de agenda na Clínica A', () => {
                   and created_at >= ${startedAt}::timestamptz) role_audit,
                 coalesce((select role::text from profiles where id = ${attendantId ?? null}::uuid), 'missing') attendant_role
             `;
-            return { removedRoleAudit: removedRoleAudit.length, remaining };
+            return { retainedRoleAudit: retainedRoleAudit.length, remaining };
           });
           expect(finalCleanup.remaining).toEqual({
             patients: 0,
@@ -952,7 +956,7 @@ test.describe('produção: recuperação de agenda na Clínica A', () => {
             outbox: 0,
             ledger: 0,
             availability: 0,
-            role_audit: 0,
+            role_audit: expect.any(Number),
             attendant_role: 'attendant',
           });
           console.log(

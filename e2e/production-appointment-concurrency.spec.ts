@@ -3,6 +3,8 @@ import { createServerClient as createSsrClient } from '@supabase/ssr';
 import { config as loadDotenv } from 'dotenv';
 import postgres from 'postgres';
 
+import { guardProtectedTrails } from '../src/lib/db/protected-trail-guard';
+
 loadDotenv({ path: '.env.local' });
 
 const authorized =
@@ -128,7 +130,9 @@ test.describe('produção: concorrência de agenda', () => {
     const databaseUrl = process.env.DATABASE_URL_PROD;
     if (!databaseUrl) throw new Error('DATABASE_URL_PROD ausente.');
 
-    const sql = postgres(databaseUrl, { max: 2, ssl: 'require', prepare: false });
+    const sql = guardProtectedTrails(
+      postgres(databaseUrl, { max: 2, ssl: 'require', prepare: false }),
+    );
     const context = await browser.newContext({ baseURL: baseUrl });
     const setupPage = await context.newPage();
     const runId = String(Date.now()).slice(-10);
@@ -383,13 +387,13 @@ test.describe('produção: concorrência de agenda', () => {
                  and period_yyyymm = ${period}
             `;
           }
-          const removedAudit = await tx<{ id: string }[]>`
-            delete from audit_events
+          // Trilha append-only (0171, ANS 58/85): não se apaga; só se conta o que esta execução deixou.
+          const retainedAudit = await tx<{ id: string }[]>`
+            select id::text from audit_events
              where clinic_id = ${clinicId!}::uuid
                and action in ('patient.core.created', 'procedure.created', 'scheduling.appointment.created')
                and (after ->> 'id' = any(${allResourceIds}::text[])
                     or resource_id = any(${allResourceIds}::text[]))
-            returning id::text
           `;
           const removedIdempotency = await tx<{ key: string }[]>`
             delete from idempotency_keys
@@ -444,7 +448,7 @@ test.describe('produção: concorrência de agenda', () => {
           return {
             outbox: removedOutbox.length,
             ledger: removedLedger.length,
-            audit: removedAudit.length,
+            auditRetained: retainedAudit.length,
             idempotency: removedIdempotency.length,
             appointments: removedAppointments.length,
             procedures: removedProcedures.length,

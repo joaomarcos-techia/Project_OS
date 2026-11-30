@@ -10,6 +10,8 @@ import { createServerClient as createSsrClient } from '@supabase/ssr';
 import { config as loadDotenv } from 'dotenv';
 import postgres from 'postgres';
 
+import { guardProtectedTrails } from '../src/lib/db/protected-trail-guard';
+
 loadDotenv({ path: '.env.local' });
 
 const authorized = process.env.E2E_PRODUCTION_CONVERSATION_HANDOFF === 'ALLOW_SYNTHETIC_CLINIC_A';
@@ -107,7 +109,9 @@ test.describe('produção: handoff humano de conversa sintética na Clínica A',
     process.env.DATABASE_URL_DEV = process.env.DATABASE_URL_PROD;
     const { encryptForTenant, hashForLookup } = await import('../src/lib/crypto');
     const { databaseUrl } = productionConfig();
-    const sql = postgres(databaseUrl, { max: 3, ssl: 'require', prepare: false });
+    const sql = guardProtectedTrails(
+      postgres(databaseUrl, { max: 3, ssl: 'require', prepare: false }),
+    );
     const ownerContext = await browser.newContext({ baseURL: baseUrl });
     const attendantContext = await browser.newContext({ baseURL: baseUrl });
     const ownerPage = await ownerContext.newPage();
@@ -300,9 +304,10 @@ test.describe('produção: handoff humano de conversa sintética na Clínica A',
           const testConversationId = conversationId;
           const cleanup = await sql.begin(async (tx) => {
             await tx.unsafe('RESET ROLE');
-            const removedAudit = await tx<{ id: string }[]>`
-              delete from audit_events where clinic_id=${testClinicId}::uuid
-                and resource_id=${testConversationId} returning id::text
+            // Trilha append-only (0171, ANS 58/85): não se apaga; só se conta o que esta execução deixou.
+            const retainedAudit = await tx<{ id: string }[]>`
+              select id::text from audit_events where clinic_id=${testClinicId}::uuid
+                and resource_id=${testConversationId}
             `;
             const removedIdempotency = await tx<{ key: string }[]>`
               delete from idempotency_keys where clinic_id=${testClinicId}::uuid
@@ -335,7 +340,7 @@ test.describe('produção: handoff humano de conversa sintética na Clínica A',
             `;
             return {
               removed: {
-                audit: removedAudit.length,
+                auditRetained: retainedAudit.length,
                 idempotency: removedIdempotency.length,
                 conversations: removedConversation.length,
               },
@@ -346,7 +351,7 @@ test.describe('produção: handoff humano de conversa sintética na Clínica A',
             conversations: 0,
             handoffs: 0,
             messages: 0,
-            audit: 0,
+            audit: expect.any(Number),
             idempotency: 0,
             outbox: 0,
           });

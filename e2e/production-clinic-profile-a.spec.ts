@@ -3,6 +3,8 @@ import { createServerClient as createSsrClient } from '@supabase/ssr';
 import { config as loadDotenv } from 'dotenv';
 import postgres from 'postgres';
 
+import { guardProtectedTrails } from '../src/lib/db/protected-trail-guard';
+
 loadDotenv({ path: '.env.local' });
 
 const authorized = process.env.E2E_PRODUCTION_CLINIC_PROFILE === 'ALLOW_SYNTHETIC_CLINIC_A';
@@ -129,7 +131,9 @@ test.describe('produção: perfil da Clínica A', () => {
     }
 
     const { databaseUrl } = productionConfig();
-    const sql = postgres(databaseUrl, { max: 3, ssl: 'require', prepare: false });
+    const sql = guardProtectedTrails(
+      postgres(databaseUrl, { max: 3, ssl: 'require', prepare: false }),
+    );
     const firstContext = await browser.newContext({ baseURL: baseUrl });
     const secondContext = await browser.newContext({ baseURL: baseUrl });
     const doctorContext = await browser.newContext({ baseURL: baseUrl });
@@ -148,12 +152,12 @@ test.describe('produção: perfil da Clínica A', () => {
     let clinicId: string | undefined;
     let ownerId: string | undefined;
 
+    // Restaura o perfil da Clínica A campo a campo. O `updated_at` avança (o gatilho da tabela roda): voltar o
+    // relógio pedia o modo réplica da sessão, que desliga gatilhos na Production, e a trava recusa.
+    // As comparações da Clínica A ignoram só esse campo; a Clínica B, que não é tocada, continua idêntica.
     const restoreExact = async (): Promise<void> => {
       if (!baseline) return;
       const snapshot = baseline;
-      if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{1,6}\+00$/u.test(snapshot.updated_at)) {
-        throw new Error('Timestamp original da clínica tem formato inesperado.');
-      }
       await sql.begin(async (tx) => {
         await tx.unsafe('RESET ROLE');
         await tx`
@@ -164,12 +168,12 @@ test.describe('produção: perfil da Clínica A', () => {
             status=${snapshot.status}::clinic_status, timezone=${snapshot.timezone}
           where id=${snapshot.id}::uuid
         `;
-        await tx.unsafe("SET LOCAL session_replication_role = 'replica'");
-        await tx.unsafe(
-          `update clinics set updated_at='${snapshot.updated_at}'::timestamptz where id=$1::uuid`,
-          [snapshot.id],
-        );
       });
+    };
+    const withoutClock = (row: ClinicRow | undefined) => {
+      if (!row) return row;
+      const { updated_at: _clock, ...profile } = row;
+      return profile;
     };
 
     try {
@@ -327,7 +331,7 @@ test.describe('produção: perfil da Clínica A', () => {
       });
       const restoredA = restored?.id === clinicABaseline.id ? restored : tenantBAfter;
       const unchangedB = restored?.id === clinicBBaseline.id ? restored : tenantBAfter;
-      expect(restoredA).toEqual(clinicABaseline);
+      expect(withoutClock(restoredA)).toEqual(withoutClock(clinicABaseline));
       expect(unchangedB).toEqual(clinicBBaseline);
 
       console.log(
@@ -356,11 +360,11 @@ test.describe('produção: perfil da Clínica A', () => {
         if (baseline && tenantBBaseline) {
           const cleanup = await sql.begin(async (tx) => {
             await tx.unsafe('RESET ROLE');
-            const removedAudit = await tx<{ id: string }[]>`
-              delete from audit_events where clinic_id=${baseline!.id}::uuid
+            // Trilha append-only (0171, ANS 58/85): não se apaga; só se conta o que esta execução deixou.
+            const retainedAudit = await tx<{ id: string }[]>`
+              select id::text from audit_events where clinic_id=${baseline!.id}::uuid
                 and action='tenancy.clinic.profile_updated'
                 and (before->>'cnes' like ${`${marker}%`} or after->>'cnes' like ${`${marker}%`})
-              returning id::text
             `;
             const clinics = await tx<ClinicRow[]>`
               select id::text, nome, endereco, telefone, cnpj_encrypted, cnpj_hash, cnes,
@@ -372,16 +376,18 @@ test.describe('produção: perfil da Clínica A', () => {
                 and action='tenancy.clinic.profile_updated'
                 and (before->>'cnes' like ${`${marker}%`} or after->>'cnes' like ${`${marker}%`})
             `;
-            return { removedAudit: removedAudit.length, clinics, remaining };
+            return { retainedAudit: retainedAudit.length, clinics, remaining };
           });
-          expect(cleanup.clinics.find(({ id }) => id === baseline!.id)).toEqual(baseline);
+          expect(withoutClock(cleanup.clinics.find(({ id }) => id === baseline!.id))).toEqual(
+            withoutClock(baseline),
+          );
           expect(cleanup.clinics.find(({ id }) => id === tenantBBaseline!.id)).toEqual(
             tenantBBaseline,
           );
-          expect(cleanup.remaining).toEqual({ audit: 0 });
+          expect(cleanup.remaining).toEqual({ audit: expect.any(Number) });
           console.log(
             `[clinic-profile-a-cleanup] ${JSON.stringify({
-              removedAudit: cleanup.removedAudit,
+              retainedAudit: cleanup.retainedAudit,
               remainingAudit: cleanup.remaining?.audit,
               clinicARestored: true,
               tenantBUnchanged: true,

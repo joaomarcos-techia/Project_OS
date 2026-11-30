@@ -3,6 +3,8 @@ import { createServerClient as createSsrClient } from '@supabase/ssr';
 import { config as loadDotenv } from 'dotenv';
 import postgres from 'postgres';
 
+import { guardProtectedTrails } from '../src/lib/db/protected-trail-guard';
+
 loadDotenv({ path: '.env.local' });
 
 const authorized = process.env.E2E_PRODUCTION_LGPD_LIFECYCLE === 'ALLOW_DESTRUCTIVE_CLINIC_A';
@@ -137,7 +139,9 @@ test.describe('produção: ciclo LGPD destrutivo completo na Clínica A', () => 
     const databaseUrl = process.env.DATABASE_URL_PROD;
     if (!databaseUrl) throw new Error('DATABASE_URL_PROD ausente.');
 
-    const sql = postgres(databaseUrl, { max: 2, ssl: 'require', prepare: false });
+    const sql = guardProtectedTrails(
+      postgres(databaseUrl, { max: 2, ssl: 'require', prepare: false }),
+    );
     const ownerContext = await browser.newContext({ baseURL: baseUrl });
     const doctorContext = await browser.newContext({ baseURL: baseUrl });
     const ownerPage = await ownerContext.newPage();
@@ -606,8 +610,9 @@ test.describe('produção: ciclo LGPD destrutivo completo na Clínica A', () => 
                and payload ->> 'patientId' = any(${patientIds}::text[])
             returning id::text
           `;
-          const audits = await tx<{ id: string }[]>`
-            delete from audit_events
+          // Trilha append-only (0171, ANS 58/85): não se apaga; só se conta o que esta execução deixou.
+          const retainedAudits = await tx<{ id: string }[]>`
+            select id::text from audit_events
              where clinic_id = ${clinicId!}::uuid
                and (resource_id = any(${[
                  ...patientIds,
@@ -615,7 +620,6 @@ test.describe('produção: ciclo LGPD destrutivo completo na Clínica A', () => 
                ]}::text[])
                  or coalesce(before::text, '') like ${`%${marker}%`}
                  or coalesce(after::text, '') like ${`%${marker}%`})
-            returning id::text
           `;
           const idempotency =
             idempotencyKeys.length > 0
@@ -693,7 +697,7 @@ test.describe('produção: ciclo LGPD destrutivo completo na Clínica A', () => 
           `;
           return {
             outbox: outbox.length,
-            audits: audits.length,
+            auditsRetained: retainedAudits.length,
             idempotency: idempotency.length,
             prontuarios: prontuarios.length,
             requests: requests.length,
@@ -707,7 +711,7 @@ test.describe('produção: ciclo LGPD destrutivo completo na Clínica A', () => 
           requests: 0,
           outbox: 0,
           prontuarios: 0,
-          audit: 0,
+          audit: expect.any(Number),
         });
         console.log(`[lgpd-lifecycle-a-cleanup] ${JSON.stringify(cleanup)}`);
       }

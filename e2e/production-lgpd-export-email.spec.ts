@@ -3,6 +3,8 @@ import { createServerClient as createSsrClient } from '@supabase/ssr';
 import { config as loadDotenv } from 'dotenv';
 import postgres from 'postgres';
 
+import { guardProtectedTrails } from '../src/lib/db/protected-trail-guard';
+
 loadDotenv({ path: '.env.local' });
 
 const authorized = process.env.E2E_PRODUCTION_LGPD_EXPORT === 'ALLOW_SYNTHETIC_EMAIL';
@@ -108,7 +110,9 @@ test.describe('produção: exportação LGPD e e-mail transacional', () => {
     const databaseUrl = process.env.DATABASE_URL_PROD;
     if (!databaseUrl) throw new Error('DATABASE_URL_PROD ausente.');
 
-    const sql = postgres(databaseUrl, { max: 1, ssl: 'require', prepare: false });
+    const sql = guardProtectedTrails(
+      postgres(databaseUrl, { max: 1, ssl: 'require', prepare: false }),
+    );
     const context = await browser.newContext({ baseURL: baseUrl });
     const page = await context.newPage();
     const runId = String(Date.now()).slice(-10);
@@ -297,13 +301,13 @@ test.describe('produção: exportação LGPD e e-mail transacional', () => {
                and payload ->> 'patientId' = ${patientId!}
             returning id::text
           `;
-          const audits = await tx<{ id: string }[]>`
-            delete from audit_events
+          // Trilha append-only (0171, ANS 58/85): não se apaga; só se conta o que esta execução deixou.
+          const retainedAudits = await tx<{ id: string }[]>`
+            select id::text from audit_events
              where clinic_id = ${clinicId!}::uuid
                and (resource_id = ${patientId!}
                     or after ->> 'id' = ${patientId!}
                     or after ->> 'patientId' = ${patientId!})
-            returning id::text
           `;
           const idempotencyKeys = [patientIdempotencyKey, exportIdempotencyKey].filter(
             (key): key is string => typeof key === 'string',
@@ -334,7 +338,7 @@ test.describe('produção: exportação LGPD e e-mail transacional', () => {
           `;
           return {
             outbox: outbox.length,
-            audits: audits.length,
+            auditsRetained: retainedAudits.length,
             idempotency: idempotency.length,
             lgpd: lgpd.length,
             patients: patients.length,

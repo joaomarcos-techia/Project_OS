@@ -14,6 +14,7 @@ import { sql } from 'drizzle-orm';
 import { withTenant } from '@/lib/db/tenant';
 
 import { batchSendKey, connectorSendAvailableTx } from './internal/batch-connector-send';
+import { clinicTodaySql } from './internal/clinic-date';
 import { insurerRules, type InsurerRules } from './internal/insurer-rules';
 import type { GuideScope } from './rights';
 
@@ -126,19 +127,21 @@ export async function getInsuranceSetup(clinicId: string): Promise<InsuranceSetu
       sql`SELECT version FROM public.tiss_terminology_versions ORDER BY version DESC LIMIT 1`,
     );
     const terminologyVersion = s(tv?.version);
+    // Vigência é data civil da clínica (fuso de `clinics.timezone`), não a data UTC da sessão do banco.
+    const today = clinicTodaySql(clinicId);
     const insurers = await rows(
       tx,
       sql`SELECT i.id::text AS id, i.name, i.registro_ans, i.status, i.provider_id_kind, i.provider_id_value,
                  (SELECT count(*) FROM public.hi_plans p WHERE p.clinic_id = i.clinic_id AND p.insurer_id = i.id AND p.status = 'active')::int AS plans,
                  (SELECT count(*) FROM public.hi_procedure_contracts c
                    WHERE c.clinic_id = i.clinic_id AND c.insurer_id = i.id
-                     AND c.valid_from <= current_date AND (c.valid_until IS NULL OR c.valid_until >= current_date)
+                     AND c.valid_from <= ${today} AND (c.valid_until IS NULL OR c.valid_until >= ${today})
                      AND NOT EXISTS (SELECT 1 FROM public.hi_procedure_contracts x WHERE x.clinic_id = c.clinic_id AND x.supersedes_id = c.id))::int AS live_lines,
                  (SELECT count(*) FROM public.hi_memberships m WHERE m.clinic_id = i.clinic_id AND m.insurer_id = i.id AND m.status = 'active')::int AS cards,
                  (SELECT count(*) FROM public.hi_credentials k
                    WHERE k.clinic_id = i.clinic_id AND k.insurer_id = i.id AND k.professional_id IS NULL AND k.status = 'active'
-                     AND k.valid_from <= (now() AT TIME ZONE 'America/Sao_Paulo')::date
-                     AND (k.valid_until IS NULL OR k.valid_until >= (now() AT TIME ZONE 'America/Sao_Paulo')::date))::int AS clinic_credentials
+                     AND k.valid_from <= ${today}
+                     AND (k.valid_until IS NULL OR k.valid_until >= ${today}))::int AS clinic_credentials
             FROM public.hi_insurers i WHERE i.clinic_id = ${clinicId}::uuid
            ORDER BY CASE i.status WHEN 'active' THEN 0 WHEN 'draft' THEN 1 WHEN 'suspended' THEN 2 ELSE 3 END, i.name`,
     );
@@ -159,7 +162,7 @@ export async function getInsuranceSetup(clinicId: string): Promise<InsuranceSetu
           sql`SELECT t.table_code, t.code, t.term, t.extra->>'Sigla' AS sigla FROM public.tiss_terms t
                 JOIN public.tiss_terminology_versions v ON v.id = t.version_id
                WHERE v.version = ${terminologyVersion} AND t.table_code IN ('26', '59')
-                 AND (t.ends_on IS NULL OR t.ends_on >= current_date)
+                 AND (t.ends_on IS NULL OR t.ends_on >= ${clinicTodaySql(clinicId)})
                ORDER BY t.table_code, t.term`,
         )
       : [];
@@ -409,8 +412,8 @@ export async function getInsurerDetail(
       tx,
       sql`SELECT c.id::text AS id, c.plan_id::text AS plan_id, pl.name AS plan_name, c.professional_id::text AS professional_id,
                  pf.nome AS professional_name, c.provider_code, c.valid_from, c.valid_until, c.status,
-                 (c.status = 'active' AND c.valid_from <= (now() AT TIME ZONE 'America/Sao_Paulo')::date
-                  AND (c.valid_until IS NULL OR c.valid_until >= (now() AT TIME ZONE 'America/Sao_Paulo')::date)) AS in_force
+                 (c.status = 'active' AND c.valid_from <= ${clinicTodaySql(clinicId)}
+                  AND (c.valid_until IS NULL OR c.valid_until >= ${clinicTodaySql(clinicId)})) AS in_force
             FROM public.hi_credentials c
             LEFT JOIN public.hi_plans pl ON pl.clinic_id = c.clinic_id AND pl.id = c.plan_id
             LEFT JOIN public.profiles pf ON pf.id = c.professional_id
@@ -716,8 +719,8 @@ export async function procedureRequiresAuthorization(
              AND c.procedure_id = ${q.procedureId}::uuid
              AND c.guide_type = ${q.guideType}
              AND (c.plan_id IS NULL OR c.plan_id = ${q.planId}::uuid)
-             AND c.valid_from <= coalesce(${q.on ?? null}::date, current_date)
-             AND (c.valid_until IS NULL OR c.valid_until >= coalesce(${q.on ?? null}::date, current_date))`,
+             AND c.valid_from <= coalesce(${q.on ?? null}::date, ${clinicTodaySql(clinicId)})
+             AND (c.valid_until IS NULL OR c.valid_until >= coalesce(${q.on ?? null}::date, ${clinicTodaySql(clinicId)}))`,
     );
     return r?.required === true;
   });
@@ -741,8 +744,8 @@ export async function schedulingTermsForProcedure(
              AND c.insurer_id = ${q.insurerId}::uuid
              AND c.procedure_id = ${q.procedureId}::uuid
              AND (c.plan_id IS NULL OR c.plan_id = ${q.planId}::uuid)
-             AND c.valid_from <= coalesce(${q.on ?? null}::date, current_date)
-             AND (c.valid_until IS NULL OR c.valid_until >= coalesce(${q.on ?? null}::date, current_date))
+             AND c.valid_from <= coalesce(${q.on ?? null}::date, ${clinicTodaySql(clinicId)})
+             AND (c.valid_until IS NULL OR c.valid_until >= coalesce(${q.on ?? null}::date, ${clinicTodaySql(clinicId)}))
            GROUP BY c.guide_type`,
     );
     const byType = new Map(r.map((x) => [String(x.guide_type), x.required === true]));
@@ -974,7 +977,7 @@ export async function searchOfficialTerms(
       sql`SELECT t.code, t.term FROM public.tiss_terms t
             JOIN public.tiss_terminology_versions v ON v.id = t.version_id
            WHERE v.version = (SELECT max(version) FROM public.tiss_terminology_versions)
-             AND t.table_code = ${table} AND (t.ends_on IS NULL OR t.ends_on >= current_date)
+             AND t.table_code = ${table} AND (t.ends_on IS NULL OR t.ends_on >= ${clinicTodaySql(clinicId)})
              AND (t.code LIKE ${`${t.replace(/\D/gu, '') || '#'}%`} OR t.term ILIKE ${like})
            ORDER BY (t.code = ${t}) DESC, t.code LIMIT 20`,
     );

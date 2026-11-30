@@ -3,6 +3,8 @@ import { createServerClient as createSsrClient } from '@supabase/ssr';
 import { config as loadDotenv } from 'dotenv';
 import postgres from 'postgres';
 
+import { guardProtectedTrails } from '../src/lib/db/protected-trail-guard';
+
 loadDotenv({ path: '.env.local' });
 
 const authorized = process.env.E2E_PRODUCTION_CONSULTORIO_INTEGRITY === 'ALLOW_SYNTHETIC_CLINIC_A';
@@ -98,7 +100,9 @@ test.describe('produção: integridade clínica do Consultório na Clínica A', 
     const databaseUrl = process.env.DATABASE_URL_PROD;
     if (!databaseUrl) throw new Error('DATABASE_URL_PROD ausente.');
 
-    const sql = postgres(databaseUrl, { max: 2, ssl: 'require', prepare: false });
+    const sql = guardProtectedTrails(
+      postgres(databaseUrl, { max: 2, ssl: 'require', prepare: false }),
+    );
     const startedAt = new Date().toISOString();
     const runId = String(Date.now()).slice(-10);
     const marker = `[E2E-CONSULTORIO-A-${runId}]`;
@@ -667,14 +671,14 @@ test.describe('produção: integridade clínica do Consultório na Clínica A', 
                  where clinic_id = ${clinicId!}::uuid and period_yyyymm = ${period}
               `;
             }
-            const removedAudit = await tx<{ id: string }[]>`
-              delete from audit_events
+            // Trilha append-only (0171, ANS 58/85): não se apaga; só se conta o que esta execução deixou.
+            const retainedAudit = await tx<{ id: string }[]>`
+              select id::text from audit_events
                where clinic_id = ${clinicId!}::uuid
                  and created_at >= ${startedAt}::timestamptz
                  and (resource_id = any(${allResourceIds}::text[])
                       or coalesce(before::text, '') like ${`%${marker}%`}
                       or coalesce(after::text, '') like ${`%${marker}%`})
-              returning id::text
             `;
             const removedIdempotency = await tx<{ key: string }[]>`
               delete from idempotency_keys
@@ -799,7 +803,7 @@ test.describe('produção: integridade clínica do Consultório na Clínica A', 
               removed: {
                 outbox: removedOutbox.length,
                 ledger: removedLedger.length,
-                audit: removedAudit.length,
+                auditRetained: retainedAudit.length,
                 idempotency: removedIdempotency.length,
                 collectionCases: removedCollectionCases.length,
                 transactions: removedTransactions.length,
@@ -823,7 +827,7 @@ test.describe('produção: integridade clínica do Consultório na Clínica A', 
             outbox: 0,
             ledger: 0,
             availability: 0,
-            audit: 0,
+            audit: expect.any(Number),
             idempotency: 0,
           });
           console.log(
