@@ -1,6 +1,18 @@
 # AbacatePay SaaS — decisão final de release e piloto
 
+## Aceite humano e monitoramento — 30/11/2026
+
+**ACEITE HUMANO DE NAVEGAÇÃO PRODUCTION: APROVADO.** O fundador confirmou expressamente nesta conversa, em 30/11/2026, que acessou `app.qoro.dev` e que **login, Dashboard, visualização da área de Assinatura e logout funcionaram**. Este é um aceite humano desses quatro fluxos, sem informação adicional de dispositivo, horário ou captura. Não prova nova contratação, cobrança, renovação ou operação TISS.
+
+Leitura posterior da Vercel: `app.qoro.dev` continua apontando para `dpl_A26WSLDXYgPUdvh3opxV3vra5Qai`, `READY`, Production, SHA `dc094dcfe78df26a98f393e478f1f27f4f147a5f`; `autoAssignCustomDomains=false`. O alias informa atualização em **29/11 às 21:33:03 UTC**. Nova verificação em **30/11 às 10:09 UTC**: health profundo, Auth e outbox responderam 200/`ok`; `/login` e `/cadastro`, 200; POST de cadastro e checkout, 403 pela proteção ativa. As flags Production ainda eram aquisição e novos checkouts fechados, com coorte vazia.
+
+O PostgreSQL Production foi relido em sessão `READ ONLY` com TLS `verify-full`: journal **169**, últimos nove hashes e schema financeiro compatíveis com o manifesto; 22 relações críticas protegidas, sete tabelas novas com RLS habilitada e forçada, zero locks aguardando ou transações longas na consulta. Permanecem **seis assinaturas** (cinco Asaas e uma AbacatePay), **18 invoices** e **42 objetos Storage**. A outbox tinha **798 processados, 57 ignorados, nenhum pendente vencido, em processamento travado ou falhado no último dia**. A inbox financeira tinha **um evento aplicado e um em revisão anterior ao último dia**, sem evento novo no último dia e sem item recebido ou em processamento vencido; quatro operações financeiras estavam confirmadas, nenhuma em estado desconhecido. Essas contagens são um retrato da consulta, não um teste de renovação futura.
+
+**MONITORAMENTO PÓS-RELEASE: PARCIAL no intervalo observado de aproximadamente 12h36.** Não foi encontrada regressão crítica nas fontes que responderam. A consulta de issues do Sentry retornou 401 com o token local e a API de runtime logs da Vercel não concluiu a resposta; portanto tendências de 5xx/4xx, exceções JavaScript e hidratação **não foram verificadas** nessas fontes. Não classificar o monitoramento completo como PASS nem atribuir erros anteriores a este SHA sem evento correlacionado. O release permanece **DEPLOYED**, com navegação humana aprovada e aquisição fechada; a observabilidade incompleta e a recuperação física/Storage não comprovada ficam explicitamente registradas.
+
 ## Release comercial executado — 29/11/2026 (checkpoint prevalente)
+
+**Registro da execução em 29/11.** O aceite humano e a releitura operacional de 30/11 constam no checkpoint mais recente acima e substituem as pendências de navegação e monitoramento descritas ao fim desta seção.
 
 O fundador autorizou expressamente o release em Production sem contratar nova infraestrutura e aceitou **para este release** a ausência de restore físico comprovado e de cópia independente atual dos 42 objetos do Storage, condicionada a SQL não destrutivo, backup gerenciado recente, isolamento, integridade financeira e contenção. Essa decisão substitui o NO-GO de recuperação registrado nos checkpoints históricos abaixo. **Restore físico: NÃO VERIFICADO. Backup independente atual de Storage: NÃO VERIFICADO. RPO/RTO: não medidos.** A proposta AWS abaixo não foi contratada e foi rejeitada para esta janela; continua apenas como registro histórico. Nenhum backup foi baixado ou restaurado.
 
