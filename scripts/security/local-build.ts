@@ -41,6 +41,8 @@ const copied = [
   'scripts/_local-bin.ts',
   'scripts/_env.ts',
   'scripts/reset-prod-data.ts',
+  // Alvo declarado do db:migrate:prod (src/lib/operations/prod-migration-target.test.ts o importa).
+  'scripts/prod-migration-target.ts',
   'scripts/abacatepay-live-catalog.ts',
   'scripts/release-archive.ts',
   'scripts/abacatepay-renewal-observation.ts',
