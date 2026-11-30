@@ -137,3 +137,26 @@ Continua aberto para a P15.5: S3 e S4 autenticados (dependem da 0170 no DEV) e a
 
 Nenhum achado crítico aberto. Continua aberto para a P15.5: S3 e S4 autenticados e a S5 aplicada num banco
 compartilhado (0169–0171 no DEV, depois do comercial).
+
+## Revisão de 29/11 (noite): SHA final sobre a `main` integrada (#68 comercial e #56 UI)
+
+Revisão incremental das superfícies que mudaram desde a de 25/11 e que só existem no #55: 101 arquivos de runtime
+diferentes da `main` (interseção de `0ce4414b..HEAD` com `main..HEAD`, sem testes). Priorizados por superfície de
+ataque; o resto fica com Semgrep e Snyk do CI no SHA final.
+
+| Área | O que foi conferido | Evidência | Resultado |
+| --- | --- | --- | --- |
+| Sessão (S2) em `tenant-context.ts` | o bloqueio só vale com o perfil TISS ligado; confere a assinatura do cookie de atividade preso ao `session_id` do JWT, sem consulta nova; sem cookie válido = bloqueado (falha fechada) | E2E S2 9 cenários (27/11) | OK |
+| Console da plataforma (`convenios-module.ts`) | `guardAdminAccess` (super admin com AAL2), zod no formulário, TOTP verificado de novo a cada troca, motivo obrigatório, trilhas | E2E 4/4 (27/11) | OK |
+| Cron do selo (S5) | `withCron`; liga só com `AUDIT_ANCHOR_SEAL_ENABLED`; na Production exige `AUDIT_ANCHOR_SEAL_PRODUCTION_GO` validado como `release-tiss-AAAA-MM-DD` (outro valor vira ausente) | `route.test.ts` | OK |
+| Storage dos selos | prefixo só `[a-z0-9/_-]`, sem `.` (nada de `..`), sem barra no fim; escrita idempotente por dia | `audit-seals.test.ts` 5/5; prova DEV 21/21 | OK |
+| B6, execução da minimização | `executeCardMinimizationAdminTx` não é chamado por rota nem action, só pelo operador; lote ≤ 50, `FOR UPDATE`, reavaliação, auditoria sem o número; janela do dia na Production | harness de retenção 13/13 | OK |
+| Agente com convênio | `clinicId` do contexto do turno (nunca argumento do modelo); só nomes de operadoras ativas da própria clínica | P11.1 10/10, P11.2 8/8, Gemini real 8/8 | OK |
+| Varreduras entre clínicas (`billing-gap-candidates.ts`) | `dbAdmin` só em cron, só ids, junções mantêm `clinic_id`; a escrita depois roda em `withTenant` sob RLS | leitura do código | OK |
+| Trilhas append-only (0171, 0172) | dono recusado (também com `replica`), TRUNCATE na partição recusado, anonimização LGPD como única alteração, cascata de clínica com histórico TISS recusada, INSERT forjado do `authenticated` na trilha da plataforma recusado; um verificador só para as duas trilhas | harness 0171 11/11, #59 10/10, ordem final 6/6, ancoragem 8/8 (com a barreira e depois de desligá-la por DDL) | OK |
+| Migrator de Production | **achado desta revisão (alto, corrigido):** depois do merge do #55, `db:migrate:prod` rodado da `main` aplicaria 0169–0172 junto com a janela comercial 0160–0168. Agora exige `--expect-to` e, da 0169 em diante, `TISS_PRODUCTION_DDL_GO=release-tiss-<hoje UTC>` | `prod-migration-target.test.ts` 6/6 | **Corrigido** |
+| E2E de Production (22 specs `production-*-a` de 16/08) | **achado (médio, pré-existente, não corrigido agora):** o teardown apaga linhas de `audit_events` da clínica sintética na Production; contraria o requisito 85 e quebraria com a 0171 lá | inventário em `coordenacao-migrations.md` | pré-condição do release da 0171 na Production (P15.8) |
+| Segredo | **achado (baixo):** 4 caracteres do início da `RESEND_API_KEY_DEV` apareceram na saída local desta sessão (só no transcript local; nada no repositório, nas evidências nem no histórico do git). A rotação depende do painel do Resend: a API não liga o valor ao id da chave e há chaves de Production na mesma conta | busca no repositório, evidências e `git log -S` | pendente do titular (instrução no relatório) |
+
+Nenhum risco alto ou crítico confirmado e explorável fica aberto: o único alto foi corrigido nesta revisão. Snyk e
+Semgrep valem no SHA final (CI).

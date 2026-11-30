@@ -803,7 +803,13 @@ export interface UpcomingInsuranceAppointment {
   } | null;
 }
 
-/** Atendimentos de convênio a partir de hoje (até 30), com a cobertura e as pendências. */
+/**
+ * Atendimentos de convênio a partir de hoje (até 30), com a cobertura e as pendências.
+ *
+ * "Hoje" é o dia da CLÍNICA (`clinics.timezone`), não o do banco: `date_trunc('day', now())` corta à meia-noite UTC,
+ * e das 21h às 24h em Brasília os atendimentos de hoje anteriores às 21h sumiam da faixa da agenda e de
+ * `/convenios/atendimentos` (achado da regressão E2E de 29/11, noite).
+ */
 export async function listUpcomingInsuranceAppointments(
   clinicId: string,
   scope: GuideScope,
@@ -827,7 +833,10 @@ export async function listUpcomingInsuranceAppointments(
             LEFT JOIN public.hi_memberships m ON m.clinic_id = c.clinic_id AND m.id = c.membership_id
            WHERE a.clinic_id = ${clinicId}::uuid AND a.billing_mode = 'convenio'
              AND a.status::text IN ('agendado', 'confirmado', 'chegou')
-             AND a.scheduled_at >= date_trunc('day', now())
+             AND a.scheduled_at >= (
+               SELECT date_trunc('day', now() AT TIME ZONE coalesce(cl.timezone, 'America/Sao_Paulo'))
+                        AT TIME ZONE coalesce(cl.timezone, 'America/Sao_Paulo')
+                 FROM public.clinics cl WHERE cl.id = ${clinicId}::uuid)
              ${own}
            ORDER BY a.scheduled_at LIMIT ${limit}`,
     );
