@@ -115,6 +115,30 @@ Não usa `dbAdmin` direto: roda dentro da transação do `superAdminAction`.
 
 Prova: `scripts/security/health-insurance-platform-db.ts` (6/6) e `platform.test.ts` (7 unitários).
 
+## 6. Documento do usuário, S6-A (requisito 41, 30/11/2026)
+
+Arquivo: `src/contexts/health-insurance/internal/user-document-service.ts` (4 usos de `dbAdmin`). A tabela
+`user_identity_documents` (0173) é só do `service_role`, com RLS forçada e sem política: nenhum papel de aplicação lê
+ou grava. A linha de plataforma do suporte roda dentro da transação do `superAdminAction` (`platform.ts`,
+`registerPlatformStaffCpfTx`), sem uso próprio de `dbAdmin`.
+
+| Pergunta | Resposta |
+| --- | --- |
+| Identidade | Gravar: a action `registerUserDocumentAction` exige sessão e `manage:convenios` (owner e gestor) antes de chamar o serviço. Ler a situação: só a tela de Convênios para quem pode configurar (`rights.configure`). Portão: o usuário da própria sessão. Suporte: super admin com AAL2 (`guardAdminAccess` + `requireSuperAdmin`) |
+| Por que admin | O CPF não pode ficar ao alcance de nenhum papel de aplicação, nem por política de RLS. Só o servidor lê e grava, por um comando estreito |
+| Escopo | Cada consulta fixa a clínica da sessão: `clinic_id = <clínica>`, mais o membro (`profile_id`) quando é um só. Gravar trava o perfil do membro (`FOR UPDATE`) e confere que ele é da mesma clínica |
+| Clínica | A da sessão (`requireClinicId`). Membro de outra clínica: "não encontrado" (prova 4). O portão não aceita documento de outra clínica (prova 7). O gatilho da 0173 recusa documento numa clínica diferente da do usuário (prova 5) |
+| Registro | Gravar e substituir: `audit_events` da clínica na mesma transação, só com o fato e o tipo (`{ kind: 'cpf' }`). Suporte: `super_admin_actions` com o tipo. As leituras de situação não geram trilha: devolvem nomes (os mesmos da tela de equipe) e os 2 dígitos verificadores, nunca a cifra |
+| Conferência | CPF validado pelo dígito verificador; clínica no alcance TISS (fora dele, nenhum documento); profissional com conselho não recebe CPF; repetido na clínica é recusado pelo índice único (prova 4 e concorrência, prova 6) |
+| Tabelas e colunas | `profiles` (id, nome, papel, ativo, `deleted_at`), `hi_professional_profiles` (só existência), `user_identity_documents` (`suffix` na leitura; `lookup_hash`, `ciphertext` e `suffix` só na gravação). A leitura nunca seleciona `ciphertext` (teste unitário) |
+| Menos privilégio | `service_role` com SELECT, INSERT e UPDATE (sem DELETE); a cifra usa a chave derivada por clínica (`encryptForTenant`); o HMAC tem domínio por clínica |
+| Risco entre clínicas | O mesmo CPF em duas clínicas gera HMAC diferente (prova 3); a chave de outra clínica não abre a cifra (prova 3) |
+| Usuário excluído / sessão | Sem sessão ou sem permissão, a action recusa antes do serviço. Usuário inativo continua contando para a unicidade (o requisito não distingue) |
+| Identificador manipulado | `memberId` de outra clínica: "não encontrado"; o serviço nunca usa a clínica vinda do pedido |
+| Limites | A lista é de uma clínica só (os usuários dela). Sem a 0173 no banco, a leitura devolve "não instalado" e a gravação recusa com mensagem (prova 9) |
+
+Prova: `scripts/security/user-identity-documents-db.ts` (9/9) e `user-document-service.test.ts` (15 unitários).
+
 ## Provas adversariais
 
 | Caso | Onde |
@@ -132,6 +156,7 @@ Prova: `scripts/security/health-insurance-platform-db.ts` (6/6) e `platform.test
 | Varredura devolve só identificadores | `financial-reconcile/route.test.ts` (colunas da consulta do R54); R54 (5); manutenção: `health-insurance-maintenance-db.ts` (6) |
 | Clínica sem o módulo / módulo desligado na manutenção | `health-insurance-maintenance-db.ts` (6): sem Convênios não entra; desligado entra e não falha |
 | Isolamento por clínica na manutenção | `health-insurance-maintenance-db.ts` (4) e `maintenance.test.ts` (falha de uma clínica não para as outras) |
+| Documento do usuário (S6-A): outra clínica, repetido, concorrência, papéis da aplicação, sem a 0173 | `user-identity-documents-db.ts` (3 a 9) |
 
 ## Riscos que sobram
 
