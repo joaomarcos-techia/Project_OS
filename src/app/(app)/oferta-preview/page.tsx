@@ -18,11 +18,10 @@ export default function OfertaPreviewPage() {
       <p className="text-sm font-semibold uppercase tracking-wide text-primary">Prévia comercial</p>
       <h1 className="font-display text-3xl font-semibold">Proposta de planos em validação</h1>
       <p className="text-fg-muted">
-        Esta página permite revisar a nova tabela. Consultório e Clínica com dois médicos estão
-        habilitados para cadastro no ambiente DEV. A compra de médico adicional está disponível após
-        a ativação da clínica. Nesta etapa, apenas a contratação mensal ficará disponível; o anual
-        permanece preservado para uma liberação posterior. Os valores abaixo são simulações, não uma
-        oferta de produção.
+        Esta página permite revisar a tabela mensal. O cadastro permite escolher de um a cinco
+        médicos, com até três acessos administrativos. O pagamento é feito após a avaliação
+        gratuita, ou antes se a clínica optar por contratar. Os valores abaixo são simulações; a
+        disponibilidade de novos checkouts depende da configuração da clínica.
       </p>
       <ProposalCalculator />
       <p className="text-fg-muted">
@@ -32,13 +31,14 @@ export default function OfertaPreviewPage() {
         {PROPOSED_OFFER.consultorioIncludedStaffLogins} logins de equipe. Clínica começa com dois
         médicos, inclui até {PROPOSED_OFFER.clinicaIncludedStaffLogins} logins de equipe e propõe R${' '}
         {PROPOSED_OFFER.additionalProfessionalMonthly}
-        {'/mês por médico adicional, até cinco médicos no total.'} A vaga adicional é contratada na
-        assinatura da clínica já ativa, com valor proporcional exibido antes do pagamento.
+        {'/mês por médico adicional, até cinco médicos no total.'} A quantidade inicial é escolhida
+        no cadastro. Alterações posteriores seguem as condições da assinatura e do meio de
+        pagamento.
       </p>
       <p className="text-fg-muted">
-        Nos dois planos habilitados no DEV, o teste dura {PROPOSED_OFFER.proposedTrialDays} dias
-        desde a criação da conta, sem reiniciar após o checkout. A referência mensal de conversas de
-        IA gera avisos, sem bloquear o atendimento.
+        A avaliação dura {PROPOSED_OFFER.proposedTrialDays} dias desde a criação da conta, sem
+        reiniciar após a contratação. O pagamento confirmado remove as cotas temporárias da
+        avaliação; os limites do plano e as permissões dos módulos continuam valendo.
       </p>
     </main>
   );

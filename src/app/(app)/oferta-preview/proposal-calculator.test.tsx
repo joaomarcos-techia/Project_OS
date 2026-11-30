@@ -8,18 +8,14 @@ import OfertaPreviewPage from './page';
 afterEach(cleanup);
 
 describe('prévia da proposta comercial', () => {
-  it('distingue planos de entrada no DEV de itens ainda não contratáveis', () => {
+  it('descreve a contratação inicial e as condições comerciais atuais', () => {
     render(<OfertaPreviewPage />);
     expect(screen.getByText(/R\$ 147.*\/mês por médico adicional/s)).toBeTruthy();
     expect(screen.getByText(/até 3 logins de equipe/)).toBeTruthy();
+    expect(screen.getByText(/cadastro permite escolher de um a cinco médicos/)).toBeTruthy();
+    expect(screen.getByText(/A quantidade inicial é escolhida no cadastro/)).toBeTruthy();
     expect(
-      screen.getByText(/Consultório e Clínica com dois médicos estão habilitados/),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(/A vaga adicional é contratada na assinatura da clínica já ativa/),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(/desde a criação da conta, sem reiniciar após o checkout/),
+      screen.getByText(/desde a criação da conta, sem reiniciar após a contratação/),
     ).toBeTruthy();
   });
 
@@ -40,7 +36,7 @@ describe('prévia da proposta comercial', () => {
     expect(screen.getByRole('alert').textContent).toContain('Consultório e Clínica incluem até 3');
   });
 
-  it('atualiza o preço mensal e não oferece contratação anual', () => {
+  it('atualiza o preço mensal e descreve os meios de pagamento atuais', () => {
     render(<ProposalCalculator />);
     fireEvent.change(screen.getByLabelText('Médicos que atendem em agenda clínica'), {
       target: { value: '3' },
@@ -50,7 +46,7 @@ describe('prévia da proposta comercial', () => {
       screen.getByText('3 médicos + 1 acesso administrativo na simulação. As cotas são separadas.'),
     ).toBeTruthy();
     expect(screen.queryByText(/R\$\s*5\.440,00/)).toBeNull();
-    expect(screen.getByText(/A modalidade anual não está disponível nesta etapa/)).toBeTruthy();
+    expect(screen.getByText(/cartão ou Pix Automático/)).toBeTruthy();
   });
 
   it('separa cinco logins incluídos na Clínica base de oito após comprar vagas médicas', () => {
