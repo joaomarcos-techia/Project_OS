@@ -33,7 +33,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
-import { startScratchSchema } from './scratch-schema';
+import { readMigrations, startScratchSchema } from './scratch-schema';
 
 // Promovida como 0172 no #55 (29/11, noite) com os MESMOS bytes da candidata 0165 (sha fixado no manifesto de
 // composição): a prova roda sobre o arquivo que o migrador aplica.
@@ -48,15 +48,15 @@ const REVERSAL = /^--\s*reversão:\s*/u;
 
 // Cópia de TRANSIENT_TABLES de scripts/reset-prod-data.ts, na mesma ordem. O harness não importa
 // de scripts/: o security:build só copia scripts/security e src. A trilha saiu da lista no mesmo
-// PR da candidata (ADR-075); a lista antiga só existe aqui, para provar por quê.
+// PR da candidata (ADR-075); a lista antiga só existe aqui, para provar por quê. Desde a integração no #55 (29/11),
+// `audit_events` e `login_attempts` também saíram (S5/0171 e Marco Civil): com a 0171 no schema, apagar a trilha da
+// clínica abortaria o reset pelo gatilho dela, não pelo desta prova.
 const RESET_TABLES = [
-  'audit_events',
   'outbox',
   'idempotency_keys',
   'impersonation_sessions',
   'cron_heartbeats',
   'system_metrics_daily',
-  'login_attempts',
   'inbound_messages_orphaned',
   'clinic_invites',
   'checkout_sessions',
@@ -78,7 +78,13 @@ assert.equal(
   'a reversão do cabeçalho tem 2 gatilhos, a função, 2 GRANTs e a versão',
 );
 
-const cluster = await startScratchSchema({ port: PORT });
+// Desde a promoção, o journal já traz a 0172: o contrafactual ("o que a trilha aceita hoje") precisa do schema SEM
+// ela; o harness aplica a 0172 adiante, como fazia com a candidata.
+const PROMOTED = CANDIDATE.slice(CANDIDATE.lastIndexOf('/') + 1);
+const cluster = await startScratchSchema({
+  port: PORT,
+  migrations: (await readMigrations()).filter((m) => m.file !== PROMOTED),
+});
 const { sql } = cluster;
 assert.match(cluster.url, new RegExp(`@127\\.0\\.0\\.1:${PORT}/`, 'u'), 'não é o cluster local');
 
