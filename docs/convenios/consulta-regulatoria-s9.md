@@ -155,3 +155,14 @@ dados anteriores (lista de logins já digitados, lembrança automática de senha
 (2) a pergunta 4 tiver resposta da ANS ou decisão documentada do fundador aceitando a leitura "o sistema não memoriza".
 Se a resposta for "bloquear o gerenciador", não há controle técnico que cumpra isso nos navegadores atuais. A saída
 seria a interface sem campo de senha (por exemplo, link mágico ou passkey), que é outra decisão de produto.
+
+## Protocolo do envio (preencher quando enviado)
+
+| Campo | Valor |
+| --- | --- |
+| Data do envio | não enviado (30/11/2026) |
+| Canal | — |
+| Protocolo | — |
+| Quem enviou | — |
+| Perguntas enviadas | os 4 itens do formulário de `pacote-decisoes-externas-20261130.md` §2 |
+| Resposta | nenhuma. Ausência de resposta não é autorização |

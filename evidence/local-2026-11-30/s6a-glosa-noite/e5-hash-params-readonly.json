@@ -1,0 +1,19 @@
+{
+ "lido_em": "2026-11-30T20:57:10.851Z",
+ "DEV": [
+  {
+   "prefixo": "id=2a custo=10 tamanho=60",
+   "contas": 77
+  },
+  {
+   "prefixo": "sem senha (convite/OTP)",
+   "contas": 1
+  }
+ ],
+ "PRODUCTION": [
+  {
+   "prefixo": "id=2a custo=10 tamanho=60",
+   "contas": 20
+  }
+ ]
+}

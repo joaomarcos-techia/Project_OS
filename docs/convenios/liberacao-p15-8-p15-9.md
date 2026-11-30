@@ -6,6 +6,22 @@ observação de Production.
 
 ## 0. Estado em 30/11/2026 (substitui a tabela de pré-condições de 28/11, mantida abaixo como histórico)
 
+**Atualização da noite de 30/11 (GO mestre de conclusão):**
+- a cadeia do release passa a ser **0169–0174**:
+  - **0173**: S6-A, documento do usuário (`s6a-documento-usuario.md`);
+  - **0174**: data da resposta ao recurso de glosa no calendário da clínica, como segunda camada (a primeira é o app,
+    em `answerAppealInTx`).
+- Comando: `--expect-to 0174_hi_gloss_appeal_answer_date`. O GO do dia (`TISS_PRODUCTION_DDL_GO`) já cobre da 0169 em
+  diante, sem mudança no código da trava.
+- Leitura só de leitura em 30/11, 20:57–20:59 UTC (`evidence/local-2026-11-30/s6a-glosa-noite/`):
+  - Production em PG 17.6 e ledger 169;
+  - 0 perfis TISS, 0 grupos de conselho repetido, 0 recursos de glosa, 0 guias;
+  - nenhuma linha de módulo por clínica e `convenios.available` ausente (= desligado);
+  - DEV: 29 perfis TISS e 0 repetidos; 9 recursos respondidos, nenhum com data futura nem anterior ao envio.
+- O ensaio de lock (`migrate-session-limits-db.ts`) foi ajustado para 0169–0174: ledger final 175, e a 0173/0174
+  também ficam ausentes depois do lock negado.
+- **Backup:** decisão B (`pacote-decisoes-externas-20261130.md` §7). Etapas A–D no §8 do mesmo pacote.
+
 **Atualização da tarde de 30/11 (lido só com leitura às 14h UTC):**
 - `main` `d475a3cd` (#73 comercial: a fixture do `plan-selection-form` tinha prazo fixo de 30/11 12:00Z);
 - `app.qoro.dev` continua no `dpl_A26WSLDX…` (`dc094dcf`). O merge do #73 gerou só um build de Production em
@@ -37,6 +53,8 @@ observação de Production.
 | 2 | `0170_auth_password_history` | `f1f127fc…` | 0169 | histórico de senha da S4 (verificador scrypt), sem senha em claro | só a tabela nova | sim (aditiva; o perfil TISS continua desligado) |
 | 3 | `0171_audit_trails_append_only` | `db0aaf0c…` | 0170 | trilha da clínica append-only: gatilhos `ENABLE ALWAYS` em `audit_events` (e partições) e `hi_account_events`, REVOKE de UPDATE/DELETE/TRUNCATE, selagem de partições | **SHARE ROW EXCLUSIVE em `audit_events` e partições durante o CREATE TRIGGER** (bloqueia INSERT enquanto dura) | sim: a anonimização LGPD é a única UPDATE e é aceita; nenhuma rotina de runtime apaga a trilha (varredura do #72) |
 | 4 | `0172_super_admin_actions_append_only` | `76ae66a4…` | 0171 | trilha da plataforma append-only (#59, ADR-075) | `super_admin_actions` (baixa escrita) | sim: só o dono grava |
+| 5 | `0173_user_identity_documents` | `e09eddcb…` | 0172 | S6-A: índice único do registro no conselho por clínica (aborta sem mexer em nada se houver repetido), tabela do CPF cifrado só do `service_role` | SHARE em `hi_professional_profiles` durante o índice (0 linhas na Production) | sim: o código degrada sem ela (aviso na tela, gravação recusada com mensagem) |
+| 6 | `0174_hi_gloss_appeal_answer_date` | `0a565853…` | 0173 | função `hi_clinic_today` e gatilho da data da resposta ao recurso (não futura, não antes do envio) | SHARE ROW EXCLUSIVE em `hi_gloss_appeals` no CREATE TRIGGER (0 linhas na Production) | sim: nenhuma linha existente é tocada |
 
 **No DEV (30/11 02:19 UTC):**
 - pré-voo 6/6;
@@ -91,6 +109,8 @@ leitura e desfeitos com `RESET` no fim. Os limites não são globais, nem da rol
 | 0170 | não (tabela nova; sem senha em claro) | idem | não precisa | nenhuma | idem |
 | 0171 | **não apaga nada**, mas passa a **recusar** UPDATE, DELETE e TRUNCATE na trilha da clínica, inclusive do dono | idem (o código comercial não altera a trilha; anonimização LGPD aceita) | desligar gatilho exige outro GO (reabre a alteração da trilha) | ~3 s de fila nas gravações da trilha se houver transação longa (então o migrador desiste); com a trilha livre, o lock dura o resto do lote (≈7 s medidos no DEV), abaixo dos 15 s do runtime | §0.1-b e pré-voo §0.3 |
 | 0172 | não | idem | idem | trilha da plataforma (baixa escrita) | idem |
+| 0173 | não (índice novo e tabela nova; nenhuma linha alterada) | idem (o código antigo não lê a tabela) | `0173_user_identity_documents.rollback.sql`; apaga os CPFs registrados, por isso a preferida é a de código | índice em `hi_professional_profiles` (vazia na Production); se houver repetido, a migration aborta inteira com mensagem | pré-voo: 0 grupos repetidos |
+| 0174 | não (gatilho só olha `answered_on` novo ou alterado) | idem | `0174_hi_gloss_appeal_answer_date.rollback.sql` | `hi_gloss_appeals` (vazia na Production) | nenhuma |
 
 - **Recuperação:** nenhuma das quatro destrói dado. O pior caso é a falha no meio, e a transação única desfaz tudo.
 - **Backup:** continua obrigatório e **restaurado** antes da DDL (§0.3, item 3). O motivo é a regra de qualquer DDL
@@ -102,7 +122,7 @@ leitura e desfeitos com `RESET` no fim. Os limites não são globais, nem da rol
 
 ```
 TISS_PRODUCTION_DDL_GO=release-tiss-<AAAA-MM-DD UTC do dia> \
-  pnpm db:migrate:prod --expect-to 0172_super_admin_actions_append_only
+  pnpm db:migrate:prod --expect-to 0174_hi_gloss_appeal_answer_date
 ```
 
 Sem `--expect-to`, ou com pendente além do alvo, o migrador recusa antes do backup e de novo dentro do lock. Da
@@ -120,10 +140,15 @@ migration. Não há caminho por `service_role` que pule a trava.
 3. O backup cifrado da Production foi **restaurado e conferido** num banco descartável antes da DDL. Essa é a
    condição da frente comercial; o backup sozinho não basta.
 4. As 22 specs `production-*` não rodam durante a janela.
+5. **0173:** nenhum grupo de registro de conselho repetido na mesma clínica, pela mesma normalização da migration
+   (`evidence/local-2026-11-30/s6a-glosa-noite/s6a-precheck-readonly.mjs`).
+6. A máquina do operador está definida. O `pg_dump` cifrado do migrador é gravado onde ele roda, e o notebook está
+   excluído para dump desde 15/11.
 
 ### 0.4 Pós-voo (só leitura)
 
-- Ledger em 173, com os 4 hashes iguais aos do manifesto.
+- Ledger em **175**, com os 6 hashes iguais aos do manifesto (0169–0174).
+- `user_identity_documents` com RLS forçada e sem política; gatilho `hi_gloss_appeals_answer_date_guard` presente.
 - `/api/health?deep=1` com `audit_trails` ok nas duas barreiras (`APPEND_ONLY_BARRIERS`).
 - DELETE do dono recusado por gatilho, feito numa transação revertida, como no harness.
 - Partições seladas.
