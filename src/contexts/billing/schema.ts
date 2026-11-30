@@ -473,6 +473,7 @@ export const invoices = pgTable(
     paidAt: timestamp('paid_at', { withTimezone: true }),
     asaasPaymentId: text('asaas_payment_id'),
     nfeUrl: text('nfe_url'),
+    receiptUrl: text('receipt_url'),
     paymentMethod: text('payment_method'),
     ...timestampsPattern(),
   },

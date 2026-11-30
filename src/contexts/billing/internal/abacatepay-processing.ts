@@ -397,6 +397,20 @@ export async function reconcileAbacatePayInbox(
           );
         if (!lease[0]) return 'lease_lost';
         const applied = await applyAbacatePayRenewalTx(tx, result.evidence, event.event_id);
+        if (applied === 'applied' || applied === 'historical') {
+          await tx.execute(sql`
+            UPDATE public.invoices invoice SET receipt_url=event.receipt_url
+            FROM billing_gateway.event_inbox event
+            JOIN billing_gateway.recurring_access_periods period
+              ON period.account_id=event.account_id
+              AND period.payment_id=event.external_payment_id
+              AND period.external_subscription_id=event.external_subscription_id
+            WHERE event.account_id=${event.account_id}::uuid AND event.event_id=${event.event_id}
+              AND event.event_type='subscription.renewed' AND event.receipt_url IS NOT NULL
+              AND invoice.id=period.invoice_id AND invoice.clinic_id=period.clinic_id
+              AND invoice.subscription_id=period.subscription_id AND invoice.status='paid'
+              AND invoice.receipt_url IS NULL`);
+        }
         await tx.execute(sql`UPDATE billing_gateway.event_inbox SET state=${applied === 'review' ? 'review' : 'applied'},
           outcome_code=${applied === 'review' ? 'renewal_requires_review' : 'renewal_payment_applied'},
           lease_token=NULL,lease_until=NULL,processed_at=now()
@@ -607,6 +621,32 @@ export async function reconcileAbacatePayInbox(
       const outcome = verifiedIntent.recontract_id
         ? await applyAbacatePayRecontractPaymentTx(tx, evidence)
         : await applyInitialAbacatePayPaymentTx(tx, evidence);
+      if (outcome === 'applied') {
+        await tx.execute(sql`
+          UPDATE public.invoices invoice SET receipt_url=event.receipt_url
+          FROM billing_gateway.event_inbox event
+          JOIN (
+            SELECT paid.account_id,paid.checkout_id,paid.subscription_id,paid.clinic_id,
+              paid.invoice_id,binding.external_subscription_id,binding.external_customer_id
+            FROM billing_gateway.paid_checkouts paid
+            JOIN billing_gateway.bindings binding ON binding.account_id=paid.account_id
+              AND binding.subscription_id=paid.subscription_id AND binding.clinic_id=paid.clinic_id
+            UNION ALL
+            SELECT recontract.account_id,recontract.external_checkout_id,recontract.subscription_id,
+              recontract.clinic_id,recontract.invoice_id,recontract.external_subscription_id,
+              recontract.external_customer_id
+            FROM billing_gateway.recontracts recontract WHERE recontract.invoice_id IS NOT NULL
+          ) payment ON payment.account_id=event.account_id
+            AND payment.checkout_id=event.external_checkout_id
+            AND payment.external_subscription_id=event.external_subscription_id
+            AND payment.external_customer_id=event.external_customer_id
+          WHERE event.account_id=${event.account_id}::uuid AND event.event_id=${event.event_id}
+            AND event.event_type='subscription.completed' AND event.receipt_url IS NOT NULL
+            AND event.external_payment_id IS NOT NULL
+            AND invoice.id=payment.invoice_id AND invoice.clinic_id=payment.clinic_id
+            AND invoice.subscription_id=payment.subscription_id AND invoice.status='paid'
+            AND invoice.receipt_url IS NULL`);
+      }
       await tx.execute(sql`UPDATE billing_gateway.event_inbox SET state=${outcome === 'review' ? 'review' : 'applied'},
         outcome_code=${outcome === 'review' ? 'initial_payment_not_applicable' : 'initial_payment_applied'},
         lease_token=NULL,lease_until=NULL,processed_at=now(),

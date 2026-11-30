@@ -49,6 +49,7 @@ const notificationSchema = z
     subscriptionId: opaqueBillingId.nullable(),
     checkoutId: opaqueBillingId.nullable(),
     paymentId: opaqueBillingId.nullable(),
+    receiptUrl: z.string().max(2048).nullable().optional(),
     customerId: opaqueBillingId.nullable(),
   })
   .strict();
@@ -183,7 +184,7 @@ export function createPostgresGatewayOperationJournal(
   };
 }
 
-/** Persist only verified IDs/hash; no raw webhook/customer/payment payload. No domain effect. */
+/** Persist verified IDs/hash and an optional validated receipt link, never the raw payload. */
 export function createPostgresGatewayInbox(
   accountInput: BillingAccount,
   database: BillingGatewaySql,
@@ -202,8 +203,8 @@ export function createPostgresGatewayInbox(
           z.array(z.object({ event_id: opaqueBillingId })).max(1),
           await database.execute(sql`
           insert into billing_gateway.event_inbox(account_id,event_id,event_type,payload_hash,
-            external_subscription_id,external_checkout_id,external_payment_id,external_customer_id)
-          select a.id,${event.eventId},${event.eventType},${hash},${event.subscriptionId},${event.checkoutId},${event.paymentId},${event.customerId}
+            external_subscription_id,external_checkout_id,external_payment_id,external_customer_id,receipt_url)
+          select a.id,${event.eventId},${event.eventType},${hash},${event.subscriptionId},${event.checkoutId},${event.paymentId},${event.customerId},${event.receiptUrl ?? null}
           from billing_gateway.accounts a where a.provider=${account.provider}
             and a.environment=${account.environment} and a.external_account_id=${account.accountId}
           on conflict do nothing returning event_id`),

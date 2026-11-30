@@ -21,6 +21,23 @@ const knownSubscriptionEvents = new Set([
   'subscription.cancelled',
 ]);
 const refSchema = z.object({ id: opaqueBillingId });
+const RECEIPT_ORIGIN = 'https://app.abacatepay.com';
+const receiptPath = /^\/receipt\/[A-Za-z0-9_-]{1,200}$/;
+
+/** A provider URL is only a link, never evidence of a settled charge. */
+export function validAbacatePayReceiptUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 2048) return null;
+  try {
+    const url = new URL(value);
+    return url.origin === RECEIPT_ORIGIN &&
+      !url.username && !url.password && !url.search && !url.hash &&
+      receiptPath.test(url.pathname)
+      ? value
+      : null;
+  } catch {
+    return null;
+  }
+}
 const eventSchema = z.object({
   id: opaqueBillingId,
   event: z.string().regex(/^[a-z][a-z0-9_.]{0,127}$/),
@@ -28,7 +45,7 @@ const eventSchema = z.object({
   devMode: z.boolean(),
   data: z.object({
     subscription: refSchema.optional(),
-    payment: refSchema.optional(),
+    payment: refSchema.extend({ receiptUrl: z.unknown().optional() }).optional(),
     checkout: refSchema.optional(),
     customer: refSchema.optional(),
   }),
@@ -42,6 +59,7 @@ export interface AbacatePayNotification {
   knownSubscriptionEvent: boolean;
   subscriptionId: string | null;
   paymentId: string | null;
+  receiptUrl: string | null;
   checkoutId: string | null;
   customerId: string | null;
 }
@@ -96,6 +114,10 @@ export function verifyAbacatePayNotification(input: {
     knownSubscriptionEvent: known,
     subscriptionId: event.data.subscription?.id ?? null,
     paymentId: event.data.payment?.id ?? null,
+    receiptUrl: known &&
+      (event.event === 'subscription.completed' || event.event === 'subscription.renewed')
+      ? validAbacatePayReceiptUrl(event.data.payment?.receiptUrl)
+      : null,
     checkoutId: event.data.checkout?.id ?? null,
     customerId: event.data.customer?.id ?? null,
   };

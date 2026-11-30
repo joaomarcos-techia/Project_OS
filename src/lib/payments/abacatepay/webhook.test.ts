@@ -64,12 +64,28 @@ describe('AbacatePay authenticated notification parser (no durable receiver)', (
       knownSubscriptionEvent: true,
       subscriptionId: 'subs_test',
       paymentId: 'char_test',
+      receiptUrl: null,
       customerId: 'cust_test',
       checkoutId: null,
     });
     expect(JSON.stringify(notification)).not.toContain('private@example.test');
     expect(notification).not.toHaveProperty('amount');
     expect(notification).not.toHaveProperty('status');
+  });
+  it('retains a signed provider receipt only for a paid subscription event and exact trusted origin', () => {
+    const receiptUrl = 'https://app.abacatepay.com/receipt/card_test';
+    const paid = { ...event, data: { ...event.data, payment: { ...event.data.payment, receiptUrl } } };
+    expect(verifyAbacatePayNotification(signed(paid)).receiptUrl).toBe(receiptUrl);
+    expect(verifyAbacatePayNotification(signed({ ...paid, event: 'subscription.payment_failed' })).receiptUrl).toBeNull();
+    for (const invalid of [
+      'https://app.abacatepay.com.evil.test/receipt/card_test',
+      'http://app.abacatepay.com/receipt/card_test',
+      'https://app.abacatepay.com/receipt/card_test?token=secret',
+      'https://app.abacatepay.com/pay/bill_test',
+    ]) {
+      const payload = { ...paid, data: { ...paid.data, payment: { ...paid.data.payment, receiptUrl: invalid } } };
+      expect(verifyAbacatePayNotification(signed(payload)).receiptUrl).toBeNull();
+    }
   });
   it('does not treat public-key HMAC as sender authentication', () => {
     expect(() =>

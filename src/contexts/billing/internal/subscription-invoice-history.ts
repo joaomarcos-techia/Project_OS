@@ -15,6 +15,7 @@ export async function getSubscriptionInvoiceHistory(clinicId: string) {
         totalAmount: invoices.totalAmount,
         status: invoices.status,
         dueDate: invoices.dueDate,
+        receiptUrl: invoices.receiptUrl,
       })
       .from(invoices)
       .innerJoin(
