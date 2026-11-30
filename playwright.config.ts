@@ -7,7 +7,12 @@ loadDotenv({ path: '.env.local' });
 
 import { defineConfig, devices } from '@playwright/test';
 
+import { assertE2EDatabaseTargets } from './e2e/database-target';
 import { vercelBypassHeaders } from './e2e/vercel-bypass';
+
+// Fail-closed antes de qualquer spec: variável de banco de DEV apontando para a Production (ou o inverso) para a
+// execução inteira. Ver e2e/database-target.ts.
+assertE2EDatabaseTargets(process.env);
 
 const baseURL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:3000';
 const mutationE2E = process.env.E2E_MUTATION === '1';

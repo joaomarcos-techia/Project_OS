@@ -27,6 +27,13 @@
  *     migration must be exactly that tag — nothing beyond it is ever applied — and pending entries
  *     from 0169 on (TISS release: 0169–0172) also need `TISS_PRODUCTION_DDL_GO=release-tiss-<today UTC>`.
  *     Checked read-only before the backup and again inside the lock.
+ *   - SESSION LIMITS (scripts/migrate-session-limits.ts, `PRODUCTION_MIGRATION_LIMITS`): the Drizzle migrator runs
+ *     in-process on ONE session-pooler connection with `lock_timeout` 3s, `statement_timeout` 60s,
+ *     `idle_in_transaction_session_timeout` 30s and `transaction_timeout` 120s, set on that connection only,
+ *     read back (fail-closed) and RESET afterwards. A lock that is not granted in 3s (0171: SHARE ROW EXCLUSIVE on
+ *     `audit_events`) aborts the single migrator transaction — nothing applied — instead of queueing every audit
+ *     write behind it. No automatic retry: the failure sentinel records the Postgres code and the ledger read back
+ *     (read-only) after the failure; a human decides the re-run.
  */
 import { execSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
@@ -38,7 +45,11 @@ import { MIGRATION_COMPOSITION_MANIFEST } from '@/lib/db/migration-composition.m
 
 import { assertMigrationsSafe } from './check-migration-safety';
 import { assertProdContext, gitUserEmail, redact } from './_env';
-import { localBinCommand } from './_local-bin';
+import {
+  PRODUCTION_MIGRATION_LIMITS,
+  describeMigrationFailure,
+  migrateWithSessionLimits,
+} from './migrate-session-limits';
 import { assertPendingWithinTarget, parseExpectTo, type PendingEntry } from './prod-migration-target';
 import { takeEncryptedProdBackup } from './prod-encrypted-backup';
 import {
@@ -68,7 +79,10 @@ const ADVISORY_LOCK_KEY = 4242;
  * in C1 (test 1.6.11) — concurrent migrations did NOT serialize on 6543.
  */
 function migrationUrl(transactionPoolerUrl: string): string {
-  return transactionPoolerUrl.replace(':6543/', ':5432/');
+  const url = transactionPoolerUrl.replace(':6543/', ':5432/');
+  // Os limites são de SESSÃO: no pooler de transação o SET vazaria para outro cliente e o lock consultivo não segura.
+  if (new URL(url).port === '6543') throw new Error('pooler de transação (6543) recusado para migrar');
+  return url;
 }
 
 function assertSentinelAbsent(): void {
@@ -265,12 +279,40 @@ async function main(): Promise<void> {
 
     await withAdvisoryLock(migrateUrl, async () => {
       assertTarget(await guardComposition(migrateUrl, 'before'));
-      // drizzle-kit reads DATABASE_URL from env; override for this child only.
-      // Use the session-pooler URL so the lock and the migrator share session.
-      execSync(`${localBinCommand('drizzle-kit')} migrate --config=drizzle.config.ts`, {
-        stdio: 'inherit',
-        env: { ...process.env, DATABASE_URL: migrateUrl, NODE_ENV: 'production' },
+      // O migrador do Drizzle (o mesmo do `drizzle-kit migrate`) numa conexão própria com limites de sessão.
+      const migrator = postgres(migrateUrl, {
+        ssl: 'require',
+        prepare: false,
+        max: 1,
+        connect_timeout: 15,
+        idle_timeout: 5,
+        onnotice: () => undefined,
       });
+      try {
+        const { elapsedMs } = await migrateWithSessionLimits(
+          migrator,
+          MIGRATIONS_DIR,
+          PRODUCTION_MIGRATION_LIMITS,
+          (applied) => console.log(`[migrate:prod] session limits: ${JSON.stringify(applied)}`),
+        );
+        console.log(`[migrate:prod] migrator transaction committed in ${elapsedMs} ms`);
+      } catch (error) {
+        const failure = describeMigrationFailure(error);
+        // Sem retry: lê de volta (só leitura) o que ficou pendente, para o sentinela dizer se algo entrou.
+        let pendingAfter = '(não lido)';
+        try {
+          pendingAfter = (await guardComposition(migrateUrl, 'check-only')).join(', ') || 'nenhuma';
+        } catch (readError) {
+          pendingAfter = `(leitura falhou: ${readError instanceof Error ? readError.message : String(readError)})`;
+        }
+        throw new Error(
+          `migrator aborted: ${failure.reason} (code ${failure.code ?? 'n/a'}, timeout=${failure.timeout}); ` +
+            `pending after failure (read-only): ${pendingAfter}`,
+          { cause: error },
+        );
+      } finally {
+        await migrator.end({ timeout: 5 });
+      }
       await guardComposition(migrateUrl, 'after');
     });
 

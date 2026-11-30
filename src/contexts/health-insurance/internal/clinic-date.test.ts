@@ -5,7 +5,7 @@ import { sql } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
 
-import { clinicTodaySql, DEFAULT_CLINIC_TIMEZONE } from './clinic-date';
+import { clinicTodaySql, DEFAULT_CLINIC_TIMEZONE, isAfterClinicToday } from './clinic-date';
 
 const render = (q: ReturnType<typeof clinicTodaySql>) => new PgDialect().sqlToQuery(q);
 
@@ -53,5 +53,45 @@ describe('nenhuma consulta de Convênios usa a data UTC do banco ou um fuso fixo
         .map(({ line, n }) => `${file.slice(root.length + 1)}:${n}: ${line.trim()}`),
     );
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('isAfterClinicToday (datas administrativas que não podem estar no futuro)', () => {
+  const fakeTx = (future: boolean | null) => {
+    const seen: string[] = [];
+    return {
+      seen,
+      execute: (q: Parameters<typeof render>[0]) => {
+        const { sql: text } = render(q);
+        seen.push(text.replace(/\s+/gu, ' '));
+        return Promise.resolve([{ future }]);
+      },
+    };
+  };
+
+  it('compara com o "hoje" da clínica e cai no fuso padrão se a clínica não for lida (nunca libera por falta de leitura)', async () => {
+    const tx = fakeTx(true);
+    await expect(isAfterClinicToday(tx, 'c-1', '2026-12-01')).resolves.toBe(true);
+    expect(tx.seen[0]).toContain('$1::date > coalesce((SELECT (now() AT TIME ZONE coalesce(cl.timezone, $2))::date');
+    expect(tx.seen[0]).toContain('(now() AT TIME ZONE $4)::date');
+    await expect(isAfterClinicToday(fakeTx(false), 'c-1', '2026-11-30')).resolves.toBe(false);
+    await expect(isAfterClinicToday(fakeTx(null), 'c-1', '2026-11-30')).resolves.toBe(false);
+  });
+
+  it('os quatro pontos de entrada das guardas UTC do banco (0152, 0165) conferem antes de gravar', () => {
+    const read = (f: string) => readFileSync(join(process.cwd(), 'src/contexts/health-insurance/internal', f), 'utf8');
+    const account = read('insurance-account-service.ts');
+    const cancel = read('guide-cancellation-service.ts');
+    const before = (src: string, check: string, write: string) => {
+      const c = src.indexOf(check);
+      const w = src.indexOf(write);
+      return c >= 0 && w >= 0 && c < w;
+    };
+    expect(before(account, 'isAfterClinicToday(tx, a.clinicId, a.filedOn)', 'public.hi_gloss_appeal_file(')).toBe(true);
+    expect(before(account, 'isAfterClinicToday(tx, a.clinicId, a.paidOn)', 'public.hi_payment_record(')).toBe(true);
+    expect(before(cancel, 'isAfterClinicToday(tx, input.clinicId, input.requestedOn)', 'INSERT INTO public.hi_guide_cancellations')).toBe(true);
+    expect(
+      before(cancel, 'isAfterClinicToday(tx, input.clinicId, input.receivedOn)', 'INSERT INTO public.hi_guide_cancellation_receipts'),
+    ).toBe(true);
   });
 });

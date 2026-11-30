@@ -290,3 +290,9 @@ jobs:
         run: |
           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55644 NODE_OPTIONS=--conditions=react-server \
             pnpm exec tsx scripts/security/agent-insurance-conversation-db.ts
+
+      - name: "Release 0169–0172 com limites de sessão — lock da 0171 negado em 3 s sem aplicar nada, recuperação, pós-voo e a trava das specs de Production (7 provas)"
+        if: ${{ !cancelled() }}
+        run: |
+          SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55653 NODE_OPTIONS=--conditions=react-server \
+            pnpm exec tsx scripts/security/migrate-session-limits-db.ts

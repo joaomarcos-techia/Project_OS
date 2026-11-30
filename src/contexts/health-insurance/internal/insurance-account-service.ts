@@ -24,6 +24,8 @@ import { z } from 'zod';
 import type { Tx } from '@/lib/db';
 import { metrics } from '@/lib/observability/metrics';
 
+import { isAfterClinicToday } from './clinic-date';
+
 export type InsuranceAccountErrorKind = 'invalid' | 'state' | 'conflict' | 'duplicate' | 'forbidden' | 'not_found';
 
 export class InsuranceAccountError extends Error {
@@ -178,6 +180,10 @@ export async function fileAppealInTx(
   if (!a.protocol && !a.evidence) {
     throw new InsuranceAccountError('Informe o protocolo da operadora ou a evidência do envio do recurso.', 'invalid');
   }
+  // Calendário da clínica (a guarda do banco usa a data UTC e aceitaria o "amanhã" local à noite).
+  if (await isAfterClinicToday(tx, a.clinicId, a.filedOn)) {
+    throw new InsuranceAccountError('A data de apresentação não pode estar no futuro.', 'invalid');
+  }
   return call<number>(
     tx,
     sql`SELECT public.hi_gloss_appeal_file(${a.clinicId}::uuid, ${a.appealId}::uuid, ${a.version}, ${a.channel},
@@ -261,6 +267,9 @@ export async function recordPaymentInTx(
       allocations: z.array(Allocation).max(1000).nullable().default(null),
     })
     .parse(input);
+  if (await isAfterClinicToday(tx, a.clinicId, a.paidOn)) {
+    throw new InsuranceAccountError('A data do recebimento não pode estar no futuro.', 'invalid');
+  }
   const id = await call<string>(
     tx,
     sql`SELECT public.hi_payment_record(${a.clinicId}::uuid, ${a.insurerId}::uuid, ${a.batchId}::uuid, ${a.statementRef},

@@ -36,7 +36,9 @@ process.env.CRYPTO_MASTER_KEY_V1 = Buffer.alloc(32, 7).toString('base64');
 process.env.CRYPTO_LOOKUP_SALT = Buffer.alloc(32, 9).toString('base64');
 
 const { withTenant } = await import('../../src/lib/db/tenant');
-const { clinicTodaySql } = await import('../../src/contexts/health-insurance/internal/clinic-date');
+const { clinicTodaySql, isAfterClinicToday } = await import(
+  '../../src/contexts/health-insurance/internal/clinic-date'
+);
 const q = await import('../../src/contexts/health-insurance/config-queries');
 const { loadHiFixtures, SYS_ACTOR } = await import('./hi-fixtures');
 
@@ -203,6 +205,43 @@ assert.ok(exercised >= 1, 'ao menos uma clínica precisa estar num dia civil dif
 ok(
   `${exercised} de 2 clínicas em dia civil diferente do UTC neste instante (a prova não depende da hora da execução)`,
 );
+
+// ── 3. datas administrativas que não podem estar no futuro (recurso, recebimento, pedido e recibo de cancelamento) ──
+// As guardas do banco (0152, 0165) usam `current_date` (UTC); o app confere no calendário da clínica antes de gravar.
+const futureAt = (clinicId: string, day: string, iso: string) =>
+  withTenant(clinicId, (tx) => isAfterClinicToday(tx, clinicId, day, sqlTag`${iso}::timestamptz`));
+const utcGuardAccepts = async (day: string, iso: string) => {
+  const [{ ok: accepted }] = (await sql`select not (${day}::date > (${iso}::timestamptz at time zone 'UTC')::date) as ok`) as unknown as [
+    { ok: boolean },
+  ];
+  return accepted;
+};
+for (const [label, iso, tomorrowLocal, todayLocal] of [
+  ['30/11 às 22h30 em Brasília', '2026-12-01T01:30:00Z', '2026-12-01', '2026-11-30'],
+  ['31/12 às 23h30 em Brasília (virada de ano)', '2027-01-01T02:30:00Z', '2027-01-01', '2026-12-31'],
+] as const) {
+  for (const c of [sp, fortaleza]) {
+    assert.equal(await futureAt(c.clinicId, tomorrowLocal, iso), true, `${label}: amanhã local recusado`);
+    assert.equal(await futureAt(c.clinicId, todayLocal, iso), false, `${label}: hoje local aceito`);
+  }
+  assert.equal(await utcGuardAccepts(tomorrowLocal, iso), true, `${label}: a guarda UTC aceitaria`);
+  ok(
+    `${label}: ${tomorrowLocal} recusado no calendário da clínica (SP e Fortaleza), ${todayLocal} aceito; ` +
+      `a guarda UTC do banco aceitaria ${tomorrowLocal}`,
+  );
+}
+// Agora (now()), sob RLS no contexto do tenant, nas clínicas de fuso extremo: amanhã local recusado, hoje aceito.
+for (const tz of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+  const c = await clinicIn(tz);
+  const [{ today, tomorrow }] = (await withTenant(c.clinicId, (tx) =>
+    tx.execute(
+      sqlTag`SELECT ${clinicTodaySql(c.clinicId)}::text AS today, (${clinicTodaySql(c.clinicId)} + 1)::text AS tomorrow`,
+    ),
+  )) as unknown as [{ today: string; tomorrow: string }];
+  assert.equal(await withTenant(c.clinicId, (tx) => isAfterClinicToday(tx, c.clinicId, tomorrow)), true);
+  assert.equal(await withTenant(c.clinicId, (tx) => isAfterClinicToday(tx, c.clinicId, today)), false);
+  ok(`${tz} agora: ${tomorrow} recusado, ${today} aceito, sob RLS no contexto da clínica`);
+}
 
 console.log(`\n${passed} provas, 0 falhas (cluster descartável ${randomUUID().slice(0, 8)})`);
 await cluster.stop();
