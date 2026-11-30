@@ -286,10 +286,13 @@ try {
     ];
     const refusedInClient: string[] = [];
     for (const [label, run] of attempts) {
-      const error = await run().then(
-        () => null,
-        (e: unknown) => e,
-      );
+      // A trava recusa já na chamada (síncrono, antes de criar a consulta) ou dentro da transação (assíncrono).
+      const error = await Promise.resolve()
+        .then(run)
+        .then(
+          () => null,
+          (e: unknown) => e,
+        );
       assert.ok(error instanceof ProtectedTrailMutationError, `${label}: ${String(error)}`);
       refusedInClient.push(label);
     }
