@@ -36,7 +36,8 @@ export function MobileNavButton({ open, onClick }: { open: boolean; onClick: () 
   return (
     <button
       type="button"
-      aria-label="Abrir navegação"
+      // WCAG 2.5.3: o nome começa pelo texto visível ("Menu"), para o comando por voz.
+      aria-label="Menu: abrir navegação"
       aria-expanded={open}
       onClick={onClick}
       className={cn(

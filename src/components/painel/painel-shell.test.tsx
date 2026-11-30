@@ -101,7 +101,7 @@ describe('shell tenant das referências HTML', () => {
   });
   it('fecha a navegação por Escape e pelo controle explícito', () => {
     renderShell();
-    const trigger = screen.getByRole('button', { name: 'Abrir navegação' });
+    const trigger = screen.getByRole('button', { name: /^Menu( \d+\+?)?: abrir navegação$/u });
     fireEvent.click(trigger);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     fireEvent.keyDown(document, { key: 'Escape' });
@@ -112,7 +112,7 @@ describe('shell tenant das referências HTML', () => {
   });
   it('a gaveta isola o conteúdo, recebe o foco e o devolve a quem a fechou', () => {
     const { container } = renderShell();
-    const trigger = screen.getByRole('button', { name: 'Abrir navegação' });
+    const trigger = screen.getByRole('button', { name: /^Menu( \d+\+?)?: abrir navegação$/u });
     const panel = container.querySelector('.qoro-panel');
     fireEvent.click(trigger);
     expect(panel?.hasAttribute('inert')).toBe(true);
@@ -130,7 +130,7 @@ describe('shell tenant das referências HTML', () => {
       </PainelShell>
     );
     const { rerender } = render(shell());
-    const trigger = screen.getByRole('button', { name: 'Abrir navegação' });
+    const trigger = screen.getByRole('button', { name: /^Menu( \d+\+?)?: abrir navegação$/u });
     fireEvent.click(trigger);
     navigation.pathname = '/agenda';
     rerender(shell());
@@ -222,7 +222,9 @@ describe('sidebar: permissões, grupos e estados', () => {
     // Sem Conversas, o contador de atendimento não aparece em lugar nenhum.
     expect(screen.queryByLabelText('2 conversas aguardando atendimento')).toBeNull();
     expect(
-      screen.getByRole('button', { name: 'Abrir navegação' }).hasAttribute('aria-describedby'),
+      screen
+        .getByRole('button', { name: /^Menu( \d+\+?)?: abrir navegação$/u })
+        .hasAttribute('aria-describedby'),
     ).toBe(false);
   });
 
@@ -252,7 +254,7 @@ describe('sidebar: permissões, grupos e estados', () => {
 
   it('o botão Menu descreve as conversas pendentes e sai do foco com a gaveta aberta', () => {
     renderShell();
-    const trigger = screen.getByRole('button', { name: 'Abrir navegação' });
+    const trigger = screen.getByRole('button', { name: /^Menu( \d+\+?)?: abrir navegação$/u });
     const describedBy = trigger.getAttribute('aria-describedby');
     expect(describedBy && document.getElementById(describedBy)?.textContent).toBe(
       '2 conversas aguardando atendimento',

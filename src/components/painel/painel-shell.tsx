@@ -411,7 +411,11 @@ export function PainelShell({
             ref={toggleButtonRef}
             type="button"
             className="qoro-rail-toggle"
-            aria-label="Abrir navegação"
+            // WCAG 2.5.3 (rótulo no nome): o nome começa pelo texto visível ("Menu" e a contagem), para quem
+            // comanda por voz dizer o que vê. Achado do axe na varredura de 30/11 no celular.
+            aria-label={
+              showHandoff ? `Menu ${handoffText}: abrir navegação` : 'Menu: abrir navegação'
+            }
             aria-expanded={navOpen}
             {...(showHandoff ? { 'aria-describedby': `${idBase}-pendentes` } : {})}
             // Aberta, a gaveta cobre o botão: ele sai da ordem de foco.

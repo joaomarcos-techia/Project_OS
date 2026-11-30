@@ -17,6 +17,10 @@ export function vercelBypassHeaders(): Record<string, string> {
   if (!secret) return {};
   return {
     'x-vercel-protection-bypass': secret,
+    // Sem a barra da Vercel (vercel.live) no Preview: ela dispara POST /login/validate, OPTIONS e HEAD em /login a
+    // cada carga, e a regra `rate-limit-login` do firewall (20/min por IP em /login*) negava o 4º login seguido
+    // com o 403 genérico da Vercel (diagnóstico de 30/11, trace da S2). Só teste; o limite continua o mesmo.
+    'x-vercel-skip-toolbar': '1',
   };
 }
 

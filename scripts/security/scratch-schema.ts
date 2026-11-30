@@ -183,12 +183,14 @@ export async function startScratchSchema(options: {
     if (options.beforeMigration && !beforeMigrationRan) {
       throw new Error(`migration não encontrada: ${options.beforeMigration.file}`);
     }
-    // Privilégio que o Supabase concede por padrão no schema public e que nenhuma migration repete: `authenticated`
-    // lê `clinics`, e o RLS `clinics_tenant_select` limita à própria clínica. Lido no catálogo do DEV e da Production
-    // em 30/11/2026 (`has_table_privilege('authenticated', 'public.clinics', 'SELECT')` = true nos dois). Sem isto, o
-    // cluster recusava uma leitura que o runtime faz (o fuso da clínica nas consultas de vigência).
+    // Privilégios que o Supabase concede por padrão no schema public e que nenhuma migration repete: `authenticated`
+    // lê `clinics` e `profiles`, e o RLS de cada uma limita à própria clínica. Lido no catálogo do DEV e da Production
+    // em 30/11/2026 (`has_table_privilege('authenticated', …, 'SELECT')` = true nas duas, nos dois). Sem isto, o
+    // cluster recusava leituras que o runtime faz (o fuso da clínica nas consultas de vigência; o resumo da
+    // configuração). Alguns harnesses faziam o mesmo GRANT por conta própria (ex.: `health-insurance-config-db.ts`).
     await sql.unsafe(`DO $$ BEGIN
       IF to_regclass('public.clinics') IS NOT NULL THEN GRANT SELECT ON public.clinics TO authenticated; END IF;
+      IF to_regclass('public.profiles') IS NOT NULL THEN GRANT SELECT ON public.profiles TO authenticated; END IF;
     END $$`);
     return { sql, url, stop };
   } catch (error) {
