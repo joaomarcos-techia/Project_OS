@@ -454,7 +454,7 @@ O pacote está em `liberacao-p15-8-p15-9.md`, com a seção de 30/11. Resumo dos
 | # | Critério | Hoje |
 | --- | --- | --- |
 | 1 | `main` com o #55, o #72 e o PR da S6-A/glosa, CI oficial verde no SHA do release | #55 e #72 na `main` (`c6eb918d`); o PR de 30/11 (noite) com CI próprio |
-| 2 | **0169–0174** em ordem, com os hashes do manifesto, aplicadas no DEV com pós-voo | 0169–0172 no DEV (20/20); 0173–0174 só depois do CI verde do PR, com o migrador limitado |
+| 2 | **0169–0174** em ordem, com os hashes do manifesto, aplicadas no DEV com pós-voo | **DEV em 0174** (30/11 21:43Z): 0169–0172 (20/20) e 0173–0174 com o migrador limitado (lock 2 s), 173 → 175 em 7,3 s, nenhuma espera por lock; pós-voo com as duas recusas (`evidence/local-2026-11-30/s6a-glosa-noite/dev-0173-0174/`) |
 | 3 | as 22 specs de Production compatíveis com a 0171 e travadas | feito no #72 (não executadas contra a Production) |
 | 4 | backup da Production restaurado e conferido antes da DDL | **decisão B (§7)**: não comprovado; o fundador escolhe entre as duas saídas |
 | 5 | GO escrito do fundador para a janela, com `--expect-to 0174_hi_gloss_appeal_answer_date` e `TISS_PRODUCTION_DDL_GO=release-tiss-<data UTC>` | **não dado** |

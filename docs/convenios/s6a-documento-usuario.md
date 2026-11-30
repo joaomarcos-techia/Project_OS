@@ -59,7 +59,7 @@ ao documento. Isso fica registrado como interpretação nossa, não como texto d
 
 | Peça | Onde |
 | --- | --- |
-| Migration | `drizzle/migrations/0173_user_identity_documents.sql`: função `hi_council_number_key` (IMMUTABLE), conferência de duplicidade que **aborta sem corrigir nada**, índice único do conselho por clínica, tabela `user_identity_documents` só do `service_role` (RLS forçada sem política), CHECK que recusa CPF em claro, gatilho que prende o documento ao usuário e à clínica |
+| Migration | `drizzle/migrations/0173_user_identity_documents.sql`: função `hi_council_number_key` (IMMUTABLE), conferência de duplicidade que **aborta sem corrigir nada**, índice único do conselho por clínica, tabela `user_identity_documents` fora do alcance dos papéis da aplicação (sem GRANT a `anon`/`authenticated`; o `qoro_runtime` bloqueado pela RLS forçada sem política, provado no DEV; o pool administrativo lê e grava), CHECK que recusa CPF em claro, gatilho que prende o documento ao usuário e à clínica |
 | Reversão | `docs/convenios/migrations/0173_user_identity_documents.rollback.sql` (apaga os CPFs registrados: preferir reverter o código) |
 | Serviço | `src/contexts/health-insurance/internal/user-document-service.ts`: `decideUserDocument`, `registerMemberCpf`, `registerPlatformStaffCpfTx`, `listMemberDocumentStatus`, `memberHasDocument` |
 | Tela da clínica | Convênios › Configuração › "Documento dos usuários (requisito 41 da ANS)", só para quem administra Convênios (owner e gestor); CPF mostrado como `***.***.***-NN` |

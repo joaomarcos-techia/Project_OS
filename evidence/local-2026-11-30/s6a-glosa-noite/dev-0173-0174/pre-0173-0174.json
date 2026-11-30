@@ -1,0 +1,50 @@
+{
+ "mode": "pre",
+ "at": "2026-11-30T21:39:34.604Z",
+ "checks": {
+  "ledger_173": true,
+  "objects_absent": true,
+  "no_duplicate_council": true,
+  "no_long_tx": true,
+  "no_locks_on_targets": true
+ },
+ "catalog": {
+  "led": {
+   "n": 173,
+   "last": "1796160173857"
+  },
+  "tail": [
+   {
+    "hash": "76ae66a44e5100742a8946600a5f62efa12344b117b74c1dc9b7eca04b5fc76b",
+    "created_at": "1796160173857"
+   },
+   {
+    "hash": "db0aaf0ce46a0135c7555a25c3a56bffedb6440f777032510e52fb8e3eae89cc",
+    "created_at": "1796073773857"
+   }
+  ],
+  "obj": {
+   "t": false,
+   "i": false,
+   "f": false,
+   "g": false
+  },
+  "dup": {
+   "grupos": 0
+  },
+  "cnt": {
+   "pp": 29,
+   "ap": 10,
+   "answered": 9
+  },
+  "sess": {
+   "longas_30s": 0,
+   "idle_in_tx": 0
+  },
+  "locks": {
+   "n": 0
+  },
+  "sec": null
+ },
+ "ok": true
+}

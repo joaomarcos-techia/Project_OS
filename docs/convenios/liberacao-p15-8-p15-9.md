@@ -20,6 +20,9 @@ observação de Production.
   - DEV: 29 perfis TISS e 0 repetidos; 9 recursos respondidos, nenhum com data futura nem anterior ao envio.
 - O ensaio de lock (`migrate-session-limits-db.ts`) foi ajustado para 0169–0174: ledger final 175, e a 0173/0174
   também ficam ausentes depois do lock negado.
+- **DEV em 0174 (30/11 21:43Z):** pré-voo 5/5, backup proporcional 5/5, ensaio a seco (pendentes exatamente 0173 e 0174),
+  173 → 175 em 7,3 s sem espera por lock. Pós-voo: hashes, objetos, RLS forçada sem política, papéis de aplicação
+  sem acesso, contagens iguais, CPF em claro recusado e resposta no futuro recusada (`dev-0173-0174/`).
 - **Backup:** decisão B (`pacote-decisoes-externas-20261130.md` §7). Etapas A–D no §8 do mesmo pacote.
 - **Domínio mudou às 18:12Z (frente comercial):** `app.qoro.dev` está em `dpl_2x5E9jGY…` (`613fa7e6` = `dc094dcf`
   + 3 commits de UI comercial), **sem código TISS**. A reversão de código do release passa a ser promover de volta
