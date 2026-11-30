@@ -27,7 +27,7 @@ Depois rode testes focados e verificação conectada apropriada. Não presuma qu
 
 ## Produção
 
-`pnpm db:migrate:prod` é destrutivo no sentido operacional: exige autorização explícita. O script requer ambiente PROD, cria backup, usa advisory lock e registra progresso. Não execute com variáveis DEV nem contorne guards.
+`pnpm db:migrate:prod` é destrutivo no sentido operacional: exige autorização explícita. O script requer ambiente PROD, cria backup, usa advisory lock e registra progresso. Não execute com variáveis DEV nem contorne guards. Desde o merge do #55 (journal até a 0172), migrar exige `--expect-to <tag>`: a última pendente tem de ser exatamente essa (a janela comercial é `--expect-to 0168_saas_pix_replacement_intents`, a partir de um journal que termine nela); pendente além do alvo recusa antes do backup. Da 0169 em diante (release TISS: 0169–0172) também é preciso `TISS_PRODUCTION_DDL_GO=release-tiss-AAAA-MM-DD` com a data de hoje em UTC, que só existe com o GO do release TISS.
 
 Checklist:
 

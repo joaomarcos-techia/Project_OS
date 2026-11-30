@@ -122,6 +122,11 @@ describe('ordem das migrations na composição com o #53 (D22)', () => {
       // S4 (requisitos de senha da ANS valem para o login da plataforma): histórico de verificadores, decisão do
       // fundador de 11/11 (B10/N.8.1) e GO das migrations do DEV de 29/11.
       '0170_auth_password_history',
+      // S5 (requisitos 58/85 da ANS): trilhas da clínica append-only, no padrão da ADR-075; promovida em 29/11 (noite)
+      // depois de adaptar as limpezas que rodam contra o DEV.
+      '0171_audit_trails_append_only',
+      // ADR-075 (#59, integrado por merge): trilha da plataforma append-only, renumerada de 0165 para 0172.
+      '0172_super_admin_actions_append_only',
     ]);
   });
 

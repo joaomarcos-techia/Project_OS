@@ -25,7 +25,7 @@ import { readFileSync } from 'node:fs';
 import {
   CLINIC_AUDIT_BARRIER,
   inspectAppendOnlyBarrier,
-  type AppendOnlyBarrierSpec,
+  PLATFORM_AUDIT_BARRIER,
   type CatalogQuery,
 } from '../../src/lib/db/append-only-barrier';
 import { readDevOrderChain } from './dev-order-chain';
@@ -69,6 +69,9 @@ const tiss = [
   body: readFileSync(`docs/convenios/migrations/${t}.candidate.sql`, 'utf8'),
 }));
 const p59File = '0165_super_admin_actions_append_only.candidate.sql';
+// Desde 29/11 (noite) o #59 está integrado por merge e a candidata foi promovida como 0172 com os mesmos bytes: a
+// versão do git do #59 e a do journal precisam ser idênticas (e iguais ao manifesto).
+const P59_PROMOTED = '0172_super_admin_actions_append_only.sql';
 const m0172 = {
   file: `0172 (#59 ${p59File})`,
   body: git('show', `${PR59_REF}:docs/security/migrations/${p59File}`),
@@ -87,27 +90,13 @@ const fnBody = (src: string, fn: string) => {
   const start = src.indexOf('AS $$', src.indexOf(`FUNCTION ${fn}(`)) + 'AS $$'.length;
   return src.slice(start, src.indexOf('$$;', start));
 };
-const PLATFORM_AUDIT_BARRIER: AppendOnlyBarrierSpec = {
-  id: 'platform_audit',
-  schemaVersion: 'super-admin-actions-append-only',
-  functions: {
-    'public.super_admin_actions_append_only': sha(
-      fnBody(m0172.body, 'public.super_admin_actions_append_only'),
-    ),
-  },
-  trails: [
-    {
-      table: 'public.super_admin_actions',
-      rowTrigger: 'super_admin_actions_append_only_row',
-      stmtTrigger: 'super_admin_actions_append_only_stmt',
-      triggerFunction: 'public.super_admin_actions_append_only',
-      forbidden: {
-        roles: ['anon', 'authenticated', 'service_role', 'qoro_runtime'],
-        privileges: ['UPDATE', 'DELETE', 'TRUNCATE'],
-      },
-    },
-  ],
-};
+// A spec agora mora no verificador único (`append-only-barrier.ts`, parte 2 da ADR-075); o hash dela tem de ser o do
+// corpo da função na migration do #59.
+assert.equal(
+  PLATFORM_AUDIT_BARRIER.functions['public.super_admin_actions_append_only'],
+  sha(fnBody(m0172.body, 'public.super_admin_actions_append_only')),
+  'spec da plataforma (src) difere do corpo da função da 0172',
+);
 
 // ── 2. cadeia inteira ────────────────────────────────────────────────────────────────────────────
 const repoChain = await readDevOrderChain();
@@ -126,7 +115,7 @@ assert.ok(
   'cadeia sem a 0159',
 );
 for (const m of repoChain.filter((x) => Number(x.file.slice(0, 4)) >= 168)) {
-  const pinnedBody = [m0168, ...tiss].find(
+  const pinnedBody = [m0168, ...tiss, { file: P59_PROMOTED, body: m0172.body }].find(
     (x) => x.file.replace(/\.candidate\.sql$/u, '.sql') === m.file,
   );
   assert.ok(pinnedBody, `${m.file} no journal sem par no manifesto`);
@@ -138,7 +127,7 @@ const all = [
   ...tiss.map(
     (t) => repoChain.find((m) => m.file === t.file.replace(/\.candidate\.sql$/u, '.sql')) ?? t,
   ),
-  m0172,
+  repoChain.find((m) => m.file === P59_PROMOTED) ?? m0172,
 ];
 const cluster = await startScratchSchema({ port: PORT, maxConnections: 4, migrations: all });
 const { sql } = cluster;

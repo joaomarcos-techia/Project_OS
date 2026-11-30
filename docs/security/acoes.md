@@ -6,7 +6,7 @@ Escopo: AST de arquivos JS/TS de runtime sob `src` (test/spec excluídos); leitu
 
 **Limite da evidência:** `session` significa caminho de chamadas resolvido até `requireUser`, não prova de que esse guard precede todo efeito em todo ramo. Exceções públicas listam a chamada revisada; presença não substitui teste de rejeição. Props indiretas por estado/spread, dispatch dinâmico e chamadas por reflexão exigem teste de runtime. `REVIEW_REQUIRED` bloqueia o check; não equivale automaticamente a vulnerabilidade.
 
-Contagem: 298 actions (0 inline); 77 métodos em 73 handlers; 96 props com referência de action; 1255 acessos diretos a process.env; 10 nomes NEXT_PUBLIC.
+Contagem: 298 actions (0 inline); 77 métodos em 73 handlers; 96 props com referência de action; 1256 acessos diretos a process.env; 10 nomes NEXT_PUBLIC.
 
 O snapshot `inventory-before.json` registra o estado bruto inicial desta subfase. Não é regravado por `--write`. Correções de outras subfases podem preceder essa captura; não é apresentado como snapshot do HEAD original.
 
@@ -687,7 +687,8 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `scripts/db-migrate-dev-limited.ts:45`                                                  | `MIGRATE_LOCK_TIMEOUT`                 | `process.env.MIGRATE_LOCK_TIMEOUT`                                          |
 | `scripts/db-migrate-dev-limited.ts:46`                                                  | `MIGRATE_STATEMENT_TIMEOUT`            | `process.env.MIGRATE_STATEMENT_TIMEOUT`                                     |
 | `scripts/db-migrate-dev.ts:35`                                                          | `<object>`                             | `process.env`                                                               |
-| `scripts/db-migrate-prod.ts:247`                                                        | `<object>`                             | `process.env`                                                               |
+| `scripts/db-migrate-prod.ts:242`                                                        | `<object>`                             | `process.env`                                                               |
+| `scripts/db-migrate-prod.ts:272`                                                        | `<object>`                             | `process.env`                                                               |
 | `scripts/db-studio.ts:13`                                                               | `NODE_ENV`                             | `process.env.NODE_ENV`                                                      |
 | `scripts/db-studio.ts:23`                                                               | `<object>`                             | `process.env`                                                               |
 | `scripts/delete-test-clinics-prod.ts:159`                                               | `<dynamic>`                            | `process.env[name]`                                                         |
@@ -1713,11 +1714,11 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `scripts/smoke-c3-manual.ts:74`                                                         | `NEXT_PUBLIC_SUPABASE_URL`             | `process.env.NEXT_PUBLIC_SUPABASE_URL`                                      |
 | `scripts/smoke-c3-manual.ts:76`                                                         | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`                          |
 | `scripts/smoke-c3-manual.ts:76`                                                         | `NEXT_PUBLIC_SUPABASE_ANON_KEY`        | `process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY`                                 |
-| `scripts/smoke-c4.ts:742`                                                               | `CRON_SECRET`                          | `process.env.CRON_SECRET`                                                   |
-| `scripts/smoke-c4.ts:742`                                                               | `CRON_SECRET`                          | `process.env.CRON_SECRET`                                                   |
-| `scripts/smoke-c4.ts:754`                                                               | `CRON_SECRET`                          | `process.env.CRON_SECRET`                                                   |
-| `scripts/smoke-c4.ts:1027`                                                              | `CRON_SECRET`                          | `process.env.CRON_SECRET`                                                   |
-| `scripts/smoke-c4.ts:1075`                                                              | `OUTBOX_IDEMPOTENCY_LOCK_TIMEOUT_MS`   | `process.env.OUTBOX_IDEMPOTENCY_LOCK_TIMEOUT_MS`                            |
+| `scripts/smoke-c4.ts:738`                                                               | `CRON_SECRET`                          | `process.env.CRON_SECRET`                                                   |
+| `scripts/smoke-c4.ts:738`                                                               | `CRON_SECRET`                          | `process.env.CRON_SECRET`                                                   |
+| `scripts/smoke-c4.ts:750`                                                               | `CRON_SECRET`                          | `process.env.CRON_SECRET`                                                   |
+| `scripts/smoke-c4.ts:1023`                                                              | `CRON_SECRET`                          | `process.env.CRON_SECRET`                                                   |
+| `scripts/smoke-c4.ts:1071`                                                              | `OUTBOX_IDEMPOTENCY_LOCK_TIMEOUT_MS`   | `process.env.OUTBOX_IDEMPOTENCY_LOCK_TIMEOUT_MS`                            |
 | `scripts/smoke-login.ts:34`                                                             | `SMOKE_USER_EMAIL`                     | `process.env.SMOKE_USER_EMAIL`                                              |
 | `scripts/smoke-login.ts:35`                                                             | `SMOKE_USER_PASSWORD`                  | `process.env.SMOKE_USER_PASSWORD`                                           |
 | `scripts/smoke-login.ts:36`                                                             | `SMOKE_USER_PASSWORD`                  | `process.env.SMOKE_USER_PASSWORD`                                           |

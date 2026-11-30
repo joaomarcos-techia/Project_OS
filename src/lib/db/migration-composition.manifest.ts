@@ -338,5 +338,28 @@ export const MIGRATION_COMPOSITION_MANIFEST: CompositionManifest = {
       requires: ['0169_hi_historical_coverages'],
       sentinel: 'relation:public.auth_password_history',
     },
+    {
+      // S5: trilhas da CLÍNICA append-only (audit_events e partições, hi_account_events), padrão da ADR-075. Promovida
+      // em 29/11 (noite) depois de adaptar as limpezas que rodam contra o DEV; bytes iguais à candidata do manifesto de
+      // 26/11 (o cabeçalho "CANDIDATA" é histórico: mudar o texto mudaria o sha fixado).
+      tag: '0171_audit_trails_append_only',
+      idx: 171,
+      when: 1796073773857,
+      sha256: 'db0aaf0ce46a0135c7555a25c3a56bffedb6440f777032510e52fb8e3eae89cc',
+      owner: 'PR #55 (convênios)',
+      requires: ['0170_auth_password_history'],
+      sentinel: 'function:public.clinic_audit_append_only()',
+    },
+    {
+      // ADR-075 (#59): trilha da PLATAFORMA append-only (super_admin_actions). Ex-candidata 0165 do #59 (`c6e91bf1`),
+      // integrada por merge no #55 e renumerada SÓ pelo nome do arquivo: bytes iguais ao manifesto de 26/11.
+      tag: '0172_super_admin_actions_append_only',
+      idx: 172,
+      when: 1796160173857,
+      sha256: '76ae66a44e5100742a8946600a5f62efa12344b117b74c1dc9b7eca04b5fc76b',
+      owner: 'PR #59 (trilha da plataforma, ADR-075)',
+      requires: ['0171_audit_trails_append_only'],
+      sentinel: 'function:public.super_admin_actions_append_only()',
+    },
   ],
 };

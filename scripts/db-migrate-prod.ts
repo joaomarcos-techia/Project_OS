@@ -23,9 +23,13 @@
  *     preflight of a coordinated release (docs/convenios/coordenacao-migrations.md §13 and §16).
  *     Every guard read runs inside `BEGIN READ ONLY` with `SET LOCAL` statement/lock/idle timeouts
  *     on a single labelled connection (`application_name`), so Postgres itself refuses any write.
+ *   - `--expect-to <tag>` (required to migrate, scripts/prod-migration-target.ts): the LAST pending
+ *     migration must be exactly that tag — nothing beyond it is ever applied — and pending entries
+ *     from 0169 on (TISS release: 0169–0172) also need `TISS_PRODUCTION_DDL_GO=release-tiss-<today UTC>`.
+ *     Checked read-only before the backup and again inside the lock.
  */
 import { execSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import postgres from 'postgres';
@@ -35,6 +39,7 @@ import { MIGRATION_COMPOSITION_MANIFEST } from '@/lib/db/migration-composition.m
 import { assertMigrationsSafe } from './check-migration-safety';
 import { assertProdContext, gitUserEmail, redact } from './_env';
 import { localBinCommand } from './_local-bin';
+import { assertPendingWithinTarget, parseExpectTo, type PendingEntry } from './prod-migration-target';
 import { takeEncryptedProdBackup } from './prod-encrypted-backup';
 import {
   READ_ONLY_CHECK_APPLICATION_NAME,
@@ -116,7 +121,7 @@ async function guardComposition(
   databaseUrl: string,
   moment: 'before' | 'after' | 'check-only',
   folder: string = MIGRATIONS_DIR,
-): Promise<void> {
+): Promise<string[]> {
   const client = postgres(databaseUrl, {
     ssl: 'require',
     prepare: false,
@@ -140,6 +145,7 @@ async function guardComposition(
     if (moment === 'after' && plan.pending.length > 0) {
       throw new Error(`migrations still pending after migrate: ${plan.pending.join(', ')}`);
     }
+    return plan.pending;
   } finally {
     await client.end({ timeout: 5 });
   }
@@ -219,6 +225,23 @@ async function main(): Promise<void> {
     throw new Error('--migrations-dir só é aceito com --check-composition (nunca para migrar)');
   }
   const folder = dirFlag >= 0 ? resolve(process.argv[dirFlag + 1] ?? '') : MIGRATIONS_DIR;
+  // Alvo declarado (scripts/prod-migration-target.ts): o Drizzle aplica TODO pendente; com o #55 na main o journal vai
+  // além da janela comercial. Lido antes de qualquer conexão; conferido contra o ledger antes do backup e no lock.
+  const expectTo = checkOnly ? null : parseExpectTo(process.argv);
+  const journalIdx = new Map(
+    (
+      JSON.parse(readFileSync(resolve(MIGRATIONS_DIR, 'meta/_journal.json'), 'utf8')) as {
+        entries: { idx: number; tag: string }[];
+      }
+    ).entries.map((e) => [e.tag, e.idx]),
+  );
+  const assertTarget = (pending: string[]) =>
+    assertPendingWithinTarget(
+      pending.map((tag): PendingEntry => ({ tag, idx: journalIdx.get(tag) ?? Number(tag.slice(0, 4)) })),
+      expectTo,
+      process.env,
+      new Date(),
+    );
   // Composição entre branches: sem banco ainda — recusa um journal sem a 0159 do #53 antes de
   // qualquer conexão ou backup.
   await checkComposition({ folder, manifest: MIGRATION_COMPOSITION_MANIFEST });
@@ -231,6 +254,8 @@ async function main(): Promise<void> {
     console.log('[migrate:prod] --check-composition: nothing applied.');
     return;
   }
+  // Antes do backup: só leitura (BEGIN READ ONLY). Alvo errado ou faixa do release TISS sem GO não chega a fazer dump.
+  assertTarget(await guardComposition(migrateUrl, 'check-only'));
   assertPgDump();
 
   let backupPath: string | null = null;
@@ -239,7 +264,7 @@ async function main(): Promise<void> {
     console.log(`[migrate:prod] encrypted backup OK -> ${backupPath}`);
 
     await withAdvisoryLock(migrateUrl, async () => {
-      await guardComposition(migrateUrl, 'before');
+      assertTarget(await guardComposition(migrateUrl, 'before'));
       // drizzle-kit reads DATABASE_URL from env; override for this child only.
       // Use the session-pooler URL so the lock and the migrator share session.
       execSync(`${localBinCommand('drizzle-kit')} migrate --config=drizzle.config.ts`, {

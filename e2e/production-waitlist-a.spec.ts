@@ -886,14 +886,8 @@ test.describe(suiteName, () => {
                    or payload::text like ${`%${marker}%`})
             returning id::text
           `;
-            const removedAudits = await tx<{ id: string }[]>`
-            delete from audit_events where clinic_id=${clinicId!}::uuid
-              and created_at>=${startedAt}::timestamptz
-              and (resource_id=any(${allResourceIds}::text[])
-                   or after ->> 'id'=any(${allResourceIds}::text[])
-                   or coalesce(after::text,'') like ${`%${marker}%`})
-            returning id::text
-          `;
+            // Sem delete em audit_events: a trilha da clínica é append-only (0171, ANS 58/85). As linhas
+            // desta execução ficam como evidência e são CONTADAS abaixo (`auditsRetained`), não apagadas.
             const removedIdempotency = await tx<{ key: string }[]>`
             delete from idempotency_keys where clinic_id=${clinicId!}::uuid
               and created_at>=${startedAt}::timestamptz
@@ -903,16 +897,9 @@ test.describe(suiteName, () => {
             await tx`delete from waitlist_entries where clinic_id=${clinicId!}::uuid and id::text=any(${cleanupWaitlistIds}::text[])`;
             await tx`delete from appointments where clinic_id=${clinicId!}::uuid and id::text=any(${cleanupAppointmentIds}::text[])`;
             await tx`delete from patients where clinic_id=${clinicId!}::uuid and id::text=any(${cleanupPatientIds}::text[])`;
-            // Verifica novamente audit/idempotency após remover os recursos.
+            // Verifica novamente idempotency após remover os recursos.
             // A primeira execução do aceite deixou um par remanescente; não
             // presumimos a causa. Ambas as passagens ficam limitadas à fixture.
-            const lateAudits = await tx<{ id: string }[]>`
-              delete from audit_events where clinic_id=${clinicId!}::uuid
-                and created_at>=${startedAt}::timestamptz
-                and (resource_id=any(${allResourceIds}::text[])
-                     or after ->> 'id'=any(${allResourceIds}::text[]))
-              returning id::text
-            `;
             const lateIdempotency = await tx<{ key: string }[]>`
               delete from idempotency_keys where clinic_id=${clinicId!}::uuid
                 and created_at>=${startedAt}::timestamptz
@@ -943,9 +930,7 @@ test.describe(suiteName, () => {
               removed: {
                 jobs: removedJobs.length,
                 outbox: removedOutbox.length,
-                audits: removedAudits.length + lateAudits.length,
                 idempotency: removedIdempotency.length + lateIdempotency.length,
-                lateAudits: lateAudits.length,
                 lateIdempotency: lateIdempotency.length,
                 waitlist: cleanupWaitlistIds.length,
                 appointments: cleanupAppointmentIds.length,
@@ -956,16 +941,18 @@ test.describe(suiteName, () => {
           }),
         );
         cleanup = result.remaining;
-        expect(result.remaining).toEqual({
+        // A trilha fica (append-only): `audits` é o que esta execução deixou registrado, não resíduo.
+        // Sem leitura de resíduo, `removable` fica vazio e a comparação abaixo falha (não há limpeza comprovada).
+        const { audits: auditsRetained, ...removable } = result.remaining ?? { audits: -1 };
+        expect(removable).toEqual({
           patients: 0,
           jobs: 0,
           waitlist: 0,
           appointments: 0,
           outbox: 0,
-          audits: 0,
           idempotency: 0,
         });
-        console.log(`[waitlist-a-cleanup] ${JSON.stringify(result)}`);
+        console.log(`[waitlist-a-cleanup] ${JSON.stringify({ ...result, auditsRetained })}`);
       }
       await context.close().catch(() => undefined);
       await sql.end();

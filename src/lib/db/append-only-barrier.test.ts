@@ -8,13 +8,17 @@ import {
   appendOnlyHealth,
   CLINIC_AUDIT_BARRIER,
   CLINIC_AUDIT_FUNCTION_SHA256,
+  PLATFORM_AUDIT_BARRIER,
+  PLATFORM_AUDIT_FUNCTION_SHA256,
   type CatalogQuery,
   inspectAppendOnlyBarrier,
   requiredMonths,
   sealAuditPartitionsIfInstalled,
 } from './append-only-barrier';
 
-const CANDIDATE = 'docs/convenios/migrations/0171_audit_trails_append_only.candidate.sql';
+// Promovidas em 29/11 (noite), com os bytes das candidatas: o teste lê o arquivo que o migrador aplica.
+const CANDIDATE = 'drizzle/migrations/0171_audit_trails_append_only.sql';
+const PLATFORM = 'drizzle/migrations/0172_super_admin_actions_append_only.sql';
 
 /** Corpo entre `AS $$` e `$$;` — é o que o Postgres guarda em `pg_proc.prosrc`. */
 function functionBody(sqlText: string, qualified: string): string {
@@ -40,6 +44,21 @@ describe('append-only-barrier (S5)', () => {
     for (const t of CLINIC_AUDIT_BARRIER.trails) {
       expect(text).toContain(`CREATE TRIGGER ${t.rowTrigger}`);
       expect(text).toContain(`TRIGGER ${t.stmtTrigger}`);
+    }
+  });
+
+  it('a spec da plataforma (0172, #59) tem o hash do corpo e os nomes que a migration cria', () => {
+    const text = readFileSync(PLATFORM, 'utf8');
+    for (const [fn, expected] of Object.entries(PLATFORM_AUDIT_FUNCTION_SHA256)) {
+      expect(createHash('sha256').update(functionBody(text, fn), 'utf8').digest('hex'), fn).toBe(
+        expected,
+      );
+    }
+    expect(text).toContain(`VALUES ('${PLATFORM_AUDIT_BARRIER.schemaVersion}')`);
+    for (const t of PLATFORM_AUDIT_BARRIER.trails) {
+      expect(text).toContain(`CREATE TRIGGER ${t.rowTrigger}`);
+      expect(text).toContain(`CREATE TRIGGER ${t.stmtTrigger}`);
+      expect(text).toContain(`EXECUTE FUNCTION ${t.triggerFunction}()`);
     }
   });
 
@@ -142,15 +161,15 @@ describe('append-only-barrier (S5)', () => {
     expect(calls[1]).toContain('public.clinic_audit_seal_partitions()');
   });
 
-  it('saúde: a lista de barreiras começa com a da clínica (o #59 acrescenta a da plataforma, sem segundo verificador)', () => {
-    expect(APPEND_ONLY_BARRIERS.map((b) => b.id)).toEqual(['clinic_audit']);
+  it('saúde: um verificador só para as duas trilhas, a da clínica (0171) e a da plataforma (0172, #59)', () => {
+    expect(APPEND_ONLY_BARRIERS.map((b) => b.id)).toEqual(['clinic_audit', 'platform_audit']);
   });
 
-  it('saúde: não instalada = ok com motivo informativo; uma consulta só', async () => {
+  it('saúde: não instalada = ok com motivo informativo; uma consulta por barreira', async () => {
     const query: CatalogQuery = async () => [{ installed: false }];
     await expect(appendOnlyHealth(query)).resolves.toEqual({
       status: 'ok',
-      reasons: { clinic_audit: 'not_installed' },
+      reasons: { clinic_audit: 'not_installed', platform_audit: 'not_installed' },
     });
   });
 
@@ -182,7 +201,7 @@ describe('append-only-barrier (S5)', () => {
     };
     await expect(appendOnlyHealth(broken)).resolves.toEqual({
       status: 'degraded',
-      reasons: { clinic_audit: 'check_failed' },
+      reasons: { clinic_audit: 'check_failed', platform_audit: 'check_failed' },
     });
   });
 });

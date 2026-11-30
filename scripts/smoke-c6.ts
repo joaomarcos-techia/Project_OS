@@ -430,9 +430,7 @@ async function cleanup(): Promise<void> {
     await dbAdmin.execute(
       sql`DELETE FROM outbox WHERE clinic_id IN (${CLINIC_A}::uuid, ${CLINIC_B}::uuid)`,
     );
-    await dbAdmin.execute(
-      sql`DELETE FROM audit_events WHERE clinic_id IN (${CLINIC_A}::uuid, ${CLINIC_B}::uuid)`,
-    );
+    // Sem DELETE em audit_events: trilha da clínica é append-only (0171, ANS 58/85): as linhas sintéticas ficam; sem FK, não travam a exclusão da clínica.
     await dbAdmin.execute(
       sql`DELETE FROM clinics WHERE id IN (${CLINIC_A}::uuid, ${CLINIC_B}::uuid)`,
     );

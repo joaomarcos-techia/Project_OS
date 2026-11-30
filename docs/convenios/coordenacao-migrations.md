@@ -927,3 +927,60 @@ guarda linhas órfãs sem FK) e o teardown/simulação dos dois harnesses. As li
 então a adaptação delas entra na `main` antes, combinada com os donos. Depois disso, a 0171 é promovida com os bytes
 `db0aaf0c…` (o gate anti-DROP já reconhece o `REVOKE … TRUNCATE` dentro de `DO`/`EXECUTE` e o evento
 `BEFORE TRUNCATE`, com testes). A candidata do #59 continua como 0172, depois da 0171.
+
+## 29/11/2026 (noite) — 0171 e 0172: inventário definitivo, limpezas adaptadas e promoção
+
+**Decisão do fundador (GO mestre de conclusão final):** preservar a integridade append-only e adaptar as limpezas.
+Sem remover a barreira, sem desligar gatilho, sem exceção permanente para o `service_role`.
+
+**Inventário (varredura de `DELETE`/`UPDATE`/`TRUNCATE` em `audit_events`, `hi_account_events` e
+`super_admin_actions`, das exclusões de clínica que cascateiam para `hi_account_events` (FK `ON DELETE CASCADE`), e
+dos harnesses que aplicam o journal inteiro).** A `audit_events` é particionada e **não tem FK**: apagar clínica ou
+usuário não mexe nela, e as linhas sintéticas ficam como órfãs inofensivas. A `hi_account_events` tem FK para
+`clinics` com CASCADE: apagar uma clínica **com** histórico de guia é recusado pela 0171 (por desenho).
+
+| Arquivo (função) | Frente | Operação | Ambiente | Motivo da limpeza | Risco real com a 0171 | Correção |
+| --- | --- | --- | --- | --- | --- | --- |
+| `scripts/smoke-c4.ts` (setup e cleanup) | plataforma (C4) | `DELETE FROM audit_events` das 2 clínicas de smoke (ids fixos) | DEV | rodar de novo do zero | teardown recusado, smoke falha | não apaga mais; o smoke não conta linhas da trilha (só catálogo) |
+| `scripts/smoke-c6.ts`, `smoke-c7.ts`, `smoke-c8.ts`, `smoke-c9.ts` (cleanup) | plataforma (C6–C9) | idem, clínicas `randomUUID()` | DEV | idem | teardown recusado | não apaga mais (ids novos a cada execução) |
+| `scripts/smoke-payment-account-pause-race-db.ts` (`cleanup`) | pagamentos | idem + conferência de resíduo `audit = 0` | DEV | provar limpeza total | teardown recusado | não apaga; a trilha sai da conferência de resíduo (fica por desenho) |
+| `scripts/e2e-mutation-fixture.ts` (limpeza por recurso) | plataforma (E2E de mutação) | `DELETE` por `resource_id` | DEV | limpar a fixture persistente | limpeza recusada | não apaga (recursos novos a cada execução) |
+| `e2e/extra-doctor-payment-preview.spec.ts`, `e2e/recover-extra-doctor-fixture.ts` | comercial (médico extra) | `delete from audit_events` antes da clínica | DEV (Preview) | apagar a clínica sintética | transação de limpeza recusada | não apaga; a clínica continua sendo apagada (sem FK) |
+| `e2e/payout-review-preview.spec.ts` | financeiro (repasse) | idem + resíduo | DEV (Preview) | idem | idem | idem; a trilha sai do resíduo |
+| `e2e/payments-paused-account-real-payment.spec.ts` | pagamentos | idem + resíduo | DEV (Preview) | idem | idem | idem |
+| `e2e/production-waitlist-a.spec.ts` (modo Preview e modo Production) | agenda (lista de espera) | `delete` da trilha da execução na clínica A + `audits = 0` | DEV no modo Preview; Production no outro | limpar a clínica A persistente | limpeza recusada no DEV | não apaga; a trilha é contada (`auditsRetained`) e sai da exigência de zero |
+| `scripts/seed-c9-test.ts` (wipe) | financeiro (C9) | `DELETE FROM public.clinics` (todas) | DEV | reset total | falha no meio pelo CASCADE de `hi_account_events` | recusa ANTES de apagar qualquer coisa quando a barreira está instalada (como o `reset:dev`) |
+| `scripts/reset-dev-data.ts`, `scripts/reset-prod-data.ts` | plataforma | wipe | DEV / Production | reset | já adaptados (27/11): recusa com a barreira; trilhas fora da lista | — |
+| `src/contexts/patient/internal/hard-delete.ts` (`anonymizePatientAuditTrail`) | paciente (LGPD) | `UPDATE` que só retira chaves de dado pessoal | todos | minimização LGPD | nenhum: é a única alteração que o gatilho aceita (harness da 0171, prova 3) | — |
+| cron/CLI de partições (`audit-partitions`) | plataforma | `DETACH` de partição | todos | retenção | recusa partição com menos de 180 dias (guarda no código); sela partição nova | — |
+| `scripts/security/tenant-isolation.ts:617` | segurança (CI) | `DELETE FROM audit_events` | cluster local | teardown | **nenhum**: monta schema parcial (0006, 0045, 0022…), sem a 0171 | — (a tabela de 29/11 estava errada) |
+| `scripts/security/audit-anchor-db.ts` | #55 (S5) | adulteração simulada | cluster local | prova da ancoragem | **nenhum**: schema próprio (`scratch-schema`), sem a 0171 | — (idem) |
+| 22 specs `e2e/production-*-a.spec.ts` de 16/08 (lista abaixo) | várias | `delete from audit_events` da clínica sintética | **só Production** (`DATABASE_URL_PROD`) | limpar a clínica A | nenhum hoje (Production sem 0171); **bloqueia a 0171 na Production** | mesmo padrão (não apagar, tirar a trilha do resíduo), feito e rodado junto com o release da 0171 na Production (P15.8) |
+
+Specs só de Production: `appointment-concurrency`, `appointment-import-a`, `appointment-recovery-a`, `clinic-profile-a`,
+`collection-case-a`, `consultorio-attendant-integrity-a`, `consultorio-no-show-a`, `conversation-handoff-a`,
+`feedback-privacy-a`, `financial-concurrency-a`, `financial-lifecycle-a`, `hours-atomicity-a`, `invite-concurrency-a`,
+`lgpd-export-email`, `lgpd-full-lifecycle-a`, `patient-lifecycle-a`, `prontuario-direct-rbac-a`, `recurrence-a`,
+`role-journeys-a`, `role-transition-matrix-a`, `scheduling-config-a`, `supplier-lifecycle-a`. Hoje eles apagam linhas
+da trilha da clínica sintética na Production; isso é contrário ao requisito 85 da ANS e vira pré-condição do release.
+Não foram alterados agora porque só rodam contra a Production e não podem ser validados neste ciclo.
+
+**0172 (trilha da plataforma, #59):** nenhuma rotina apaga ou altera `super_admin_actions`; todos os escritores usam o
+`dbAdmin` (dono), que continua com INSERT; nenhum código lê a tabela pela Data API. Compatível.
+
+**Promoção (#55):** o #59 entrou por merge (`d8705d02`, os 3 commits do autor intactos), e a candidata 0165 foi
+promovida como **0172** só pelo nome do arquivo. A 0171 entrou com os bytes `db0aaf0c…` e a 0172 com `76ae66a4…`,
+iguais ao manifesto de 26/11. Os pins estão em `MIGRATION_COMPOSITION_MANIFEST` (sentinelas
+`function:public.clinic_audit_append_only()` e `function:public.super_admin_actions_append_only()`), e o journal
+passou a ter 173 entradas (idx 0–172, `when` +86.400.000 por passo).
+
+**Verificador único (ADR-075 parte 2):** `PLATFORM_AUDIT_BARRIER` entra em `src/lib/db/append-only-barrier.ts`, ao
+lado de `CLINIC_AUDIT_BARRIER`, na mesma lista de `/api/health?deep=1`. Não há segundo verificador. A trilha da
+plataforma também acusa INSERT devolvido aos papéis do app, o caminho da linha forjada pela Data API.
+
+**Production protegida no merge:** `db:migrate:prod` passa a exigir `--expect-to <tag>`
+(`scripts/prod-migration-target.ts`). A última pendente tem de ser exatamente o alvo; da 0169 em diante, também é
+preciso `TISS_PRODUCTION_DDL_GO=release-tiss-<hoje UTC>`. Com o #55 na `main`, um `db:migrate:prod` rodado dela para a
+janela comercial (`--expect-to 0168_…`) recusa antes do backup, porque a 0169–0172 ficariam pendentes além do alvo. A
+janela comercial roda de um journal que termine na 0168, como já precisava: a `main` de hoje não tem a 0143–0159
+que a Production já tem.

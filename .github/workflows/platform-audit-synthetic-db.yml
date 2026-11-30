@@ -16,7 +16,7 @@ name: Trilha da plataforma — prova sintética de banco
 # `push` só nesta branch, com filtro de caminhos: um push só de documentação não gasta minutos.
 on:
   push:
-    branches: [claude/trilha-plataforma-append-only]
+    branches: [claude/trilha-plataforma-append-only, feat/convenios-tiss-20261110]
     paths:
       - 'docs/security/migrations/**'
       - 'scripts/security/super-admin-actions-append-only-db.ts'
@@ -54,7 +54,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # tsx direto (não `pnpm <script>`): a porta vai no argv, sem variável de ambiente nova.
-      - name: Candidata 0165 — trilha append-only (10 provas)
+      - name: 0172 (ex-candidata 0165) — trilha append-only (10 provas)
         run: |
           SECURITY_PG_BIN="$(pg_config --bindir)" \
             ./node_modules/.bin/tsx scripts/security/super-admin-actions-append-only-db.ts 55561

@@ -303,9 +303,7 @@ async function setupFixtures(): Promise<void> {
   await dbAdmin.execute(
     sqlTag`DELETE FROM idempotency_keys WHERE clinic_id IN (${CLINIC_A}, ${CLINIC_B})`,
   );
-  await dbAdmin.execute(
-    sqlTag`DELETE FROM audit_events WHERE clinic_id IN (${CLINIC_A}, ${CLINIC_B})`,
-  );
+  // Sem DELETE em audit_events: trilha da clínica é append-only (0171, ANS 58/85): as linhas sintéticas ficam; sem FK, não travam a exclusão da clínica.
 
   // F-04 HERMETICIDADE: o worker pega a row pending MAIS ANTIGA GLOBAL (ORDER BY
   // next_attempt_at, created_at) — cross-tenant. Eventos órfãos de outras
@@ -350,9 +348,7 @@ async function cleanupFixtures(): Promise<void> {
   await dbAdmin.execute(
     sqlTag`DELETE FROM idempotency_keys WHERE clinic_id IN (${CLINIC_A}, ${CLINIC_B})`,
   );
-  await dbAdmin.execute(
-    sqlTag`DELETE FROM audit_events WHERE clinic_id IN (${CLINIC_A}, ${CLINIC_B})`,
-  );
+  // Sem DELETE em audit_events: trilha da clínica é append-only (0171, ANS 58/85): as linhas sintéticas ficam; sem FK, não travam a exclusão da clínica.
   await dbAdmin.execute(
     sqlTag`DELETE FROM clinics WHERE id IN (${CLINIC_A}::uuid, ${CLINIC_B}::uuid)`,
   );

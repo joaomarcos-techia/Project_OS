@@ -22,7 +22,8 @@ export type CatalogQuery = (
   params: unknown[],
 ) => Promise<ReadonlyArray<Record<string, unknown>>>;
 
-export type GuardedPrivilege = 'UPDATE' | 'DELETE' | 'TRUNCATE';
+/** INSERT só entra na trilha da plataforma: a 0172 tira dos papéis do app até a gravação (linha forjada pela Data API). */
+export type GuardedPrivilege = 'INSERT' | 'UPDATE' | 'DELETE' | 'TRUNCATE';
 
 export interface AppendOnlyTrailSpec {
   /** `schema.tabela`. */
@@ -240,6 +241,34 @@ export const CLINIC_AUDIT_BARRIER: AppendOnlyBarrierSpec = {
 };
 
 /**
+ * Corpo da função da 0172 (#59, ADR-075; ex-candidata 0165). `append-only-barrier.test.ts` recalcula a partir do
+ * arquivo da migration.
+ */
+export const PLATFORM_AUDIT_FUNCTION_SHA256 = {
+  'public.super_admin_actions_append_only':
+    'd6011e513b59fa7db23671f30fdf386933b0d44f36b0fd9d054a720744f8d762',
+} as const;
+
+/**
+ * Trilha da PLATAFORMA (0172, ADR-075 parte 2): `super_admin_actions`. A 0172 faz `REVOKE ALL` dos papéis do app; a
+ * detecção cobre também o INSERT, o caminho da linha forjada pela Data API com token de super_admin.
+ */
+export const PLATFORM_AUDIT_BARRIER: AppendOnlyBarrierSpec = {
+  id: 'platform_audit',
+  schemaVersion: 'super-admin-actions-append-only',
+  functions: PLATFORM_AUDIT_FUNCTION_SHA256,
+  trails: [
+    {
+      table: 'public.super_admin_actions',
+      rowTrigger: 'super_admin_actions_append_only_row',
+      stmtTrigger: 'super_admin_actions_append_only_stmt',
+      triggerFunction: 'public.super_admin_actions_append_only',
+      forbidden: { roles: APP_ROLES, privileges: ['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'] },
+    },
+  ],
+};
+
+/**
  * Provisionadores de partição (cron `/api/cron/audit-partitions` e `pnpm audit:partitions`): partição nova nasce
  * com o gatilho de LINHA clonado, mas sem o de COMANDO e com o default ACL do Supabase (TRUNCATE para o
  * service_role). Depois de criar partições, sela todas — só se a barreira (0171) estiver instalada. Devolve
@@ -259,7 +288,10 @@ export async function sealAuditPartitionsIfInstalled(query: CatalogQuery): Promi
  * Barreiras conferidas pela saúde da aplicação. **Uma** lista e **um** verificador para todas as trilhas append-only:
  * a do #59 (trilha da plataforma, `PLATFORM_AUDIT_BARRIER` no contrato S5) entra AQUI, não num verificador próprio.
  */
-export const APPEND_ONLY_BARRIERS: readonly AppendOnlyBarrierSpec[] = [CLINIC_AUDIT_BARRIER];
+export const APPEND_ONLY_BARRIERS: readonly AppendOnlyBarrierSpec[] = [
+  CLINIC_AUDIT_BARRIER,
+  PLATFORM_AUDIT_BARRIER,
+];
 
 export interface AppendOnlyHealth {
   status: 'ok' | 'degraded';

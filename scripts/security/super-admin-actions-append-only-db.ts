@@ -35,7 +35,9 @@ import { readFile } from 'node:fs/promises';
 
 import { startScratchSchema } from './scratch-schema';
 
-const CANDIDATE = 'docs/security/migrations/0165_super_admin_actions_append_only.candidate.sql';
+// Promovida como 0172 no #55 (29/11, noite) com os MESMOS bytes da candidata 0165 (sha fixado no manifesto de
+// composição): a prova roda sobre o arquivo que o migrador aplica.
+const CANDIDATE = 'drizzle/migrations/0172_super_admin_actions_append_only.sql';
 const PORT = Number(process.argv[2] ?? 55561);
 const TABLE = 'public.super_admin_actions';
 const FN = 'public.super_admin_actions_append_only()';

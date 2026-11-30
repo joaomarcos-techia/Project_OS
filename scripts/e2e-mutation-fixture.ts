@@ -341,11 +341,7 @@ async function cleanupFixtureIfPresent(): Promise<void> {
       WHERE clinic_id = ${fixture.clinicId}::uuid
         AND response::text LIKE ${`%${id}%`}
     `);
-    await dbAdmin.execute(sql`
-      DELETE FROM public.audit_events
-      WHERE clinic_id = ${fixture.clinicId}::uuid
-        AND resource_id = ${id}
-    `);
+    // Sem DELETE em audit_events: trilha da clínica é append-only (0171, ANS 58/85): as linhas sintéticas ficam; sem FK, não travam a exclusão da clínica.
   }
 
   if (patientIds.length > 0) {

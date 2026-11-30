@@ -668,7 +668,7 @@ async function cleanup(): Promise<void> {
     await dbAdmin.execute(sql`DELETE FROM appointments WHERE clinic_id IN ${ids}`);
     await dbAdmin.execute(sql`DELETE FROM patients WHERE clinic_id IN ${ids}`);
     await dbAdmin.execute(sql`DELETE FROM outbox WHERE clinic_id IN ${ids}`);
-    await dbAdmin.execute(sql`DELETE FROM audit_events WHERE clinic_id IN ${ids}`);
+    // Sem DELETE em audit_events: trilha da clínica é append-only (0171, ANS 58/85): as linhas sintéticas ficam; sem FK, não travam a exclusão da clínica.
     await dbAdmin.execute(sql`DELETE FROM clinics WHERE id IN ${ids}`);
     if (doctorId) await supabase.auth.admin.deleteUser(doctorId);
   } catch (e) {
