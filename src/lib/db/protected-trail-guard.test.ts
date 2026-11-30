@@ -63,32 +63,40 @@ describe('findProtectedTrailMutation', () => {
 });
 
 /** Cliente falso no formato do postgres.js: função tag + `unsafe`, `begin`, `savepoint`, `reserve`, `json`. */
+interface FakeSql {
+  (strings: TemplateStringsArray | string, ...values: unknown[]): Promise<unknown[]>;
+  unsafe(text: string): Promise<unknown[]>;
+  begin(cb: (tx: FakeSql) => Promise<unknown>): Promise<unknown>;
+  begin(mode: string, cb: (tx: FakeSql) => Promise<unknown>): Promise<unknown>;
+  savepoint(cb: (sp: FakeSql) => Promise<unknown>): Promise<unknown>;
+  reserve(): Promise<FakeSql>;
+  json(value: unknown): unknown;
+  end(): Promise<void>;
+}
+
 function fakeClient() {
   const executed: string[] = [];
-  const tag = ((strings: TemplateStringsArray | string, ..._values: unknown[]) => {
+  const tag = ((strings: TemplateStringsArray | string) => {
     executed.push(typeof strings === 'string' ? `ident:${strings}` : strings.join('?'));
     return Promise.resolve([]);
-  }) as ((strings: TemplateStringsArray | string, ...values: unknown[]) => Promise<unknown[]>) & {
-    unsafe: (text: string) => Promise<unknown[]>;
-    begin: (...args: unknown[]) => Promise<unknown>;
-    savepoint: (...args: unknown[]) => Promise<unknown>;
-    reserve: () => Promise<unknown>;
-    json: (value: unknown) => unknown;
-    end: () => Promise<void>;
-  };
-  tag.unsafe = (text: string) => {
-    executed.push(text);
-    return Promise.resolve([]);
-  };
-  tag.begin = async (...args: unknown[]) => {
-    const cb = args.find((a) => typeof a === 'function') as (tx: typeof tag) => Promise<unknown>;
+  }) as unknown as FakeSql;
+  const begin = async (...args: unknown[]) => {
+    const cb = args.find((a) => typeof a === 'function') as (tx: FakeSql) => Promise<unknown>;
     return cb(tag);
   };
-  tag.savepoint = tag.begin;
-  tag.reserve = () => Promise.resolve(tag);
-  tag.json = (value: unknown) => ({ json: value });
-  tag.end = vi.fn(() => Promise.resolve());
-  return { client: tag, executed };
+  const end = vi.fn(() => Promise.resolve());
+  Object.assign(tag, {
+    unsafe: (text: string) => {
+      executed.push(text);
+      return Promise.resolve([]);
+    },
+    begin,
+    savepoint: begin,
+    reserve: () => Promise.resolve(tag),
+    json: (value: unknown) => ({ json: value }),
+    end,
+  });
+  return { client: tag, executed, end };
 }
 
 describe('guardProtectedTrails', () => {
@@ -103,14 +111,14 @@ describe('guardProtectedTrails', () => {
   });
 
   it('deixa passar leitura da trilha e limpeza das outras tabelas', async () => {
-    const { client, executed } = fakeClient();
+    const { client, executed, end } = fakeClient();
     const sql = guardProtectedTrails(client);
     await sql`select id::text from audit_events where clinic_id = ${'c1'}::uuid`;
     await sql`delete from idempotency_keys where clinic_id = ${'c1'}::uuid`;
     expect(executed).toHaveLength(2);
     expect(sql.json({ a: 1 })).toEqual({ json: { a: 1 } });
     await sql.end();
-    expect(client.end).toHaveBeenCalledTimes(1);
+    expect(end).toHaveBeenCalledTimes(1);
   });
 
   it('a transação recebe o cliente travado: o DELETE dentro do begin rejeita e nada vai ao banco', async () => {
@@ -138,9 +146,7 @@ describe('guardProtectedTrails', () => {
       ),
     ).rejects.toBeInstanceOf(ProtectedTrailMutationError);
     const reserved = await sql.reserve();
-    expect(() => (reserved as typeof sql)`delete from clinics where id = ${'c1'}::uuid`).toThrow(
-      /cascade/u,
-    );
+    expect(() => reserved`delete from clinics where id = ${'c1'}::uuid`).toThrow(/cascade/u);
   });
 
   it('identificador montado fora do texto com o nome de uma trilha é recusado', () => {
