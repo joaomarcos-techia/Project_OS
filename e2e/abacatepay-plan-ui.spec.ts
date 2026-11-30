@@ -11,7 +11,39 @@ const catalog = [1, 2, 3, 4, 5].map((doctors) => ({
 }));
 
 /** Actual TSX/CSS in an isolated local Next harness; HTTP doubles, no Auth/DB/payment proof. */
-for (const width of [1440, 390]) {
+for (const width of [375, 430, 768, 1440]) {
+  test(`expired trial at ${width}px shows payment requirement without offering a new trial`, async ({
+    page,
+  }) => {
+    test.skip(!enabled, 'Explicit isolated local harness required');
+    expect(origin && new URL(origin).hostname).toBe('127.0.0.1');
+    await page.setViewportSize({ width, height: 1000 });
+    await page.route('**/api/signup/plan', (route) =>
+      route.fulfill({
+        json: {
+          status: 'email_verified',
+          rowVersion: 7,
+          clinicName: 'Clínica sintética UI',
+          selectedPlanId: catalog[0]?.id,
+          selectedBillingCycle: 'monthly',
+          plans: catalog,
+          trialDays: 14,
+          offerTrialEndsAt: '2026-11-01T12:00:00.000Z',
+          signupFlow: 'trial_first',
+        },
+      }),
+    );
+    await page.goto('/cadastro/qoro-billing-harness');
+    await expect(page.getByRole('heading', { name: 'Avaliação encerrada' })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Concluir cadastro para contratar' }),
+    ).toBeVisible();
+    await expect(page.getByText('R$ 0,00 · sem cartão')).toHaveCount(0);
+    await expect(page.getByText('O que você pode testar')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  });
   for (const state of ['processing', 'paused']) {
     test(`billing ${state} at ${width}px preserves progress without another financial POST`, async ({
       page,
@@ -82,7 +114,7 @@ for (const width of [1440, 390]) {
             selectedBillingCycle: 'monthly',
             plans: catalog,
             trialDays: 14,
-            offerTrialEndsAt: '2026-11-24T12:00:00.000Z',
+            offerTrialEndsAt: new Date(Date.now() + 14 * 86_400_000).toISOString(),
             signupFlow: 'trial_first',
           },
         });
@@ -152,7 +184,7 @@ test('paid subscription hydrates after repeated reloads on desktop and mobile', 
     }
   });
 
-  for (const width of [1440, 390]) {
+  for (const width of [375, 430, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/cadastro/qoro-billing-harness?billingState=abacate-paid');
     for (let attempt = 0; attempt < 12; attempt++) {
