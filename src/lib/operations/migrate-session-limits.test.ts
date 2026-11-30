@@ -71,6 +71,16 @@ describe('limites de sessão do migrador', () => {
     expect(
       describeMigrationFailure(new Error('terminating connection due to idle-in-transaction timeout')).timeout,
     ).toBe(true);
+    // Como o Drizzle 0.45 entrega: "Failed query: …" com o erro do Postgres em `cause` (visto no ensaio do CI).
+    const wrapped = new Error('Failed query: \n\nCREATE TRIGGER audit_events_append_only_row …', {
+      cause: pgError('55P03', 'canceling statement due to lock timeout'),
+    });
+    expect(describeMigrationFailure(wrapped)).toMatchObject({ code: '55P03', timeout: true });
+    expect(
+      describeMigrationFailure(
+        new Error('Failed query', { cause: new Error('terminating connection due to transaction timeout') }),
+      ),
+    ).toMatchObject({ timeout: true });
     expect(describeMigrationFailure(pgError('42P07', 'relation already exists'))).toMatchObject({
       code: '42P07',
       timeout: false,

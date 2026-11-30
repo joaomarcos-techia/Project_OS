@@ -123,17 +123,22 @@ export function describeMigrationFailure(error: unknown): {
   reason: string;
   timeout: boolean;
 } {
-  const code =
-    error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
-      ? error.code
-      : null;
-  const message = error instanceof Error ? error.message : String(error);
+  // O Drizzle (0.45) embrulha o erro do driver ("Failed query: …") e guarda o do Postgres em `cause`: o código do
+  // Postgres (55P03 etc.) está no fim da cadeia. O ensaio no CI mostrou isso no lock negado da 0171.
+  const chain: unknown[] = [];
+  for (let e: unknown = error; e && chain.length < 6; e = (e as { cause?: unknown }).cause) chain.push(e);
+  const withCode = chain.find(
+    (e): e is { code: string } =>
+      typeof e === 'object' && e !== null && 'code' in e && typeof (e as { code: unknown }).code === 'string',
+  );
+  const code = withCode?.code ?? null;
+  const messages = chain.map((e) => (e instanceof Error ? e.message : String(e)));
   if (code && ABORT_CODES[code]) return { code, reason: ABORT_CODES[code]!, timeout: true };
   // Sessão encerrada pelo servidor (idle/transaction timeout) chega ao cliente como conexão fechada.
-  if (/terminating connection due to (idle-in-transaction|transaction) timeout/iu.test(message)) {
+  if (messages.some((m) => /terminating connection due to (idle-in-transaction|transaction) timeout/iu.test(m))) {
     return { code, reason: 'sessão encerrada pelo teto de tempo', timeout: true };
   }
-  return { code, reason: message.slice(0, 300), timeout: false };
+  return { code, reason: (messages.at(-1) ?? '').slice(0, 300), timeout: false };
 }
 
 export interface AppliedLimits {

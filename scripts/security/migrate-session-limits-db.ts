@@ -305,7 +305,12 @@ try {
           () => null,
           (e: unknown) => e,
         );
-      assert.ok(error && !(error instanceof ProtectedTrailMutationError), `banco aceitou o TRUNCATE (réplica=${replica})`);
+      // O gatilho ENABLE ALWAYS da 0171 (não outra causa, como FK): mensagem "append-only" e código 42501.
+      assert.ok(
+        error && !(error instanceof ProtectedTrailMutationError) && /append-only/u.test(String((error as Error).message)) &&
+          (error as { code?: string }).code === '42501',
+        `o banco não recusou o TRUNCATE pela barreira (réplica=${replica}): ${String(error)}`,
+      );
       dbRefusals.push(replica ? 'TRUNCATE em modo réplica' : 'TRUNCATE');
     }
     const still = await releaseObjects();
