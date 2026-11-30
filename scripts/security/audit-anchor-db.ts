@@ -144,6 +144,21 @@ try {
   );
 
   // ── 4. adulterações do dono ────────────────────────────────────────
+  // Com a 0171 e a 0172 no journal, o próprio dono é recusado nas duas trilhas (a barreira funciona). O que sobra é
+  // DESLIGAR os gatilhos por DDL — o limite honesto da ADR-075, que só a ancoragem externa pega. É isso que segue.
+  const refusedByBarrier = (e: unknown) => (e as { code?: string }).code === '42501';
+  await assert.rejects(sql`delete from public.audit_events where id = ${d1a.id}`, refusedByBarrier);
+  await assert.rejects(
+    sql`update public.super_admin_actions set payload = '{}'::jsonb where id = ${sa1.id}`,
+    refusedByBarrier,
+  );
+  await sql.unsafe(`DO $$ DECLARE p regclass; BEGIN
+    ALTER TABLE public.audit_events DISABLE TRIGGER audit_events_append_only_row;
+    FOR p IN SELECT inhrelid::regclass FROM pg_inherits WHERE inhparent = 'public.audit_events'::regclass LOOP
+      EXECUTE format('ALTER TABLE %s DISABLE TRIGGER audit_events_append_only_row', p);
+    END LOOP;
+    ALTER TABLE public.super_admin_actions DISABLE TRIGGER super_admin_actions_append_only_row;
+  END $$`);
   await sql`delete from public.audit_events where id = ${d1a.id}`;
   await sql`update public.audit_events set action = 'patient.viewed' where id = ${d2.id}`;
   await sql`insert into public.audit_events (clinic_id, action, resource_type, created_at)
@@ -156,7 +171,7 @@ try {
     { kind: 'day_changed', day: DAYS[3], storedCount: 1, currentCount: 1 },
   ]);
   pass(
-    'adulterações do dono acusadas no dia certo: apagar (2→1), alterar a ação, inserir retroativo (1→2) e mudar chave que não é dado pessoal',
+    'barreira recusa o dono nas duas trilhas; com os gatilhos desligados por DDL, as adulterações são acusadas no dia certo: apagar (2→1), alterar a ação, inserir retroativo (1→2) e mudar chave que não é dado pessoal',
   );
 
   // ── 5. trilha da plataforma ────────────────────────────────────────
