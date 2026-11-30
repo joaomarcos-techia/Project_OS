@@ -23,7 +23,7 @@ export default async function SignupPlanPage() {
           title={trialFirst ? 'Escolha seu plano' : 'Confirme o plano e o pagamento'}
           lead={
             trialFirst
-              ? 'Confira o plano e a quantidade de médicos. Sua avaliação começa sem cartão; a contratação é feita depois, com o valor confirmado antes de pagar.'
+              ? 'Confira o plano e a quantidade de médicos. A avaliação conta desde a criação da conta; se o prazo já terminou, será preciso contratar para liberar o acesso.'
               : 'Confira o plano e a quantidade de médicos. Se quiser, troque antes de continuar.'
           }
         />
