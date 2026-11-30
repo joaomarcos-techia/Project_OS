@@ -82,9 +82,9 @@ test('gestora: resumo por operadora, filtro e CSV seguro baixado pela sessão', 
   const cells = (await row.innerText()).replace(/\s+/gu, '');
   const m = /SP\/SADT(\d+)R\$([\d.]+,\d{2})/u.exec(cells);
   expect(m, cells).not.toBeNull();
-  const guides = Number(m![1]);
+  const guides = Number(m?.[1] ?? Number.NaN);
   expect(guides).toBeGreaterThanOrEqual(1);
-  expect(Number(m![2].replaceAll('.', '').replace(',', '.'))).toBeCloseTo(270 * guides, 2);
+  expect(Number((m?.[2] ?? '').replaceAll('.', '').replace(',', '.'))).toBeCloseTo(270 * guides, 2);
   const filters = s.page.getByRole('region', { name: 'Filtros do relatório' });
   insurerId = (await filters.getByLabel('Operadora').locator('option', { hasText: fx!.insurerName }).first().getAttribute('value'))!;
   await filters.getByLabel('Operadora').selectOption(insurerId);
