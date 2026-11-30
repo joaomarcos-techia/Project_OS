@@ -141,13 +141,18 @@ describe('AssinaturaPage', () => {
     });
     getInvoiceHistory.mockResolvedValue([
       {
-        id: '11111111-1111-4111-8111-111111111111', totalAmount: '197.00',
-        status: 'paid', dueDate: '2026-11-19',
+        id: '11111111-1111-4111-8111-111111111111',
+        totalAmount: '197.00',
+        status: 'paid',
+        dueDate: '2026-11-19',
         receiptUrl: 'https://app.abacatepay.com/receipt/card_test',
       },
       {
-        id: '22222222-2222-4222-8222-222222222222', totalAmount: '197.00',
-        status: 'open', dueDate: '2026-12-19', receiptUrl: null,
+        id: '22222222-2222-4222-8222-222222222222',
+        totalAmount: '197.00',
+        status: 'open',
+        dueDate: '2026-12-19',
+        receiptUrl: null,
       },
     ]);
     render(await AssinaturaPage());

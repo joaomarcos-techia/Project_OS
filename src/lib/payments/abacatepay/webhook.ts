@@ -30,7 +30,10 @@ export function validAbacatePayReceiptUrl(value: unknown): string | null {
   try {
     const url = new URL(value);
     return url.origin === RECEIPT_ORIGIN &&
-      !url.username && !url.password && !url.search && !url.hash &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
       receiptPath.test(url.pathname)
       ? value
       : null;
@@ -114,10 +117,10 @@ export function verifyAbacatePayNotification(input: {
     knownSubscriptionEvent: known,
     subscriptionId: event.data.subscription?.id ?? null,
     paymentId: event.data.payment?.id ?? null,
-    receiptUrl: known &&
-      (event.event === 'subscription.completed' || event.event === 'subscription.renewed')
-      ? validAbacatePayReceiptUrl(event.data.payment?.receiptUrl)
-      : null,
+    receiptUrl:
+      known && (event.event === 'subscription.completed' || event.event === 'subscription.renewed')
+        ? validAbacatePayReceiptUrl(event.data.payment?.receiptUrl)
+        : null,
     checkoutId: event.data.checkout?.id ?? null,
     customerId: event.data.customer?.id ?? null,
   };

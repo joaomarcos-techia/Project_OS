@@ -91,7 +91,9 @@ export default async function AssinaturaPage() {
                           Ver comprovante
                         </a>
                       ) : (
-                        <span className="text-fg-muted">Comprovante não disponível para este pagamento.</span>
+                        <span className="text-fg-muted">
+                          Comprovante não disponível para este pagamento.
+                        </span>
                       )
                     ) : null}
                   </li>

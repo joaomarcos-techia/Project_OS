@@ -74,16 +74,25 @@ describe('AbacatePay authenticated notification parser (no durable receiver)', (
   });
   it('retains a signed provider receipt only for a paid subscription event and exact trusted origin', () => {
     const receiptUrl = 'https://app.abacatepay.com/receipt/card_test';
-    const paid = { ...event, data: { ...event.data, payment: { ...event.data.payment, receiptUrl } } };
+    const paid = {
+      ...event,
+      data: { ...event.data, payment: { ...event.data.payment, receiptUrl } },
+    };
     expect(verifyAbacatePayNotification(signed(paid)).receiptUrl).toBe(receiptUrl);
-    expect(verifyAbacatePayNotification(signed({ ...paid, event: 'subscription.payment_failed' })).receiptUrl).toBeNull();
+    expect(
+      verifyAbacatePayNotification(signed({ ...paid, event: 'subscription.payment_failed' }))
+        .receiptUrl,
+    ).toBeNull();
     for (const invalid of [
       'https://app.abacatepay.com.evil.test/receipt/card_test',
       'http://app.abacatepay.com/receipt/card_test',
       'https://app.abacatepay.com/receipt/card_test?token=secret',
       'https://app.abacatepay.com/pay/bill_test',
     ]) {
-      const payload = { ...paid, data: { ...paid.data, payment: { ...paid.data.payment, receiptUrl: invalid } } };
+      const payload = {
+        ...paid,
+        data: { ...paid.data, payment: { ...paid.data.payment, receiptUrl: invalid } },
+      };
       expect(verifyAbacatePayNotification(signed(payload)).receiptUrl).toBeNull();
     }
   });
