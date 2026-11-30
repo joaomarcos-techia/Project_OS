@@ -2,7 +2,7 @@
  * P9.10 — relatório por operadora e período, com CSV, no Preview ligado ao DEV (navegador remoto).
  * Clínica sintética `e2e-hi-sadt` (a guia SP/SADT de 3 sessões enviada no E2E da SP/SADT):
  *
- *   1. gestora: resumo da operadora (1 guia, faturado e pendente de R$ 270,00), filtro por operadora,
+ *   1. gestora: resumo da operadora (faturado = R$ 270,00 por guia da fixture), filtro por operadora,
  *      CSV baixado pela mesma sessão (BOM, cabeçalho, `;`, valores em reais, sem paciente);
  *   2. financeiro: vê e exporta (é quem vê os valores do faturamento);
  *   3. recepção e médica: tela "Sem acesso" e o CSV pedido direto devolve 404;
@@ -76,7 +76,15 @@ test('gestora: resumo por operadora, filtro e CSV seguro baixado pela sessão', 
   const s = await session(browser, 'sadt-gestor');
   await s.page.goto(`/convenios/relatorios?${PERIOD}`);
   const row = summary(s.page).getByRole('row', { name: new RegExp(fx!.insurerName, 'u') });
-  await expect(row).toContainText('270,00');
+  // A clínica `e2e-hi-sadt` é reaproveitada: cada execução do E2E da SP/SADT deixa mais uma guia de R$ 270,00 no
+  // período (regressão de 30/11 viu 3). O que se confere é a conta: faturado = 270,00 × guias da própria linha.
+  await expect(row).toContainText(/R\$\s*[\d.]+,\d{2}/u);
+  const cells = (await row.innerText()).replace(/\s+/gu, '');
+  const m = /SP\/SADT(\d+)R\$([\d.]+,\d{2})/u.exec(cells);
+  expect(m, cells).not.toBeNull();
+  const guides = Number(m![1]);
+  expect(guides).toBeGreaterThanOrEqual(1);
+  expect(Number(m![2].replaceAll('.', '').replace(',', '.'))).toBeCloseTo(270 * guides, 2);
   const filters = s.page.getByRole('region', { name: 'Filtros do relatório' });
   insurerId = (await filters.getByLabel('Operadora').locator('option', { hasText: fx!.insurerName }).first().getAttribute('value'))!;
   await filters.getByLabel('Operadora').selectOption(insurerId);

@@ -17,7 +17,12 @@ import { flushPendingWork } from './pending-work';
 import type { SessionActivityResult } from './session-activity-actions';
 
 const CHANNEL = 'qoro-session-activity';
-const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart', 'scroll'];
+/**
+ * Só o que a PESSOA faz conta como atividade (S2: nada de renovação por polling, cron ou fundo). `scroll` saiu da lista
+ * (regressão E2E de 30/11): com `capture`, a rolagem que o próprio layout provoca (um aviso que aparece, uma lista que
+ * recarrega) adiava o bloqueio. A rolagem de verdade chega por `wheel`, `touchstart`, `keydown` ou `pointerdown`.
+ */
+const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart'];
 /** Mensagens entre abas no máximo a cada 5 s (a renovação no servidor já é limitada pelo `renewThrottleMs`). */
 const BROADCAST_THROTTLE_MS = 5_000;
 const TICK_MS = 1_000;
@@ -101,8 +106,13 @@ export function InactivityGuard({
     [lock, now, registerActivity, renewThrottleMs],
   );
 
-  const onActivity = useCallback(() => {
+  const onActivity = useCallback((e?: Event) => {
     if (lockedRef.current) return;
+    // `pointermove` sem deslocamento é o que o navegador dispara quando o LAYOUT muda sob um cursor parado: não é a pessoa.
+    if (e?.type === 'pointermove') {
+      const p = e as PointerEvent;
+      if (!p.movementX && !p.movementY) return;
+    }
     const t = now();
     lastInput.current = t;
     warnedRef.current = false;

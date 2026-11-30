@@ -31,5 +31,7 @@ Gates, na ordem:
      - a selagem idempotente das partições roda.
    - Depois do ROLLBACK, nada ficou.
 
+Os dois `.log` do aplicador (ensaio e aplicação) ficaram só no scratchpad, porque o `.gitignore` exclui `*.log`; os números deles estão transcritos acima.
+
 Reversão, se for preciso: `docs/convenios/migrations/0171_audit_trails_append_only.rollback.sql`, as linhas
 `-- reversão:` do cabeçalho da 0172 e as duas linhas do ledger, com os GRANTs do dump de estrutura.

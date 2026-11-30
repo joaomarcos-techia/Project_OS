@@ -126,7 +126,8 @@ test.describe.serial('P1.13 — interruptor de Convênios no console (Preview, D
     await page.fill('#password', password!);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await page.getByLabel('Código de 6 dígitos').fill(await freshCode(secret, used));
-    await page.getByRole('button', { name: 'Verificar' }).click();
+    // A tela de MFA integrada (main, 29/11) chama o botão de "Confirmar"; a de antes, de "Verificar".
+    await page.getByRole('button', { name: /^(Confirmar|Verificar)$/u }).click();
     await page.waitForURL((u) => u.pathname.startsWith('/admin'), { timeout: 60_000 });
   });
 

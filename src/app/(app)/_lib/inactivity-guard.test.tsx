@@ -92,6 +92,28 @@ describe('InactivityGuard (S2 / requisito 83)', () => {
     off();
   });
 
+  it('rolagem provocada pelo layout e "movimento" parado do cursor não contam como atividade (aviso aos 9 min)', async () => {
+    mount();
+    await advance(8 * MIN);
+    // Um aviso que aparece e uma lista que recarrega rolam a tela e o navegador redispara o ponteiro parado.
+    fireEvent.scroll(window);
+    fireEvent.pointerMove(window, { movementX: 0, movementY: 0 });
+    await advance(MIN + 1_000);
+    expect(screen.getByRole('alertdialog').textContent).toMatch(/bloqueada em 1 minuto/u);
+  });
+
+  it('movimento real do ponteiro conta como atividade (sem aviso aos 9 min)', async () => {
+    mount();
+    await advance(8 * MIN);
+    const move = new Event('pointermove', { bubbles: true });
+    Object.defineProperties(move, { movementX: { value: 12 }, movementY: { value: 4 } });
+    await act(async () => {
+      window.dispatchEvent(move);
+    });
+    await advance(MIN + 1_000);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
   it('"Continuar trabalhando" fecha o aviso e renova na hora', async () => {
     mount();
     await advance(9 * MIN + 1_000);

@@ -319,3 +319,20 @@ e a candidata do #59 (0172) seguem fora do DEV, esperando o merge do comercial.
 **Production:** `AUDIT_ANCHOR_SEAL_PRODUCTION_GO` **não** foi configurada; o cron continua `awaiting_production_go`.
 **S5 DEV INTEGRATION: PASS** no alcance acima. Falta a confirmação de chegada do e-mail para fechar o item 19 por
 completo. **S5 PRODUCTION ENABLED: NO.** A P12.10 só fecha com a 0171 aplicada e a operação depois do release.
+
+## 30/11/2026 — #59 integrado, 0171 e 0172 no DEV, segunda cópia entregue
+
+- **Integração:** o #59 entrou no #55 por merge (`d8705d02`, com os commits do autor intactos). A candidata 0165 virou
+  a **0172** com os mesmos bytes (`76ae66a4…`), com pin no manifesto de composição e depois da 0171.
+- **Verificador único (parte 2 da ADR-075):** `PLATFORM_AUDIT_BARRIER` entrou em `src/lib/db/append-only-barrier.ts`, ao
+  lado da trilha da clínica, na mesma `/api/health?deep=1`. A trilha da plataforma também acusa INSERT devolvido aos
+  papéis do app. Não existe segundo sistema de auditoria.
+- **DEV:** 0171 e 0172 aplicadas em 30/11 02:19 UTC, com pós-voo 20/20 (`evidence/local-2026-11-29/dev-0171-0172/`).
+- **Ancoragem com a barreira:** o harness de ancoragem agora prova as duas coisas. Primeiro, a barreira recusa o dono.
+  Depois de desligar os gatilhos por DDL (o limite honesto), as adulterações são acusadas no dia certo (8/8 no CI).
+- **Segunda cópia:** o Resend DEV marca o envio `01a22860…` como `delivered`. O conteúdo confere com o selo: dia
+  2026-11-28, cabeças `944e417e…` e `1d6ac01f…`, carimbos DigiCert e Sectigo. O corpo não tem dado pessoal
+  (`evidence/local-2026-11-29/s5-dev/s5-segunda-copia-entrega.md`). Só a confirmação de que a mensagem está na caixa de
+  entrada continua humana.
+- **Production:** nada aplicado. A 0171/0172 e o selo esperam o release TISS (`--expect-to` +
+  `TISS_PRODUCTION_DDL_GO`, `AUDIT_ANCHOR_SEAL_PRODUCTION_GO`).
