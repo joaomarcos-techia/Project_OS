@@ -6,7 +6,8 @@ jurídico, resposta da ANS ou homologação de operadora. Cada item diz o que j�
 
 Estado lido em 30/11/2026, só leitura (atualizado às 14h UTC):
 - `main` em `d475a3cd`;
-- `app.qoro.dev` em `dpl_A26WSLDX…` (`dc094dcf`, comercial);
+- `app.qoro.dev` em `dpl_A26WSLDX…` (`dc094dcf`, comercial) até 18:12Z; desde então em `dpl_2x5E9jGY…` (`613fa7e6`,
+  UI comercial, promovido pela frente comercial; **sem código TISS**: não contém o #55 nem o #72);
 - ledger da Production com 169 linhas (última 0168); DEV com 173 (0172);
 - PR #72 com os resíduos técnicos e a segurança do release.
 
@@ -544,7 +545,8 @@ O pacote está em `liberacao-p15-8-p15-9.md`, com a seção de 30/11. Resumo dos
      `node --use-system-ca evidence/local-2026-11-30/residuos-release/prod-marco-civil-voo.mjs pos`
      (cópia versionada do script; uma única transação READ ONLY; só agregados, sem e-mail, hash, IP ou id).
    - **Esperado:**
-     - domínio no SHA `dc094dcf`, lido pelo alias da Vercel;
+     - domínio no SHA lido pelo alias da Vercel. Em 30/11 21:20Z era `613fa7e6` (`dpl_2x5E9jGY`), que tem o cron
+       `data-retention` (05:00 UTC do dia 1º) e os 186 dias; se mudar até lá, registrar o SHA lido;
      - heartbeat `data-retention` com `last_run_at` depois de 01/12 05:00 UTC e status ok;
      - o registro de acesso mais antigo continua em 10/08/2026, e o lote de 10/08 a 30/08 segue inteiro;
      - nada dentro dos 186 dias foi removido.
@@ -582,7 +584,7 @@ operador antes do GO.
   conferida antes da DDL (`docs/runbooks/disaster-recovery.md`, alternativa lógica).
 - **B2 — aceitar o risco residual só para 0169–0174,** com controles compensatórios: transação única com limites,
   pré-voo só de leitura no dia (inclusive o backup físico do dia `COMPLETED`), reversão preferida por código
-  (promover `dpl_A26WSLDX`), nenhuma DDL destrutiva e nenhuma migration de dado. A aceitação de 29/11 do release
+  (promover de volta o deployment que estava no domínio, hoje `dpl_2x5E9jGY`), nenhuma DDL destrutiva e nenhuma migration de dado. A aceitação de 29/11 do release
   comercial **não** se estende a isto: precisa de texto próprio.
 
 > **Texto, se escolher B2 (não assinado):** "Aceito, só para as migrations 0169–0174 do release TISS, aplicar a DDL

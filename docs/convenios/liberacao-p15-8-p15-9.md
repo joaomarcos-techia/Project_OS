@@ -21,6 +21,9 @@ observação de Production.
 - O ensaio de lock (`migrate-session-limits-db.ts`) foi ajustado para 0169–0174: ledger final 175, e a 0173/0174
   também ficam ausentes depois do lock negado.
 - **Backup:** decisão B (`pacote-decisoes-externas-20261130.md` §7). Etapas A–D no §8 do mesmo pacote.
+- **Domínio mudou às 18:12Z (frente comercial):** `app.qoro.dev` está em `dpl_2x5E9jGY…` (`613fa7e6` = `dc094dcf`
+  + 3 commits de UI comercial), **sem código TISS**. A reversão de código do release passa a ser promover de volta
+  esse deployment (ou o que estiver no domínio no dia, lido pelo alias).
 
 **Atualização da tarde de 30/11 (lido só com leitura às 14h UTC):**
 - `main` `d475a3cd` (#73 comercial: a fixture do `plan-selection-form` tinha prazo fixo de 30/11 12:00Z);
@@ -158,7 +161,8 @@ migration. Não há caminho por `service_role` que pule a trava.
 
 ### 0.5 Reversão
 
-- **Código:** promover de volta o `dpl_A26WSLDX…`. O schema 0169–0172 é aditivo e convive com ele: o código
+- **Código:** promover de volta o deployment que estava no domínio antes da promoção (em 30/11 21:20Z,
+  `dpl_2x5E9jGY…`, `613fa7e6`; antes, `dpl_A26WSLDX…`). O schema 0169–0174 é aditivo e convive com ele: o código
   comercial não apaga a trilha, e a anonimização é aceita.
 - **DDL:** nenhuma reversão destrutiva. Desligar gatilho ou devolver privilégio exige outro GO, porque reabre a
   alteração da trilha.
