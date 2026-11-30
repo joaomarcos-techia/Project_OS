@@ -6,7 +6,7 @@ Escopo: AST de arquivos JS/TS de runtime sob `src` (test/spec excluídos); leitu
 
 **Limite da evidência:** `session` significa caminho de chamadas resolvido até `requireUser`, não prova de que esse guard precede todo efeito em todo ramo. Exceções públicas listam a chamada revisada; presença não substitui teste de rejeição. Props indiretas por estado/spread, dispatch dinâmico e chamadas por reflexão exigem teste de runtime. `REVIEW_REQUIRED` bloqueia o check; não equivale automaticamente a vulnerabilidade.
 
-Contagem: 298 actions (0 inline); 77 métodos em 73 handlers; 96 props com referência de action; 1264 acessos diretos a process.env; 10 nomes NEXT_PUBLIC.
+Contagem: 298 actions (0 inline); 77 métodos em 73 handlers; 96 props com referência de action; 1265 acessos diretos a process.env; 10 nomes NEXT_PUBLIC.
 
 O snapshot `inventory-before.json` registra o estado bruto inicial desta subfase. Não é regravado por `--write`. Correções de outras subfases podem preceder essa captura; não é apresentado como snapshot do HEAD original.
 
@@ -576,20 +576,21 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `playwright.ci.config.ts:84`                                                            | `CI`                                   | `process.env.CI`                                                            |
 | `playwright.ci.config.ts:85`                                                            | `CI`                                   | `process.env.CI`                                                            |
 | `playwright.ci.config.ts:86`                                                            | `CI`                                   | `process.env.CI`                                                            |
-| `playwright.config.ts:12`                                                               | `E2E_BASE_URL`                         | `process.env.E2E_BASE_URL`                                                  |
-| `playwright.config.ts:13`                                                               | `E2E_MUTATION`                         | `process.env.E2E_MUTATION`                                                  |
-| `playwright.config.ts:14`                                                               | `E2E_ARTIFACTS`                        | `process.env.E2E_ARTIFACTS`                                                 |
-| `playwright.config.ts:15`                                                               | `E2E_AUTH_REUSE`                       | `process.env.E2E_AUTH_REUSE`                                                |
-| `playwright.config.ts:22`                                                               | `E2E_USER_EMAIL`                       | `process.env.E2E_USER_EMAIL`                                                |
-| `playwright.config.ts:22`                                                               | `E2E_USER_PASSWORD`                    | `process.env.E2E_USER_PASSWORD`                                             |
-| `playwright.config.ts:28`                                                               | `E2E_BASE_URL`                         | `process.env.E2E_BASE_URL`                                                  |
-| `playwright.config.ts:31`                                                               | `E2E_USER_EMAIL`                       | `process.env.E2E_USER_EMAIL`                                                |
-| `playwright.config.ts:31`                                                               | `E2E_USER_PASSWORD`                    | `process.env.E2E_USER_PASSWORD`                                             |
-| `playwright.config.ts:50`                                                               | `CI`                                   | `process.env.CI`                                                            |
-| `playwright.config.ts:51`                                                               | `CI`                                   | `process.env.CI`                                                            |
-| `playwright.config.ts:52`                                                               | `CI`                                   | `process.env.CI`                                                            |
-| `playwright.config.ts:70`                                                               | `E2E_BASE_URL`                         | `process.env.E2E_BASE_URL`                                                  |
-| `playwright.config.ts:76`                                                               | `CI`                                   | `process.env.CI`                                                            |
+| `playwright.config.ts:15`                                                               | `<object>`                             | `process.env`                                                               |
+| `playwright.config.ts:17`                                                               | `E2E_BASE_URL`                         | `process.env.E2E_BASE_URL`                                                  |
+| `playwright.config.ts:18`                                                               | `E2E_MUTATION`                         | `process.env.E2E_MUTATION`                                                  |
+| `playwright.config.ts:19`                                                               | `E2E_ARTIFACTS`                        | `process.env.E2E_ARTIFACTS`                                                 |
+| `playwright.config.ts:20`                                                               | `E2E_AUTH_REUSE`                       | `process.env.E2E_AUTH_REUSE`                                                |
+| `playwright.config.ts:27`                                                               | `E2E_USER_EMAIL`                       | `process.env.E2E_USER_EMAIL`                                                |
+| `playwright.config.ts:27`                                                               | `E2E_USER_PASSWORD`                    | `process.env.E2E_USER_PASSWORD`                                             |
+| `playwright.config.ts:33`                                                               | `E2E_BASE_URL`                         | `process.env.E2E_BASE_URL`                                                  |
+| `playwright.config.ts:36`                                                               | `E2E_USER_EMAIL`                       | `process.env.E2E_USER_EMAIL`                                                |
+| `playwright.config.ts:36`                                                               | `E2E_USER_PASSWORD`                    | `process.env.E2E_USER_PASSWORD`                                             |
+| `playwright.config.ts:55`                                                               | `CI`                                   | `process.env.CI`                                                            |
+| `playwright.config.ts:56`                                                               | `CI`                                   | `process.env.CI`                                                            |
+| `playwright.config.ts:57`                                                               | `CI`                                   | `process.env.CI`                                                            |
+| `playwright.config.ts:75`                                                               | `E2E_BASE_URL`                         | `process.env.E2E_BASE_URL`                                                  |
+| `playwright.config.ts:81`                                                               | `CI`                                   | `process.env.CI`                                                            |
 | `playwright.documentation.config.ts:3`                                                  | `E2E_BASE_URL`                         | `process.env.E2E_BASE_URL`                                                  |
 | `playwright.visual.config.ts:12`                                                        | `E2E_BASE_URL`                         | `process.env.E2E_BASE_URL`                                                  |
 | `playwright.visual.config.ts:14`                                                        | `E2E_AUTH_REUSE`                       | `process.env.E2E_AUTH_REUSE`                                                |
@@ -684,11 +685,10 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `scripts/auth-local-recovery-drill.ts:39`                                               | `AUTH_RECOVERY_LOCAL`                  | `process.env.AUTH_RECOVERY_LOCAL`                                           |
 | `scripts/check-handler-registry.ts:40`                                                  | `NODE_ENV`                             | `process.env.NODE_ENV`                                                      |
 | `scripts/ci/run-workflow-local.mjs:82`                                                  | `<object>`                             | `process.env`                                                               |
-| `scripts/db-migrate-dev-limited.ts:45`                                                  | `MIGRATE_LOCK_TIMEOUT`                 | `process.env.MIGRATE_LOCK_TIMEOUT`                                          |
-| `scripts/db-migrate-dev-limited.ts:46`                                                  | `MIGRATE_STATEMENT_TIMEOUT`            | `process.env.MIGRATE_STATEMENT_TIMEOUT`                                     |
+| `scripts/db-migrate-dev-limited.ts:48`                                                  | `MIGRATE_LOCK_TIMEOUT`                 | `process.env.MIGRATE_LOCK_TIMEOUT`                                          |
+| `scripts/db-migrate-dev-limited.ts:49`                                                  | `MIGRATE_STATEMENT_TIMEOUT`            | `process.env.MIGRATE_STATEMENT_TIMEOUT`                                     |
 | `scripts/db-migrate-dev.ts:35`                                                          | `<object>`                             | `process.env`                                                               |
-| `scripts/db-migrate-prod.ts:242`                                                        | `<object>`                             | `process.env`                                                               |
-| `scripts/db-migrate-prod.ts:272`                                                        | `<object>`                             | `process.env`                                                               |
+| `scripts/db-migrate-prod.ts:256`                                                        | `<object>`                             | `process.env`                                                               |
 | `scripts/db-studio.ts:13`                                                               | `NODE_ENV`                             | `process.env.NODE_ENV`                                                      |
 | `scripts/db-studio.ts:23`                                                               | `<object>`                             | `process.env`                                                               |
 | `scripts/delete-test-clinics-prod.ts:159`                                               | `<dynamic>`                            | `process.env[name]`                                                         |
@@ -1471,6 +1471,7 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `scripts/security/login-attempts-retention-db.ts:32`                                    | `OUTBOX_CRON_ALLOW_NON_VERCEL`         | `process.env.OUTBOX_CRON_ALLOW_NON_VERCEL`                                  |
 | `scripts/security/login-attempts-retention-db.ts:33`                                    | `CRON_SECRET_DESTRUCTIVE`              | `process.env.CRON_SECRET_DESTRUCTIVE`                                       |
 | `scripts/security/login-attempts-retention-db.ts:152`                                   | `CRON_SECRET`                          | `process.env.CRON_SECRET`                                                   |
+| `scripts/security/migrate-session-limits-db.ts:46`                                      | `PORT`                                 | `process.env.PORT`                                                          |
 | `scripts/security/migration-composition-db.ts:53`                                       | `PR53_REF`                             | `process.env.PR53_REF`                                                      |
 | `scripts/security/migration-composition-db.ts:54`                                       | `PORT`                                 | `process.env.PORT`                                                          |
 | `scripts/security/migration-composition-db.ts:141`                                      | `<object>`                             | `process.env`                                                               |
