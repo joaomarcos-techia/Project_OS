@@ -6,7 +6,7 @@ test.beforeEach(async ({ baseURL }) => {
   test.skip(process.env.E2E_ABACATEPAY_PLAN_UI !== '1', 'Explicit isolated local harness required');
   expect(baseURL && new URL(baseURL).hostname).toBe('127.0.0.1');
 });
-for (const width of [390, 1280]) {
+for (const width of [375, 430, 768, 1440]) {
   test(`Asaas cancellation confirmation, keyboard and layout at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(harness + '?billingState=asaas-paid');

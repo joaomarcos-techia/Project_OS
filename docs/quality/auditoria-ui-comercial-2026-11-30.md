@@ -1,0 +1,126 @@
+﻿# Auditoria de interface comercial — 30/11/2026
+
+## Escopo e versões
+
+- Código examinado: `f41a4b1015b8f117e2c0bb969a5751b82b735e17` (`main` após o merge do PR #55), mais o corretivo desta branch.
+- Deployment Production informado no início: `dc094dcfe78df26a98f393e478f1f27f4f147a5f`. A identidade atual do alias `app.qoro.dev` ainda requer leitura da Vercel; health HTTP 200 não prova SHA.
+- Nenhuma operação financeira, migration ou publicação em Production nesta auditoria.
+- `PASS` significa teste executado no escopo indicado. `PARTIAL` significa inspeção ou teste incompleto. `NOT TESTED` significa apenas inventário.
+
+## Matriz prioritária
+
+| Rota ou componente | Função | Versão | Provedor | Esperado | Observado e evidência | Estado |
+| --- | --- | --- | --- | --- | --- | --- |
+| `/cadastro/plano` e `PlanSelectionForm` | Selecionar plano e iniciar avaliação | `f41a4b10` + branch | AbacatePay no trial diferido; Asaas em drafts legados | Prazo de 14 dias desde Auth, sem nova avaliação após vencimento | Defeito: após o prazo, UI ainda dizia “Começar avaliação gratuita” e mostrava cotas. Servidor cria clínica suspensa em `signup-free-trial.ts`. Corrigido nesta branch; 41 testes unitários do formulário passaram. E2E pendente. | PARTIAL |
+| `/cadastro/pagamento` | Conciliar retorno do checkout antigo | `f41a4b10` | Asaas legado | Preservar drafts antigos, sem trocar origem do contrato | `payment-return.tsx` e `/api/signup/checkout/status` consultam Asaas. A nova aquisição entra em trial e contrata depois em `/api/billing/checkout`. Não remover sem plano de migração dos drafts. | PARTIAL |
+| `/configuracoes/assinatura` | Plano, trial, cancelamento e troca | `f41a4b10` | AbacatePay por origem persistida; Asaas legado | Nunca enviar contrato AbacatePay para ações Asaas | `page.tsx` lê `getDeferredSubscriptionOverview` antes de `getPlanChangeOverview`; `deferred-subscription.tsx` usa rotas AbacatePay. Testes existentes cobrem ausência de checkout duplicado e estados pendentes. Browser Production não inspecionado nesta rodada. | PARTIAL |
+| `/configuracoes/pagamentos` | Conta recebedora para pacientes | `f41a4b10` | Asaas da clínica | Bloquear conexão no trial; preservar cobranças de pacientes | `page.tsx` confere trial antes de carregar os controles. Referências Asaas são legítimas nesta tela. | PARTIAL |
+| `/dashboard` e `TrialAccessNotice` | Mostrar restrições temporárias | `f41a4b10` | Origem comercial persistida | Cotas só no trial; módulos pagos após confirmação | Componente esconde o aviso quando `snapshot.restricted` é falso. Leitura de código; estado real de conta não revalidado no navegador. | PARTIAL |
+| `/login` | Autenticação | `f41a4b10` versus `dc094dcf` | Supabase Auth | Login de clínica não TISS preservado | `main` recebeu mudanças TISS de segurança de sessão e senha no PR #55; Production informada usa SHA anterior. O alerta `/login` fornecido pelo usuário era de Preview. Regressão autenticada da nova `main` pendente. | PARTIAL |
+| `/` retorno `?payment=success` | Retorno público de cobrança de paciente | `f41a4b10` | Asaas | Não representar pagamento visual como confirmação financeira | Teste `e2e/public-surface.spec.ts` exige mensagem de verificação e esclarece que não é comprovante. Browser desta branch pendente. | PARTIAL |
+| Histórico de mensalidades e recibos na assinatura | Transparência financeira | `f41a4b10` | AbacatePay | Exibir somente dados comprovados e isolados por clínica | A página de assinatura não consulta nem apresenta a lista de invoices ou links de recibo. O schema `invoices` guarda valor/status/datas, mas não um URL de recibo AbacatePay. Não foi criada UI especulativa. | FAIL |
+| Health e filas Production | Monitoramento pós-release | leitura em 30/11, 10:47 UTC | Infraestrutura | Nenhum erro vencido ou fila travada | Deep health, auth-hook e outbox HTTP 200. Leitura SQL `BEGIN READ ONLY`, TLS verificado: 0 pendentes vencidos, 0 processando travados, 0 `operations.unknown` no último dia. Sentry 401 e logs Vercel não concluídos. | PARTIAL |
+
+## Diferenças `main` × deployment informado
+
+`git diff dc094dcf..f41a4b10` não mostrou alterações nas páginas de cadastro, assinatura, dashboard e componentes do shell selecionados. Mostrou alterações em `/login` e sua action pelo PR #55 TISS. A comparação de Git não confirma que o alias Production ainda serve `dc094dcf`.
+
+## Busca estrutural Asaas × AbacatePay
+
+- Asaas em `/configuracoes/pagamentos`, Caixa, agenda de pacientes e `/join/[token]`: domínio de recebimento da clínica, preservado.
+- Asaas em `/cadastro/pagamento` e no ramo legado de `/cadastro/plano`: fluxo de drafts/contratos antigos, ainda alcançável apenas quando a aquisição diferida não for selecionada ou para recuperação de draft antigo; não converter por substituição textual.
+- AbacatePay em `/configuracoes/assinatura` e `/api/billing/*`: contratação SaaS nova. A UI valida o host HTTPS do checkout antes de redirecionar.
+- A busca de código não comprova alcance em Production, nem cobre por si só e-mails transacionais ou todos os estados de permissão.
+
+## Evidências de navegador planejadas
+
+O spec `e2e/abacatepay-plan-ui.spec.ts` agora cobre 375, 430, 768 e 1440 px, inclusive trial vencido, preço de 2–5 médicos, ausência de POST duplicado, overflow e hidratação sintética. A execução precisa do build isolado `security:build`; o notebook tinha cerca de 730 MiB de RAM livre. Resultado do runner e screenshots ainda não registrados aqui. O harness usa doubles HTTP e não comprova Auth, banco ou pagamento real.
+
+## Inventário completo de páginas
+
+As 82 entradas abaixo foram enumeradas no código. `NOT TESTED` indica que esta linha ainda não passou por inspeção funcional individual no navegador; a matriz prioritária acima descreve as leituras e testes efetivamente feitos.
+
+| Rota | Arquivo fonte | Estado de navegador |
+| --- | --- | --- |
+| `/admin/audit` | `src/app/(admin)/admin/audit/page.tsx` | NOT TESTED |
+| `/admin/billing/operacao` | `src/app/(admin)/admin/billing/operacao/page.tsx` | NOT TESTED |
+| `/admin/billing` | `src/app/(admin)/admin/billing/page.tsx` | NOT TESTED |
+| `/admin/clinicas/[id]` | `src/app/(admin)/admin/clinicas/[id]/page.tsx` | NOT TESTED |
+| `/admin/clinicas` | `src/app/(admin)/admin/clinicas/page.tsx` | NOT TESTED |
+| `/admin/config` | `src/app/(admin)/admin/config/page.tsx` | NOT TESTED |
+| `/admin/conversas-ia` | `src/app/(admin)/admin/conversas-ia/page.tsx` | NOT TESTED |
+| `/admin/feedbacks/[id]` | `src/app/(admin)/admin/feedbacks/[id]/page.tsx` | NOT TESTED |
+| `/admin/feedbacks` | `src/app/(admin)/admin/feedbacks/page.tsx` | NOT TESTED |
+| `/admin/metricas` | `src/app/(admin)/admin/metricas/page.tsx` | NOT TESTED |
+| `/admin` | `src/app/(admin)/admin/page.tsx` | NOT TESTED |
+| `/admin/saude` | `src/app/(admin)/admin/saude/page.tsx` | NOT TESTED |
+| `/account/security` | `src/app/(app)/(shell)/account/security/page.tsx` | NOT TESTED |
+| `/agenda/ausencias` | `src/app/(app)/(shell)/agenda/ausencias/page.tsx` | NOT TESTED |
+| `/agenda/importar` | `src/app/(app)/(shell)/agenda/importar/page.tsx` | NOT TESTED |
+| `/agenda/lista-espera` | `src/app/(app)/(shell)/agenda/lista-espera/page.tsx` | NOT TESTED |
+| `/agenda` | `src/app/(app)/(shell)/agenda/page.tsx` | NOT TESTED |
+| `/caixa` | `src/app/(app)/(shell)/caixa/page.tsx` | NOT TESTED |
+| `/configuracoes/agente` | `src/app/(app)/(shell)/configuracoes/agente/page.tsx` | NOT TESTED |
+| `/configuracoes/assinatura` | `src/app/(app)/(shell)/configuracoes/assinatura/page.tsx` | NOT TESTED |
+| `/configuracoes/auditoria` | `src/app/(app)/(shell)/configuracoes/auditoria/page.tsx` | NOT TESTED |
+| `/configuracoes/horarios` | `src/app/(app)/(shell)/configuracoes/horarios/page.tsx` | NOT TESTED |
+| `/configuracoes/lgpd` | `src/app/(app)/(shell)/configuracoes/lgpd/page.tsx` | NOT TESTED |
+| `/configuracoes/pagamentos` | `src/app/(app)/(shell)/configuracoes/pagamentos/page.tsx` | NOT TESTED |
+| `/configuracoes` | `src/app/(app)/(shell)/configuracoes/page.tsx` | NOT TESTED |
+| `/configuracoes/perfil` | `src/app/(app)/(shell)/configuracoes/perfil/page.tsx` | NOT TESTED |
+| `/configuracoes/procedimentos` | `src/app/(app)/(shell)/configuracoes/procedimentos/page.tsx` | NOT TESTED |
+| `/configuracoes/recursos` | `src/app/(app)/(shell)/configuracoes/recursos/page.tsx` | NOT TESTED |
+| `/configuracoes/sugestoes` | `src/app/(app)/(shell)/configuracoes/sugestoes/page.tsx` | NOT TESTED |
+| `/configuracoes/whatsapp` | `src/app/(app)/(shell)/configuracoes/whatsapp/page.tsx` | NOT TESTED |
+| `/consultorio` | `src/app/(app)/(shell)/consultorio/page.tsx` | NOT TESTED |
+| `/convenios/atendimentos` | `src/app/(app)/(shell)/convenios/atendimentos/page.tsx` | NOT TESTED |
+| `/convenios/autorizacoes/[authorizationId]` | `src/app/(app)/(shell)/convenios/autorizacoes/[authorizationId]/page.tsx` | NOT TESTED |
+| `/convenios/autorizacoes` | `src/app/(app)/(shell)/convenios/autorizacoes/page.tsx` | NOT TESTED |
+| `/convenios/carteirinhas` | `src/app/(app)/(shell)/convenios/carteirinhas/page.tsx` | NOT TESTED |
+| `/convenios/conciliacao` | `src/app/(app)/(shell)/convenios/conciliacao/page.tsx` | NOT TESTED |
+| `/convenios/configuracao/operadoras/[insurerId]` | `src/app/(app)/(shell)/convenios/configuracao/operadoras/[insurerId]/page.tsx` | NOT TESTED |
+| `/convenios/configuracao` | `src/app/(app)/(shell)/convenios/configuracao/page.tsx` | NOT TESTED |
+| `/convenios/guias/[guideId]` | `src/app/(app)/(shell)/convenios/guias/[guideId]/page.tsx` | NOT TESTED |
+| `/convenios/guias` | `src/app/(app)/(shell)/convenios/guias/page.tsx` | NOT TESTED |
+| `/convenios/lotes/[batchId]` | `src/app/(app)/(shell)/convenios/lotes/[batchId]/page.tsx` | NOT TESTED |
+| `/convenios/lotes` | `src/app/(app)/(shell)/convenios/lotes/page.tsx` | NOT TESTED |
+| `/convenios` | `src/app/(app)/(shell)/convenios/page.tsx` | NOT TESTED |
+| `/convenios/relatorios` | `src/app/(app)/(shell)/convenios/relatorios/page.tsx` | NOT TESTED |
+| `/convenios/repasses` | `src/app/(app)/(shell)/convenios/repasses/page.tsx` | NOT TESTED |
+| `/convenios/solicitacoes/[requestId]` | `src/app/(app)/(shell)/convenios/solicitacoes/[requestId]/page.tsx` | NOT TESTED |
+| `/convenios/solicitacoes` | `src/app/(app)/(shell)/convenios/solicitacoes/page.tsx` | NOT TESTED |
+| `/conversas/[id]` | `src/app/(app)/(shell)/conversas/[id]/page.tsx` | NOT TESTED |
+| `/conversas` | `src/app/(app)/(shell)/conversas/page.tsx` | NOT TESTED |
+| `/dashboard` | `src/app/(app)/(shell)/dashboard/page.tsx` | NOT TESTED |
+| `/documentacao/[topic]` | `src/app/(app)/(shell)/documentacao/[topic]/page.tsx` | NOT TESTED |
+| `/documentação/[topic]` | `src/app/(app)/(shell)/documentação/[topic]/page.tsx` | NOT TESTED |
+| `/documentacao` | `src/app/(app)/(shell)/documentacao/page.tsx` | NOT TESTED |
+| `/documentação` | `src/app/(app)/(shell)/documentação/page.tsx` | NOT TESTED |
+| `/documentos` | `src/app/(app)/(shell)/documentos/page.tsx` | NOT TESTED |
+| `/equipe` | `src/app/(app)/(shell)/equipe/page.tsx` | NOT TESTED |
+| `/financeiro/fornecedores` | `src/app/(app)/(shell)/financeiro/fornecedores/page.tsx` | NOT TESTED |
+| `/financeiro` | `src/app/(app)/(shell)/financeiro/page.tsx` | NOT TESTED |
+| `/modelos-receita` | `src/app/(app)/(shell)/modelos-receita/page.tsx` | NOT TESTED |
+| `/pacientes/[id]` | `src/app/(app)/(shell)/pacientes/[id]/page.tsx` | NOT TESTED |
+| `/pacientes/[id]/prontuarios/[pid]` | `src/app/(app)/(shell)/pacientes/[id]/prontuarios/[pid]/page.tsx` | NOT TESTED |
+| `/pacientes` | `src/app/(app)/(shell)/pacientes/page.tsx` | NOT TESTED |
+| `/relatorios` | `src/app/(app)/(shell)/relatorios/page.tsx` | NOT TESTED |
+| `/relatorios/repasses` | `src/app/(app)/(shell)/relatorios/repasses/page.tsx` | NOT TESTED |
+| `/auth/auth-error` | `src/app/(app)/auth/auth-error/page.tsx` | NOT TESTED |
+| `/cadastro/confirmado` | `src/app/(app)/cadastro/confirmado/page.tsx` | NOT TESTED |
+| `/cadastro/continuar` | `src/app/(app)/cadastro/continuar/page.tsx` | NOT TESTED |
+| `/cadastro/pagamento` | `src/app/(app)/cadastro/pagamento/page.tsx` | NOT TESTED |
+| `/cadastro` | `src/app/(app)/cadastro/page.tsx` | NOT TESTED |
+| `/cadastro/piloto` | `src/app/(app)/cadastro/piloto/page.tsx` | NOT TESTED |
+| `/cadastro/plano` | `src/app/(app)/cadastro/plano/page.tsx` | NOT TESTED |
+| `/cadastro/verificacao` | `src/app/(app)/cadastro/verificacao/page.tsx` | NOT TESTED |
+| `/convite` | `src/app/(app)/convite/page.tsx` | NOT TESTED |
+| `/documentos/[id]/pdf` | `src/app/(app)/documentos/[id]/pdf/page.tsx` | NOT TESTED |
+| `/join/[token]` | `src/app/(app)/join/[token]/page.tsx` | NOT TESTED |
+| `/join` | `src/app/(app)/join/page.tsx` | NOT TESTED |
+| `/login/mfa` | `src/app/(app)/login/mfa/page.tsx` | NOT TESTED |
+| `/login` | `src/app/(app)/login/page.tsx` | NOT TESTED |
+| `/oferta-preview` | `src/app/(app)/oferta-preview/page.tsx` | NOT TESTED |
+| `/prescricoes/[id]/pdf` | `src/app/(app)/prescricoes/[id]/pdf/page.tsx` | NOT TESTED |
+| `/reset-password` | `src/app/(app)/reset-password/page.tsx` | NOT TESTED |
+| `/` | `src/app/page.tsx` | NOT TESTED |

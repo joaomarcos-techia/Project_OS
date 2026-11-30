@@ -93,7 +93,18 @@ function trialDescription(plan: SignupPlan, state: SignupPlanState): string {
     timeStyle: 'short',
     timeZone: 'America/Sao_Paulo',
   }).format(new Date(deadline));
+  if (isDeferredTrialExpired(state)) {
+    return `Sua avaliação terminou em ${formatted} (Brasília). O acesso exige pagamento confirmado.`;
+  }
   return `${PROPOSED_OFFER.proposedTrialDays} dias desde a criação da conta; termina em ${formatted} (Brasília). Após esse horário, acesso só com pagamento confirmado.`;
+}
+
+function isDeferredTrialExpired(state: SignupPlanState): boolean {
+  return (
+    state.signupFlow === 'trial_first' &&
+    state.offerTrialEndsAt !== null &&
+    Date.parse(state.offerTrialEndsAt) <= Date.now()
+  );
 }
 
 function selectedTrialDescription(
@@ -447,6 +458,7 @@ export function PlanSelectionForm() {
   const selectedPlan = state.plans.find(
     (plan) => plan.id === selectedPlanId && plan.cycle === selectedCycle,
   );
+  const trialFirstExpired = isDeferredTrialExpired(state);
   // Desenho aprovado (Claude Design, "Cadastro · 3. Checkout"): à esquerda o pagamento, à direita o
   // resumo com a família do plano e os médicos. O cartão é informado na página hospedada do
   // provedor, nunca aqui. Planos fora da oferta 2026 (legado) seguem na lista de opções.
@@ -505,16 +517,17 @@ export function PlanSelectionForm() {
     </div>
   ) : null;
 
-  const trialQuotas = state.plans.every((plan) => isOffer2026PlanCode(plan.code)) ? (
-    <>
-      Durante a avaliação: até {TRIAL_RESOURCE_LIMITS.patients.limit} pacientes,{' '}
-      {TRIAL_RESOURCE_LIMITS.appointments.limit} agendamentos e{' '}
-      {TRIAL_RESOURCE_LIMITS.documents.limit} documentos e receitas no total. Os demais cadastros
-      limitados têm cota de {TRIAL_RESOURCE_LIMITS.procedures.limit} por categoria. WhatsApp,
-      conexão com Asaas e convites de equipe ficam disponíveis após a confirmação do pagamento da
-      assinatura. As vagas de médicos e equipe seguem o plano contratado.
-    </>
-  ) : null;
+  const trialQuotas =
+    !trialFirstExpired && state.plans.every((plan) => isOffer2026PlanCode(plan.code)) ? (
+      <>
+        Durante a avaliação: até {TRIAL_RESOURCE_LIMITS.patients.limit} pacientes,{' '}
+        {TRIAL_RESOURCE_LIMITS.appointments.limit} agendamentos e{' '}
+        {TRIAL_RESOURCE_LIMITS.documents.limit} documentos e receitas no total. Os demais cadastros
+        limitados têm cota de {TRIAL_RESOURCE_LIMITS.procedures.limit} por categoria. WhatsApp,
+        conexão com Asaas e convites de equipe ficam disponíveis após a confirmação do pagamento da
+        assinatura. As vagas de médicos e equipe seguem o plano contratado.
+      </>
+    ) : null;
 
   const seatRules = state.plans.some((plan) => isOffer2026PlanCode(plan.code)) ? (
     <>
@@ -544,7 +557,9 @@ export function PlanSelectionForm() {
         <Alert variant="success" title="Plano salvo">
           {selectedTrialDescription(state, selectedPlanId, selectedCycle).replace(/\.$/u, '')}.{' '}
           {state.signupFlow === 'trial_first'
-            ? 'Nenhum cartão ou pagamento é necessário para iniciar a avaliação.'
+            ? trialFirstExpired
+              ? 'Nenhum pagamento é feito nesta etapa. Contrate em Assinatura para liberar o acesso.'
+              : 'Nenhum cartão ou pagamento é necessário para iniciar a avaliação.'
             : 'O pagamento acontece com segurança na página do Asaas.'}
         </Alert>
       ) : null}
@@ -574,8 +589,12 @@ export function PlanSelectionForm() {
         <Button type="submit" loading={busy} className={styles.grow}>
           {state.signupFlow === 'trial_first'
             ? finishing
-              ? 'Iniciando avaliação…'
-              : 'Começar avaliação gratuita'
+              ? trialFirstExpired
+                ? 'Concluindo cadastro…'
+                : 'Iniciando avaliação…'
+              : trialFirstExpired
+                ? 'Concluir cadastro para contratar'
+                : 'Começar avaliação gratuita'
             : finishing
               ? 'Abrindo o pagamento seguro…'
               : 'Continuar para o checkout'}
@@ -586,7 +605,9 @@ export function PlanSelectionForm() {
   );
   const actions = actionsWith(
     state.signupFlow === 'trial_first'
-      ? 'Você começa a avaliação sem cartão e sem cobrança. Para contratar depois, confira o valor no checkout.'
+      ? trialFirstExpired
+        ? 'Sua avaliação terminou. Conclua o cadastro e abra Assinatura para contratar; o acesso operacional depende do pagamento confirmado.'
+        : 'Você começa a avaliação sem cartão e sem cobrança. Para contratar depois, confira o valor no checkout.'
       : 'Ao continuar, a página segura do Asaas abre para você informar o cartão. Nada é cobrado hoje; a mensalidade segue o resumo do plano.',
   );
 
@@ -680,7 +701,9 @@ export function PlanSelectionForm() {
       : null;
   const footer =
     state.signupFlow === 'trial_first'
-      ? 'Nenhum cartão ou pagamento é necessário agora. A contratação posterior abre o checkout seguro com o preço confirmado.'
+      ? trialFirstExpired
+        ? 'A avaliação terminou. Conclua o cadastro e contrate em Assinatura para liberar o acesso após o pagamento confirmado.'
+        : 'Nenhum cartão ou pagamento é necessário agora. A contratação posterior abre o checkout seguro com o preço confirmado.'
       : !charge
         ? 'Ao continuar, a página segura do Asaas abre para você informar o cartão.'
         : charge.expired
@@ -691,7 +714,11 @@ export function PlanSelectionForm() {
     <form onSubmit={submit} className={signupFrame.checkout}>
       <section className={signupFrame.pay} aria-labelledby="signup-payment-title">
         <h2 id="signup-payment-title" className={signupFrame.subtitle}>
-          {state.signupFlow === 'trial_first' ? 'Avaliação sem cartão' : 'Cartão de crédito'}
+          {state.signupFlow === 'trial_first'
+            ? trialFirstExpired
+              ? 'Avaliação encerrada'
+              : 'Avaliação sem cartão'
+            : 'Cartão de crédito'}
         </h2>
         {declinedAlert}
         {cycleToggle}
@@ -706,7 +733,7 @@ export function PlanSelectionForm() {
           <p>
             {state.signupFlow === 'trial_first' ? (
               <>
-                <b>Não pedimos cartão para começar.</b> Se você contratar depois, o pagamento
+                <b>Não pedimos cartão nesta etapa.</b> Se você contratar depois, o pagamento
                 acontece na página segura do provedor; a Qoro não recebe dados do cartão.
               </>
             ) : (
@@ -840,21 +867,38 @@ export function PlanSelectionForm() {
             </div>
             <div className={signupFrame.panel}>
               {state.signupFlow === 'trial_first' ? (
-                <>
-                  <p className={signupFrame.row}>
-                    <span>Hoje</span>
-                    <b className={styles.okValue}>R$ 0,00 · sem cartão</b>
-                  </p>
-                  <p className={signupFrame.row}>
-                    <span>Pagamento</span>
-                    <b>Somente se você contratar</b>
-                  </p>
-                  <p className={styles.panelNote}>
-                    {deadline
-                      ? `A avaliação conta desde a criação da conta e termina em ${deadline} (Brasília). O acesso após esse prazo exige pagamento confirmado.`
-                      : 'O acesso após a avaliação exige pagamento confirmado.'}
-                  </p>
-                </>
+                trialFirstExpired ? (
+                  <>
+                    <p className={signupFrame.row}>
+                      <span>Estado da avaliação</span>
+                      <b>Encerrada</b>
+                    </p>
+                    <p className={signupFrame.row}>
+                      <span>Próximo passo</span>
+                      <b>Contratar em Assinatura</b>
+                    </p>
+                    <p className={styles.panelNote}>
+                      O prazo terminou em {deadline} (Brasília). O acesso operacional depende do
+                      pagamento confirmado; este cadastro não cria cobrança.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className={signupFrame.row}>
+                      <span>Hoje</span>
+                      <b className={styles.okValue}>R$ 0,00 · sem cartão</b>
+                    </p>
+                    <p className={signupFrame.row}>
+                      <span>Pagamento</span>
+                      <b>Somente se você contratar</b>
+                    </p>
+                    <p className={styles.panelNote}>
+                      {deadline
+                        ? `A avaliação conta desde a criação da conta e termina em ${deadline} (Brasília). O acesso após esse prazo exige pagamento confirmado.`
+                        : 'O acesso após a avaliação exige pagamento confirmado.'}
+                    </p>
+                  </>
+                )
               ) : charge ? (
                 <>
                   <p className={signupFrame.row}>
