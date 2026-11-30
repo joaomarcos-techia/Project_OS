@@ -96,7 +96,7 @@ export function maskCpfSuffix(suffix: string): string {
   return `***.***.***-${suffix}`;
 }
 
-function pgCode(e: unknown): { code?: string; constraint?: string } {
+function pgCode(e: unknown): { code: string | undefined; constraint: string | undefined } {
   const x = e as {
     code?: string;
     constraint_name?: string;
