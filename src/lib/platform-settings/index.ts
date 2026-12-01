@@ -32,10 +32,15 @@ interface CacheEntry {
 }
 const cache = new Map<string, CacheEntry>();
 
-/** Chaves canônicas de flag (allowlist; a action só aceita estas). */
+/** Chaves canônicas de flag. A ação genérica do console aceita só as do seu FLAG_SCHEMAS (convenios.available não). */
 export const PLATFORM_FLAG_KEYS = {
   proactiveEnabled: 'proactive_jobs.enabled',
   aiAgentMode: 'ai_agent.mode',
+  /**
+   * Disponibilidade comercial de Convênios (P1.13/P15.8): SÓ LEITURA no painel. A escrita é exclusiva de
+   * `setConveniosAvailability` (AAL2 + TOTP + motivo); a ação genérica de flags não a aceita.
+   */
+  conveniosAvailable: 'convenios.available',
 } as const;
 
 async function readRaw(key: string): Promise<unknown> {

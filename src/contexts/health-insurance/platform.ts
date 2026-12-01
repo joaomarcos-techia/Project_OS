@@ -35,7 +35,11 @@ import {
 // S6-A: erro do documento do usuário (mensagem pronta para a tela, sem o documento).
 export { UserDocumentError } from './internal/user-document-service';
 
-/** Chave da disponibilidade comercial (o console a acrescenta à lista de flags dele, como booleano). */
+/**
+ * Chave da disponibilidade comercial. Escrita só por `setConveniosAvailability` (console com AAL2 + TOTP + motivo,
+ * `admin/actions/convenios-availability.ts`); a ação genérica de flags não a aceita. Igual a
+ * `PLATFORM_FLAG_KEYS.conveniosAvailable` (só leitura no painel).
+ */
 export const CONVENIOS_AVAILABILITY_KEY = 'convenios.available';
 
 export type ConveniosPlatformErrorCode = 'unavailable' | 'commercial' | 'not_found' | 'invalid';
@@ -52,6 +56,71 @@ export class ConveniosPlatformError extends Error {
 /** Só `true` literal libera: ausência, erro de leitura ou valor estranho mantêm desligado. */
 export async function isConveniosAvailableOnPlatform(): Promise<boolean> {
   return (await getPlatformSetting<unknown>(CONVENIOS_AVAILABILITY_KEY, false)) === true;
+}
+
+const AvailabilityInput = z.object({
+  available: z.boolean(),
+  reason: z.string().trim().min(5, 'Informe o motivo (5 caracteres ou mais).').max(300),
+});
+export type SetConveniosAvailabilityInput = z.input<typeof AvailabilityInput>;
+export interface SetConveniosAvailabilityResult {
+  available: boolean;
+  changed: boolean;
+  /** Clínicas que continuam com o módulo ligado (desligar a disponibilidade não desliga nenhuma clínica). */
+  clinicsEnabled: number;
+}
+
+/**
+ * Grava a disponibilidade comercial só quando muda (lê com trava; repetir não altera nada). O registro em
+ * `super_admin_actions` é do chamador (`setConveniosAvailability`). Desligar não desliga clínica nenhuma: só impede
+ * ligar novas. A contenção de uma clínica é pelo interruptor dela.
+ */
+export async function setConveniosAvailabilityTx(
+  tx: Tx,
+  input: { available: boolean; actorUserId: string },
+): Promise<SetConveniosAvailabilityResult> {
+  const [current] = (await tx.execute(sql`
+    SELECT value FROM public.platform_settings WHERE key = ${CONVENIOS_AVAILABILITY_KEY} FOR UPDATE`)) as unknown as Array<{
+    value: unknown;
+  }>;
+  const before = current?.value === true;
+  const [count] = (await tx.execute(sql`
+    SELECT count(*)::int AS n FROM public.hi_clinic_settings WHERE enabled`)) as unknown as Array<{ n: number }>;
+  const clinicsEnabled = Number(count?.n ?? 0);
+  if (before === input.available) return { available: before, changed: false, clinicsEnabled };
+  await tx.execute(sql`
+    INSERT INTO public.platform_settings (key, value, updated_by, updated_at)
+    VALUES (${CONVENIOS_AVAILABILITY_KEY}, ${JSON.stringify(input.available)}::jsonb, ${input.actorUserId}::uuid, now())
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`);
+  return { available: input.available, changed: true, clinicsEnabled };
+}
+
+/**
+ * Ponto de entrada do console para a disponibilidade comercial (P15.8): super admin com AAL2 (o TOTP de cada mudança
+ * é conferido pela action), motivo obrigatório e registro em `super_admin_actions` na mesma transação. A ação
+ * genérica de flags do console NÃO aceita esta chave. O efeito na leitura em cache (`isConveniosAvailableOnPlatform`)
+ * chega em até ~30 s por instância.
+ */
+export async function setConveniosAvailability(
+  input: SetConveniosAvailabilityInput,
+  requestContext: RequestContext,
+): Promise<SetConveniosAvailabilityResult> {
+  await requireSuperAdmin();
+  const parsed = AvailabilityInput.safeParse(input);
+  if (!parsed.success) {
+    throw new ConveniosPlatformError(parsed.error.issues[0]?.message ?? 'Dados inválidos.', 'invalid');
+  }
+  const d = parsed.data;
+  const user = await requireUser();
+  return superAdminAction(
+    {
+      action: d.available ? 'health_insurance.availability.enable' : 'health_insurance.availability.disable',
+      targetClinicId: null,
+      payload: { key: CONVENIOS_AVAILABILITY_KEY, available: d.available, reason: d.reason },
+      requestContext,
+    },
+    (tx) => setConveniosAvailabilityTx(tx, { available: d.available, actorUserId: user.userId }),
+  );
 }
 
 export interface ConveniosModuleState {

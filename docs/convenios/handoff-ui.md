@@ -781,10 +781,11 @@ sincronização dos avisos trava por clínica (execuções sobrepostas do cron).
 | `listConveniosModuleStates({ limit, afterClinicId }, requestContext)` | super admin (AAL2) | `{ available, clinics[] }` com id, nome e situação da clínica, instalado, ligado, data e motivo comercial (D24); paginado por id; registra `health_insurance.module.states_read` |
 | `setConveniosModuleForClinic({ clinicId, enabled, reason }, requestContext)` | super admin (AAL2) | liga ou desliga UMA clínica; ligar exige `convenios.available = true` e assinatura que inclua Convênios; motivo obrigatório; `super_admin_actions` + trilha da própria clínica; repetir não grava nada |
 | `isConveniosAvailableOnPlatform()` | servidor | lê a flag global; só `true` literal libera |
+| `setConveniosAvailability({ available, reason }, requestContext)` | super admin (AAL2) + TOTP na action | liga ou desliga a disponibilidade comercial (`convenios.available`); motivo obrigatório; `super_admin_actions`; grava só quando muda; desligar não desliga clínica nenhuma (01/12/2026, P15.8; painel em `/admin/config` › Operação › Disponibilidade comercial) |
 | `ConveniosPlatformError.code` | tela | `unavailable`, `commercial`, `not_found`, `invalid` (mensagens prontas, sem detalhe interno) |
 
-O que cabe ao #57: (1) acrescentar `convenios.available` (booleano, padrão desligado) à lista de flags do console
-(`FLAG_SCHEMAS` em `src/app/(admin)/admin/actions/platform-settings.ts`); (2) uma tela no console que lista as clínicas e
+O que cabe ao #57: (1) ~~acrescentar `convenios.available` à lista de flags do console~~ feito em 01/12/2026 por um
+interruptor próprio com TOTP e motivo (`admin/actions/convenios-availability.ts`), fora do `FLAG_SCHEMAS` genérico; (2) uma tela no console que lista as clínicas e
 chama as duas funções, com o motivo e a confirmação; (3) o e2e do console (super admin liga uma clínica, outra não muda;
 clínica em avaliação recusada; desligar sempre possível). Sem isso a P1.13 fica PARCIAL no plano. Prova do contrato:
 `scripts/security/health-insurance-platform-db.ts` (6/6) e `platform.test.ts` (7).

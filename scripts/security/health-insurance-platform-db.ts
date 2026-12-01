@@ -11,7 +11,10 @@
  *      caminho direto; nada muda;
  *   5. ligar clínica que nunca configurou Convênios cria a linha ligada com autor e data; clínica
  *      inexistente é recusada;
- *   6. paginação da lista (limite e continuação por id).
+ *   6. paginação da lista (limite e continuação por id);
+ *   7. detalhe de uma clínica igual ao da lista;
+ *   8. disponibilidade comercial (P15.8): ausente = indisponível; ligar grava `true` com autor; repetir não grava;
+ *      desligar grava `false` e informa as clínicas que seguem ligadas, sem desligar nenhuma.
  *
  *   SECURITY_PG_BIN=... PORT=55559 NODE_OPTIONS=--conditions=react-server \
  *     npx tsx scripts/security/health-insurance-platform-db.ts
@@ -158,8 +161,25 @@ try {
   assert.equal(await dbAdmin.transaction((tx) => platform.readConveniosModuleStateTx(tx, randomUUID())), null);
   pass('detalhe de uma clínica (tela do console): mesmo estado da lista; clínica inexistente devolve null');
 
-  console.log(`\n${passed}/7 provas do interruptor de Convênios pela plataforma (P1.13).`);
-  assert.equal(passed, 7);
+  // 8. Disponibilidade comercial (P15.8): grava só quando muda, com autor; desligar não desliga clínica.
+  const avail = (available: boolean) =>
+    dbAdmin.transaction((tx) => platform.setConveniosAvailabilityTx(tx, { available, actorUserId: ADMIN }));
+  const flag = async () =>
+    (await sql`select value, updated_by::text as by from public.platform_settings where key = 'convenios.available'`)[0] ?? null;
+  const enabledCount = async () => Number((await sql`select count(*)::int n from public.hi_clinic_settings where enabled`)[0]!.n);
+  assert.equal(await flag(), null, 'ausente por padrão');
+  const enabledNow = await enabledCount();
+  assert.ok(enabledNow > 0, 'há clínicas ligadas no cenário');
+  assert.deepEqual(await avail(true), { available: true, changed: true, clinicsEnabled: enabledNow });
+  assert.deepEqual({ ...(await flag()) }, { value: true, by: ADMIN });
+  assert.deepEqual(await avail(true), { available: true, changed: false, clinicsEnabled: enabledNow });
+  assert.deepEqual(await avail(false), { available: false, changed: true, clinicsEnabled: enabledNow });
+  assert.deepEqual({ ...(await flag()) }, { value: false, by: ADMIN });
+  assert.equal(await enabledCount(), enabledNow, 'nenhuma clínica foi desligada');
+  pass('disponibilidade comercial: ausente = indisponível; ligar grava true com autor; repetir não grava; desligar grava false e não desliga nenhuma clínica');
+
+  console.log(`\n${passed}/8 provas do interruptor de Convênios pela plataforma (P1.13 e P15.8).`);
+  assert.equal(passed, 8);
 } finally {
   await cluster.stop();
 }

@@ -47,6 +47,7 @@ vi.mock('@/lib/platform-settings', () => ({
   PLATFORM_FLAG_KEYS: {
     proactiveEnabled: 'proactive_enabled',
     aiAgentMode: 'ai_agent_mode',
+    conveniosAvailable: 'convenios_available',
   },
   getPlatformSettingsMeta,
 }));
@@ -65,6 +66,12 @@ vi.mock('./operation-controls', () => ({
     <button type="button" aria-label={label} aria-pressed={on} data-flag-key={flagKey}>
       {label}
     </button>
+  ),
+}));
+
+vi.mock('./convenios-availability-form', () => ({
+  ConveniosAvailabilityForm: ({ available }: { available: boolean }) => (
+    <span data-convenios-availability={String(available)}>{available ? 'Disponível' : 'Indisponível'}</span>
   ),
 }));
 
@@ -196,11 +203,38 @@ describe('ConfigPage', () => {
     expect(within(section).getByText('Fallback')).toBeTruthy();
     expect(within(section).getByRole('button', { name: 'Alternar jobs proativos' })).toBeTruthy();
     expect(within(section).getByRole('button', { name: 'Alternar agente de IA' })).toBeTruthy();
-    expect(getPlatformSettingsMeta).toHaveBeenCalledWith(['proactive_enabled', 'ai_agent_mode']);
+    expect(getPlatformSettingsMeta).toHaveBeenCalledWith(['proactive_enabled', 'ai_agent_mode', 'convenios_available']);
     expect(listJobs).not.toHaveBeenCalled();
     expect(getRetention).not.toHaveBeenCalled();
     expect(listAnnouncementsForAdmin).not.toHaveBeenCalled();
     expectNoLegacyStructures(container);
+  });
+
+  it('disponibilidade comercial de Convênios: ausente = indisponível; só true literal = disponível', async () => {
+    await renderTab();
+    const section = screen.getByRole('region', { name: 'Disponibilidade comercial' });
+    expect(within(section).getByText('Convênios (TISS)')).toBeTruthy();
+    expect(section.querySelector('[data-convenios-availability]')?.getAttribute('data-convenios-availability')).toBe('false');
+    cleanup();
+
+    getPlatformSettingsMeta.mockResolvedValueOnce([
+      ...settingsRows,
+      { key: 'convenios_available', value: 'true', updatedAt: new Date('2026-12-01T12:00:00.000Z') },
+    ]);
+    await renderTab();
+    expect(
+      screen.getByRole('region', { name: 'Disponibilidade comercial' }).querySelector('[data-convenios-availability]')?.getAttribute('data-convenios-availability'),
+    ).toBe('false');
+    cleanup();
+
+    getPlatformSettingsMeta.mockResolvedValueOnce([
+      ...settingsRows,
+      { key: 'convenios_available', value: true, updatedAt: new Date('2026-12-01T12:00:00.000Z') },
+    ]);
+    await renderTab();
+    const on = screen.getByRole('region', { name: 'Disponibilidade comercial' });
+    expect(on.querySelector('[data-convenios-availability]')?.getAttribute('data-convenios-availability')).toBe('true');
+    expect(within(on).getByText(/alterado/u)).toBeTruthy();
   });
 
   it('renderiza saúde, status dos jobs e retenção sem carregar outras abas', async () => {

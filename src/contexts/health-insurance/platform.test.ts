@@ -23,6 +23,7 @@ import {
   ConveniosPlatformError,
   isConveniosAvailableOnPlatform,
   listConveniosModuleStates,
+  setConveniosAvailability,
   setConveniosModuleForClinic,
 } from './platform';
 
@@ -89,6 +90,79 @@ describe('ligar e desligar pela plataforma', () => {
       code: 'not_found',
       message: 'Clínica não encontrada.',
     });
+  });
+});
+
+describe('disponibilidade comercial pelo console (P15.8)', () => {
+  const txWith = (...results: unknown[][]) => {
+    const execute = vi.fn();
+    for (const r of results) execute.mockResolvedValueOnce(r);
+    return { execute };
+  };
+  const runWith = (tx: { execute: ReturnType<typeof vi.fn> }) =>
+    m.superAdminAction.mockImplementationOnce(async (_opts: unknown, fn: (t: unknown) => unknown) => fn(tx));
+
+  it('a chave é a mesma lida por isConveniosAvailableOnPlatform', () => {
+    expect(CONVENIOS_AVAILABILITY_KEY).toBe('convenios.available');
+  });
+
+  it('sem super admin (ou sem AAL2), recusa antes de gravar', async () => {
+    m.requireSuperAdmin.mockRejectedValueOnce(new Error('Requer super_admin'));
+    await expect(setConveniosAvailability({ available: true, reason: 'piloto aprovado' }, rc)).rejects.toThrow(/super_admin/u);
+    expect(m.superAdminAction).not.toHaveBeenCalled();
+  });
+
+  it('motivo obrigatório (erro de dados, sem chamar o banco)', async () => {
+    await expect(setConveniosAvailability({ available: true, reason: 'x' }, rc)).rejects.toMatchObject({ code: 'invalid' });
+    expect(m.superAdminAction).not.toHaveBeenCalled();
+  });
+
+  it('ligar: registra em super_admin_actions com motivo e grava a flag (ausente → true)', async () => {
+    const tx = txWith([], [{ n: 0 }], []);
+    runWith(tx);
+    const out = await setConveniosAvailability({ available: true, reason: 'Piloto interno P15.8' }, rc);
+    expect(out).toEqual({ available: true, changed: true, clinicsEnabled: 0 });
+    expect(m.superAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'health_insurance.availability.enable',
+        targetClinicId: null,
+        payload: { key: 'convenios.available', available: true, reason: 'Piloto interno P15.8' },
+      }),
+      expect.any(Function),
+    );
+    expect(tx.execute).toHaveBeenCalledTimes(3);
+  });
+
+  it('repetir o estado atual não grava a flag (idempotente)', async () => {
+    const tx = txWith([{ value: true }], [{ n: 1 }]);
+    runWith(tx);
+    expect(await setConveniosAvailability({ available: true, reason: 'pedido repetido' }, rc)).toEqual({
+      available: true,
+      changed: false,
+      clinicsEnabled: 1,
+    });
+    expect(tx.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('desligar grava false e informa as clínicas que seguem ligadas (não as desliga)', async () => {
+    const tx = txWith([{ value: true }], [{ n: 1 }], []);
+    runWith(tx);
+    expect(await setConveniosAvailability({ available: false, reason: 'pausa do piloto' }, rc)).toEqual({
+      available: false,
+      changed: true,
+      clinicsEnabled: 1,
+    });
+    expect(m.superAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'health_insurance.availability.disable' }),
+      expect.any(Function),
+    );
+    expect(tx.execute).toHaveBeenCalledTimes(3);
+  });
+
+  it('valor estranho gravado (texto "true") conta como indisponível: ligar grava o booleano', async () => {
+    const tx = txWith([{ value: 'true' }], [{ n: 0 }], []);
+    runWith(tx);
+    expect((await setConveniosAvailability({ available: true, reason: 'corrigir valor' }, rc)).changed).toBe(true);
   });
 });
 
