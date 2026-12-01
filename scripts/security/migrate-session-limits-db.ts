@@ -27,7 +27,8 @@
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import {
@@ -48,6 +49,7 @@ import { connectScratch, readMigrations, startScratchSchema } from './scratch-sc
 const PORT = Number(process.env.PORT ?? 55653);
 const FOLDER = path.resolve('drizzle/migrations');
 const RELEASE_FROM = 169;
+const RELEASE_LAST = 174;
 const LOCK_MS = durationMs(PRODUCTION_MIGRATION_LIMITS.lockTimeout);
 
 const pass = (n: number, msg: string) => console.log(`PASS ${n}: ${msg}`);
@@ -58,11 +60,12 @@ interface JournalEntry {
   tag: string;
   when: number;
 }
-const journal = (
-  JSON.parse(readFileSync(path.join(FOLDER, 'meta/_journal.json'), 'utf8')) as { entries: JournalEntry[] }
-).entries;
+const sourceJournal = JSON.parse(readFileSync(path.join(FOLDER, 'meta/_journal.json'), 'utf8')) as {
+  entries: JournalEntry[];
+};
+const journal = sourceJournal.entries;
 const before = journal.filter((e) => e.idx < RELEASE_FROM);
-const release = journal.filter((e) => e.idx >= RELEASE_FROM);
+const release = journal.filter((e) => e.idx >= RELEASE_FROM && e.idx <= RELEASE_LAST);
 assert.deepEqual(
   release.map((e) => e.tag),
   [
@@ -76,6 +79,14 @@ assert.deepEqual(
   'o release ensaiado é exatamente 0169–0174',
 );
 const RELEASE_TO = RELEASE_FROM + release.length; // linhas do ledger depois do release
+// Rehearse only the TISS 0169–0174 package; later SaaS migrations have their own proof.
+const rehearsalFolder = mkdtempSync(path.join(os.tmpdir(), 'qoro-tiss-migration-'));
+mkdirSync(path.join(rehearsalFolder, 'meta'));
+const rehearsalJournal = { ...sourceJournal, entries: [...before, ...release] };
+writeFileSync(path.join(rehearsalFolder, 'meta/_journal.json'), JSON.stringify(rehearsalJournal));
+for (const entry of rehearsalJournal.entries) {
+  copyFileSync(path.join(FOLDER, `${entry.tag}.sql`), path.join(rehearsalFolder, `${entry.tag}.sql`));
+}
 const fileHash = (tag: string) =>
   createHash('sha256')
     .update(readFileSync(path.join(FOLDER, `${tag}.sql`)).toString())
@@ -108,7 +119,7 @@ try {
   const start = await ledger();
   assert.equal(start.n, 169);
   assert.equal(start.last, String(before.at(-1)!.when));
-  const pendingByDrizzle = journal.filter((e) => e.when > Number(start.last)).map((e) => e.tag);
+  const pendingByDrizzle = rehearsalJournal.entries.filter((e) => e.when > Number(start.last)).map((e) => e.tag);
   assert.deepEqual(pendingByDrizzle, release.map((e) => e.tag));
   pass(1, `ledger 169 (última ${before.at(-1)!.tag}); o Drizzle veria pendentes ${pendingByDrizzle.join(', ')}`);
 
@@ -191,7 +202,7 @@ try {
 
   // ── 3. lock negado com os limites da Production ─────────────────────────────────────────────────────
   const t0 = performance.now();
-  const attempt = migrateWithSessionLimits(migrator, FOLDER, PRODUCTION_MIGRATION_LIMITS).then(
+  const attempt = migrateWithSessionLimits(migrator, rehearsalFolder, PRODUCTION_MIGRATION_LIMITS).then(
     () => ({ ok: true as const }),
     (error: unknown) => ({ ok: false as const, failure: describeMigrationFailure(error) }),
   );
@@ -231,7 +242,7 @@ try {
   // ── 4. recuperação: sem a transação longa, a mesma chamada aplica ───────────────────────────────────
   releaseHolder();
   await holderDone;
-  const applied = await migrateWithSessionLimits(migrator, FOLDER, PRODUCTION_MIGRATION_LIMITS);
+  const applied = await migrateWithSessionLimits(migrator, rehearsalFolder, PRODUCTION_MIGRATION_LIMITS);
   const end = await ledger();
   assert.equal(end.n, RELEASE_TO);
   assert.equal(end.last, String(release.at(-1)!.when));
@@ -270,7 +281,7 @@ try {
   );
 
   // ── 6. nova execução não aplica nada ────────────────────────────────────────────────────────────────
-  await migrateWithSessionLimits(migrator, FOLDER, PRODUCTION_MIGRATION_LIMITS);
+  await migrateWithSessionLimits(migrator, rehearsalFolder, PRODUCTION_MIGRATION_LIMITS);
   assert.equal((await ledger()).n, RELEASE_TO);
   pass(6, `nova execução: nada pendente, ledger continua em ${RELEASE_TO}`);
 
@@ -340,4 +351,7 @@ try {
 } finally {
   for (const c of [holder, writer, ddl, migrator]) await c.end({ timeout: 2 }).catch(() => undefined);
   await cluster.stop();
+  assert.equal(path.dirname(rehearsalFolder), path.resolve(os.tmpdir()));
+  assert.ok(path.basename(rehearsalFolder).startsWith('qoro-tiss-migration-'));
+  rmSync(rehearsalFolder, { recursive: true, force: true });
 }
