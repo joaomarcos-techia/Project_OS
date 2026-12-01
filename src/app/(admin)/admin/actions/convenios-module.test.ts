@@ -6,11 +6,15 @@ const m = vi.hoisted(() => ({
   verify: vi.fn(),
   set: vi.fn(),
   revalidate: vi.fn(),
+  requireUser: vi.fn(),
+  stepUpReference: vi.fn(),
 }));
 
 vi.mock('../_lib/guard', () => ({ guardAdminAccess: m.guard }));
 vi.mock('@/lib/auth/mfa', () => ({ listFactors: m.listFactors, challengeAndVerify: m.verify }));
 vi.mock('@/lib/auth/supabase-server', () => ({ createServerClient: async () => ({}) }));
+vi.mock('@/lib/auth/tenant-context', () => ({ requireUser: m.requireUser }));
+vi.mock('@/lib/auth/step-up-replay', () => ({ stepUpReference: m.stepUpReference }));
 vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 vi.mock('next/cache', () => ({ revalidatePath: m.revalidate }));
 vi.mock('@/lib/audit/request-context', () => ({ buildRequestContext: () => ({ ip: null }) }));
@@ -31,6 +35,8 @@ import { ConveniosPlatformError } from '@/contexts/health-insurance';
 import { setConveniosModuleAction } from './convenios-module';
 
 const CLINIC = '11111111-1111-4111-8111-111111111111';
+const ADMIN = '00000000-0000-4000-8000-00000000a001';
+const REF = 'b'.repeat(40);
 const form = (o: Partial<Record<'clinicId' | 'enabled' | 'reason' | 'code', string>> = {}) => {
   const f = new FormData();
   f.set('clinicId', o.clinicId ?? CLINIC);
@@ -45,6 +51,8 @@ beforeEach(() => {
   m.guard.mockResolvedValue(undefined);
   m.listFactors.mockResolvedValue([{ id: 'f1', status: 'verified' }]);
   m.verify.mockResolvedValue(undefined);
+  m.requireUser.mockResolvedValue({ userId: ADMIN, isSuperAdmin: true });
+  m.stepUpReference.mockReturnValue(REF);
   m.set.mockResolvedValue({ clinicId: CLINIC, enabled: true, changed: true });
 });
 
@@ -75,15 +83,18 @@ describe('setConveniosModuleAction (P1.13)', () => {
     expect((await setConveniosModuleAction({ error: null }, form())).error).toBe(
       'Código inválido.',
     );
+    expect(m.stepUpReference).not.toHaveBeenCalled();
     expect(m.set).not.toHaveBeenCalled();
   });
 
-  it('liga com motivo, revalida a página e informa o resultado', async () => {
+  it('liga com motivo e a referência do código aceito, revalida a página e informa o resultado', async () => {
     const out = await setConveniosModuleAction({ error: null }, form());
     expect(out).toEqual({ error: null, done: 'enabled' });
+    expect(m.stepUpReference).toHaveBeenCalledWith({ userId: ADMIN, factorId: 'f1', code: '123456' });
     expect(m.set).toHaveBeenCalledWith(
       { clinicId: CLINIC, enabled: true, reason: 'contrato de Convênios assinado em 26/11' },
       { ip: null },
+      { ref: REF },
     );
     expect(m.revalidate).toHaveBeenCalledWith(`/admin/clinicas/${CLINIC}`);
   });
@@ -112,5 +123,14 @@ describe('setConveniosModuleAction (P1.13)', () => {
     await expect(setConveniosModuleAction({ error: null }, form())).rejects.toThrow(
       'falha interna',
     );
+  });
+
+  it('TOTP reutilizado: o serviço recusa e a clínica não muda', async () => {
+    m.set.mockRejectedValueOnce(
+      new ConveniosPlatformError('Este código do autenticador já foi usado. Aguarde o próximo código e tente de novo.', 'replay'),
+    );
+    const out = await setConveniosModuleAction({ error: null }, form());
+    expect(out.error).toMatch(/já foi usado/u);
+    expect(m.revalidate).not.toHaveBeenCalled();
   });
 });

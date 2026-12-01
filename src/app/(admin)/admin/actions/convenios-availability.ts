@@ -5,7 +5,8 @@
  *
  * Mesmo desenho do interruptor por clínica (`convenios-module.ts`):
  *   - `guardAdminAccess`: 404 se não for super admin com AAL2;
- *   - TOTP verificado de novo a CADA mudança (step-up);
+ *   - TOTP verificado de novo a CADA mudança (step-up) e não reutilizável: a referência do código aceito vai para o
+ *     serviço, que a recusa se já tiver sido usada (`claimStepUpTx`, mesma transação da mudança);
  *   - serviço `setConveniosAvailability`: motivo obrigatório, `super_admin_actions` na mesma transação, gravação só
  *     quando muda.
  *
@@ -19,7 +20,9 @@ import { z } from 'zod';
 import { ConveniosPlatformError, setConveniosAvailability } from '@/contexts/health-insurance';
 import { buildRequestContext } from '@/lib/audit/request-context';
 import { challengeAndVerify, listFactors } from '@/lib/auth/mfa';
+import { stepUpReference } from '@/lib/auth/step-up-replay';
 import { createServerClient } from '@/lib/auth/supabase-server';
+import { requireUser } from '@/lib/auth/tenant-context';
 
 import { guardAdminAccess } from '../_lib/guard';
 
@@ -63,11 +66,14 @@ export async function setConveniosAvailabilityAction(
   } catch (e) {
     return { error: e instanceof Error ? e.message : 'Código inválido.' };
   }
+  const user = await requireUser();
+  const ref = stepUpReference({ userId: user.userId, factorId: verified.id, code: d.code });
 
   try {
     const result = await setConveniosAvailability(
       { available: d.available === 'true', reason: d.reason },
       buildRequestContext(await headers()),
+      { ref },
     );
     revalidatePath('/admin/config');
     return {
