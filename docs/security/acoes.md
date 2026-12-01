@@ -6,7 +6,7 @@ Escopo: AST de arquivos JS/TS de runtime sob `src` (test/spec excluídos); leitu
 
 **Limite da evidência:** `session` significa caminho de chamadas resolvido até `requireUser`, não prova de que esse guard precede todo efeito em todo ramo. Exceções públicas listam a chamada revisada; presença não substitui teste de rejeição. Props indiretas por estado/spread, dispatch dinâmico e chamadas por reflexão exigem teste de runtime. `REVIEW_REQUIRED` bloqueia o check; não equivale automaticamente a vulnerabilidade.
 
-Contagem: 300 actions (0 inline); 77 métodos em 73 handlers; 97 props com referência de action; 1279 acessos diretos a process.env; 10 nomes NEXT_PUBLIC.
+Contagem: 300 actions (0 inline); 77 métodos em 73 handlers; 97 props com referência de action; 1281 acessos diretos a process.env; 10 nomes NEXT_PUBLIC.
 
 O snapshot `inventory-before.json` registra o estado bruto inicial desta subfase. Não é regravado por `--write`. Correções de outras subfases podem preceder essa captura; não é apresentado como snapshot do HEAD original.
 
@@ -695,7 +695,9 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `scripts/db-migrate-dev-limited.ts:48`                                                  | `MIGRATE_LOCK_TIMEOUT`                 | `process.env.MIGRATE_LOCK_TIMEOUT`                                          |
 | `scripts/db-migrate-dev-limited.ts:49`                                                  | `MIGRATE_STATEMENT_TIMEOUT`            | `process.env.MIGRATE_STATEMENT_TIMEOUT`                                     |
 | `scripts/db-migrate-dev.ts:35`                                                          | `<object>`                             | `process.env`                                                               |
-| `scripts/db-migrate-prod.ts:256`                                                        | `<object>`                             | `process.env`                                                               |
+| `scripts/db-migrate-prod.ts:262`                                                        | `<object>`                             | `process.env`                                                               |
+| `scripts/db-migrate-prod.ts:280`                                                        | `<object>`                             | `process.env`                                                               |
+| `scripts/db-migrate-prod.ts:300`                                                        | `<object>`                             | `process.env`                                                               |
 | `scripts/db-studio.ts:13`                                                               | `NODE_ENV`                             | `process.env.NODE_ENV`                                                      |
 | `scripts/db-studio.ts:23`                                                               | `<object>`                             | `process.env`                                                               |
 | `scripts/delete-test-clinics-prod.ts:159`                                               | `<dynamic>`                            | `process.env[name]`                                                         |
