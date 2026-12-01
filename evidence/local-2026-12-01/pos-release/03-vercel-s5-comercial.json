@@ -1,0 +1,76 @@
+{
+ "lido_em": "2026-12-01T10:44:34.878Z",
+ "desde": "2026-12-01T09:51:00Z",
+ "dominio": {
+  "alias": "app.qoro.dev",
+  "deployment": "dpl_HQbJ9nA3VyD2JrKdQZjaj8aPimX8",
+  "atualizado": "2026-12-01T09:51:23.771Z"
+ },
+ "logs_vercel": {
+  "status_5xx": {
+   "linhas": 0,
+   "status_cli": 0
+  },
+  "nivel_error": {
+   "linhas": 0,
+   "status_cli": 0
+  },
+  "nivel_fatal": {
+   "linhas": 0,
+   "status_cli": 0
+  },
+  "nivel_warning": {
+   "linhas": 0,
+   "status_cli": 0
+  }
+ },
+ "variaveis_tiss_e_s5": [
+  {
+   "key": "AUDIT_ANCHOR_SEAL_ENABLED",
+   "target": [
+    "production"
+   ],
+   "type": "sensitive"
+  }
+ ],
+ "total_variaveis": 104,
+ "s5": {
+  "bucket": [
+   {
+    "name": "audit-seals",
+    "public": false,
+    "criado": "2026-11-29"
+   }
+  ],
+  "objetos": 0,
+  "heartbeat": []
+ },
+ "portao_convenios_por_motivo": [
+  {
+   "motivo": "(liberado)",
+   "n": 3
+  },
+  {
+   "motivo": "subscription_cancelled",
+   "n": 1
+  },
+  {
+   "motivo": "clinic_suspended",
+   "n": 1
+  },
+  {
+   "motivo": "trial_expired",
+   "n": 1
+  }
+ ],
+ "paciente": {
+  "cobrancas_paciente_total": 0,
+  "webhooks_paciente_total": 0
+ },
+ "webhooks_assinatura": {
+  "total": 43,
+  "ult_30d": 9,
+  "ultimo": "2026-11-30",
+  "desde": 0
+ }
+}

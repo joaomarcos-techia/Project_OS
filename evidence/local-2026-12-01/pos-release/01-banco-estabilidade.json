@@ -1,0 +1,271 @@
+{
+ "lido_em": "2026-12-01T10:43:22.316Z",
+ "desde": "2026-12-01T09:51:23Z",
+ "ledger": {
+  "linhas": 175,
+  "ultimo_when": "1796332973857"
+ },
+ "pg": "170006",
+ "sessoes": {
+  "total": 12,
+  "longas": 0,
+  "paradas_em_tx": 0,
+  "esperando_lock": 0
+ },
+ "locks": {
+  "nao_concedidos": 0,
+  "consultivos": 0
+ },
+ "rls": {
+  "com_rls": 166,
+  "sem_rls": 0,
+  "forcada": 165
+ },
+ "sem_rls": [],
+ "forcadas": [
+  "audit_events",
+  "auth_password_history",
+  "hi_historical_coverages",
+  "super_admin_actions",
+  "user_identity_documents"
+ ],
+ "authenticated_nas_trilhas": [
+  {
+   "table_name": "audit_events",
+   "p": "INSERT,SELECT"
+  }
+ ],
+ "gatilhos": [
+  {
+   "tabela": "audit_events",
+   "n": 2,
+   "todos_ativos": true
+  },
+  {
+   "tabela": "hi_gloss_appeals",
+   "n": 1,
+   "todos_ativos": true
+  },
+  {
+   "tabela": "hi_professional_profiles",
+   "n": 2,
+   "todos_ativos": true
+  },
+  {
+   "tabela": "super_admin_actions",
+   "n": 2,
+   "todos_ativos": true
+  },
+  {
+   "tabela": "user_identity_documents",
+   "n": 1,
+   "todos_ativos": true
+  }
+ ],
+ "indices_invalidos": 0,
+ "runtime_bypassrls": false,
+ "flags": [],
+ "tiss": {
+  "modulo_linhas": 0,
+  "modulo_ligado": 0,
+  "perfis_tiss": 0,
+  "operadoras": 0,
+  "guias": 0,
+  "lotes": 0,
+  "arquivos": 0,
+  "recursos": 0,
+  "documentos_usuario": 0
+ },
+ "heartbeats_desde": [
+  {
+   "job": "financial-reconcile",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:30:07.564165+00"
+  },
+  {
+   "job": "outbox",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:42:28.251971+00"
+  },
+  {
+   "job": "payments-account-closure",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:00:37.819489+00"
+  },
+  {
+   "job": "payments-deposit",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:30:18.254537+00"
+  },
+  {
+   "job": "signup-sessions-cleanup",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:40:19.403313+00"
+  },
+  {
+   "job": "whatsapp-messaging-health",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:30:18.292628+00"
+  }
+ ],
+ "heartbeats_todos": [
+  {
+   "job": "audit-partitions",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 04:00:15.475156+00"
+  },
+  {
+   "job": "billing-dunning",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 08:00:04.591739+00"
+  },
+  {
+   "job": "billing-reconcile",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 09:00:29.647137+00"
+  },
+  {
+   "job": "cash-flow-rollup",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 03:30:37.407056+00"
+  },
+  {
+   "job": "data-retention",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 05:00:24.244889+00"
+  },
+  {
+   "job": "financial-reconcile",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:30:07.564165+00"
+  },
+  {
+   "job": "invites-cleanup",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 06:00:23.243278+00"
+  },
+  {
+   "job": "metrics-rollup",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 05:00:43.511322+00"
+  },
+  {
+   "job": "outbox",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:42:28.251971+00"
+  },
+  {
+   "job": "patient-hard-delete",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 03:00:10.28204+00"
+  },
+  {
+   "job": "payments-account-closure",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:00:37.819489+00"
+  },
+  {
+   "job": "payments-deposit",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:30:18.254537+00"
+  },
+  {
+   "job": "proactive-deposit-link",
+   "last_status": "success",
+   "last_run_at": "2026-11-30 23:45:03.652908+00"
+  },
+  {
+   "job": "proactive-dunning",
+   "last_status": "success",
+   "last_run_at": "2026-11-30 23:45:12.793131+00"
+  },
+  {
+   "job": "proactive-followup",
+   "last_status": "success",
+   "last_run_at": "2026-11-30 23:45:32.361758+00"
+  },
+  {
+   "job": "proactive-remainder-link",
+   "last_status": "success",
+   "last_run_at": "2026-11-30 23:45:46.129997+00"
+  },
+  {
+   "job": "proactive-reminders",
+   "last_status": "success",
+   "last_run_at": "2026-11-30 23:45:10.340273+00"
+  },
+  {
+   "job": "proactive-waitlist",
+   "last_status": "success",
+   "last_run_at": "2026-11-30 23:45:17.567338+00"
+  },
+  {
+   "job": "signup-sessions-cleanup",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:40:19.403313+00"
+  },
+  {
+   "job": "whatsapp-health",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 06:00:35.159581+00"
+  },
+  {
+   "job": "whatsapp-messaging-health",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:30:18.292628+00"
+  }
+ ],
+ "fin": {
+  "assinaturas": 6,
+  "invoices": 18,
+  "lancamentos": 59,
+  "perfis": 9
+ },
+ "assinaturas_por_status": [
+  {
+   "status": "trial",
+   "n": 1
+  },
+  {
+   "status": "active",
+   "n": 3
+  },
+  {
+   "status": "past_due",
+   "n": 1
+  },
+  {
+   "status": "cancelled",
+   "n": 1
+  }
+ ],
+ "assinaturas_alteradas_desde": 0,
+ "invoices_alteradas_desde": 0,
+ "invoices_criadas_desde": 0,
+ "outbox": {
+  "pendentes_velhos": 0,
+  "falhas_desde": 0,
+  "processados_desde": 0,
+  "criados_desde": 0
+ },
+ "trilhas": {
+  "clinica": 1769,
+  "plataforma": 55,
+  "clinica_desde": 0,
+  "plataforma_desde": 0
+ },
+ "login_attempts": {
+  "mais_antigo": "2026-08-10",
+  "total": 230,
+  "desde": 0
+ },
+ "webhooks_assinatura": {
+  "total": 43,
+  "desde": 0,
+  "ultimo": "2026-11-30 06:19:49.795495+00"
+ },
+ "paciente": {
+  "cobrancas_paciente": 0,
+  "webhooks_paciente": 0
+ }
+}
