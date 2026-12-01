@@ -1,8 +1,11 @@
 /** Real migration chain on loopback PostgreSQL with synthetic event identities. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { z } from 'zod';
 
-import { startScratchSchema } from './scratch-schema';
+import { readMigrations, startScratchSchema } from './scratch-schema';
 
 const PORT = 55496;
 const cluster = await startScratchSchema({ port: PORT });
@@ -177,7 +180,48 @@ try {
     new Map([[renewalInvoice.id, renewalReceipt]]),
   );
   checks++;
-  console.log(`[abacatepay-receipt-db] PASS ${checks} checks on disposable PostgreSQL`);
 } finally {
   await cluster.stop();
+}
+
+// A deployment before 0175 must still accept existing subscription webhooks.
+const legacy = await startScratchSchema({
+  port: PORT,
+  migrations: (await readMigrations()).filter(({ file }) => !file.startsWith('0175_')),
+});
+try {
+  const accountId = randomUUID();
+  const externalAccountId = 'synthetic_legacy_receipt_account';
+  await legacy.sql`INSERT INTO billing_gateway.accounts(id,provider,environment,external_account_id)
+    VALUES (${accountId}::uuid,'abacatepay','sandbox',${externalAccountId})`;
+  const dialect = new PgDialect();
+  const { createPostgresGatewayInbox } = await import('../../src/lib/payments/saas/postgres-store');
+  const inbox = createPostgresGatewayInbox(
+    { provider: 'abacatepay', environment: 'sandbox', accountId: externalAccountId },
+    {
+      async execute(statement: SQL) {
+        const query = dialect.sqlToQuery(statement);
+        return legacy.sql.unsafe(query.sql, z.array(z.string().nullable()).parse(query.params));
+      },
+    },
+  );
+  const legacyEvent = {
+    eventId: 'evt_legacy_receipt_test',
+    eventType: 'subscription.completed',
+    subscriptionId: 'subs_legacy_receipt_test',
+    checkoutId: 'bill_legacy_receipt_test',
+    paymentId: 'pay_legacy_receipt_test',
+    customerId: 'cust_legacy_receipt_test',
+    receiptUrl: 'https://app.abacatepay.com/receipt/synthetic_legacy',
+  };
+  assert.equal(await inbox.accept(legacyEvent, 'f'.repeat(64)), 'accepted');
+  assert.equal(await inbox.accept(legacyEvent, 'f'.repeat(64)), 'duplicate');
+  const [saved] = await legacy.sql<{ event_id: string }[]>`
+    SELECT event_id FROM billing_gateway.event_inbox
+    WHERE account_id=${accountId}::uuid AND event_id=${legacyEvent.eventId}`;
+  assert.equal(saved?.event_id, legacyEvent.eventId);
+  checks++;
+  console.log(`[abacatepay-receipt-db] PASS ${checks} checks including pre-0175 compatibility`);
+} finally {
+  await legacy.stop();
 }

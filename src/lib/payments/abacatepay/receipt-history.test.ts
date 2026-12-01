@@ -14,13 +14,15 @@ describe('private AbacatePay receipt lookup', () => {
   beforeEach(() => execute.mockReset());
 
   it('binds the clinic, paid invoice and applied event for each payment generation', async () => {
-    execute.mockResolvedValue([
-      { invoice_id: invoice, receipt_url: 'https://app.abacatepay.com/receipt/card_test' },
-    ]);
+    execute
+      .mockResolvedValueOnce([{ available: true }])
+      .mockResolvedValueOnce([
+        { invoice_id: invoice, receipt_url: 'https://app.abacatepay.com/receipt/card_test' },
+      ]);
     expect(await getAbacatePayReceiptsForInvoices(clinic, [invoice])).toEqual(
       new Map([[invoice, 'https://app.abacatepay.com/receipt/card_test']]),
     );
-    const call = execute.mock.calls[0];
+    const call = execute.mock.calls[1];
     if (!call) throw new Error('Receipt query was not executed');
     const query = new PgDialect().sqlToQuery(call[0]);
     expect(query.sql).not.toContain(clinic);
@@ -39,9 +41,24 @@ describe('private AbacatePay receipt lookup', () => {
     await expect(getAbacatePayReceiptsForInvoices('wrong-clinic', [invoice])).rejects.toThrow();
     await expect(getAbacatePayReceiptsForInvoices(clinic, [])).rejects.toThrow();
     expect(execute).not.toHaveBeenCalled();
-    execute.mockResolvedValue([
-      { invoice_id: invoice, receipt_url: 'https://evil.test/receipt/card_test' },
-    ]);
+    execute
+      .mockResolvedValueOnce([{ available: true }])
+      .mockResolvedValueOnce([
+        { invoice_id: invoice, receipt_url: 'https://evil.test/receipt/card_test' },
+      ]);
     expect(await getAbacatePayReceiptsForInvoices(clinic, [invoice])).toEqual(new Map());
+  });
+
+  it('keeps paid invoice history available before migration 0175', async () => {
+    execute.mockResolvedValueOnce([{ available: false }]);
+    expect(await getAbacatePayReceiptsForInvoices(clinic, [invoice])).toEqual(new Map());
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('propagates schema inspection errors instead of hiding a database outage', async () => {
+    execute.mockRejectedValueOnce(new Error('database unavailable'));
+    await expect(getAbacatePayReceiptsForInvoices(clinic, [invoice])).rejects.toThrow(
+      'database unavailable',
+    );
   });
 });

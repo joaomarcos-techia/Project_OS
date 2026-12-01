@@ -17,6 +17,13 @@ export async function getAbacatePayReceiptsForInvoices(
 ): Promise<Map<string, string>> {
   const clinic = z.uuid().parse(clinicId);
   const ids = z.array(z.uuid()).min(1).max(12).parse(invoiceIds);
+  const [schema] = z.tuple([z.object({ available: z.boolean() })]).parse(
+    await dbAdmin.execute(sql`SELECT EXISTS (
+      SELECT 1 FROM pg_attribute WHERE attrelid='billing_gateway.event_inbox'::regclass
+        AND attname='receipt_url' AND NOT attisdropped
+    ) AS available`),
+  );
+  if (!schema.available) return new Map();
   const invoiceList = sql.join(
     ids.map((id) => sql`${id}::uuid`),
     sql`, `,

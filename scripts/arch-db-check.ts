@@ -157,6 +157,9 @@ const ALLOWED_DB_VALUE_IMPORTS: Record<string, Set<string>> = {
     'src/contexts/onboarding/internal/signup-pilot.ts',
     'src/contexts/billing/internal/deferred-checkout.ts',
     'src/contexts/billing/internal/abacatepay-processing.ts',
+    // 0175: read-only private receipt lookup after tenant-scoped paid invoice IDs;
+    // SQL rechecks clinic, subscription, provider, payment, and applied event.
+    'src/lib/payments/abacatepay/receipt-history.ts',
     'src/app/api/webhooks/abacatepay/route.ts',
     // Fase 2 (ADR-032): convite de funcionário insere profile via dbAdmin — profiles
     // não tem INSERT p/ authenticated (D31). Mesma justificativa da saga de onboarding.
