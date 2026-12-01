@@ -1,0 +1,86 @@
+/**
+ * REPRODUÇÃO (temporária, antes da correção): o Supabase aceita o mesmo código TOTP num challenge novo enquanto ele
+ * vale; as actions chamam `challengeAndVerify` (challenge novo a cada chamada). Com o provedor simulado aceitando o
+ * mesmo código, a mesma submissão autoriza DUAS operações privilegiadas.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const m = vi.hoisted(() => ({
+  guard: vi.fn(),
+  factors: vi.fn(),
+  verify: vi.fn(),
+  user: vi.fn(),
+  audit: vi.fn(),
+  createSession: vi.fn(),
+  setCookie: vi.fn(),
+  authorize: vi.fn(),
+  worker: vi.fn(),
+}));
+vi.mock('../_lib/guard', () => ({ guardAdminAccess: m.guard }));
+vi.mock('@/lib/auth/supabase-server', () => ({ createServerClient: async () => ({}) }));
+vi.mock('@/lib/auth/mfa', () => ({ listFactors: m.factors, challengeAndVerify: m.verify }));
+vi.mock('@/lib/auth/tenant-context', () => ({ requireUser: m.user }));
+vi.mock('@/lib/audit/super-admin', () => ({ superAdminAction: m.audit }));
+vi.mock('@/lib/audit/request-context', () => ({ buildRequestContext: () => ({ ip: null, userAgent: null }) }));
+vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+vi.mock('next/navigation', () => ({
+  redirect: () => {
+    throw new Error('NEXT_REDIRECT');
+  },
+}));
+vi.mock('@/lib/env', () => ({ assertImpersonationRuntimeReady: () => undefined, env: {} }));
+vi.mock('@/lib/impersonation', () => ({
+  createImpersonationSessionTx: m.createSession,
+  setImpersonationCookie: m.setCookie,
+  stopImpersonation: vi.fn(),
+}));
+vi.mock('@/lib/observability/capture', () => ({ captureBackgroundError: vi.fn() }));
+vi.mock('@/contexts/billing/internal/abacatepay-processing', () => ({ reconcileAbacatePayInbox: m.worker }));
+vi.mock('@/contexts/billing/internal/abacatepay-review', async (orig) => ({
+  ...(await orig<typeof import('@/contexts/billing/internal/abacatepay-review')>()),
+  authorizeAbacatePayReplayTx: m.authorize,
+}));
+
+import { replayAbacatePayReviewAction } from './abacatepay-review';
+import { startImpersonationAction } from './impersonation';
+
+const ADMIN = '11111111-1111-4111-8111-111111111111';
+const C1 = '22222222-2222-4222-8222-222222222222';
+const C2 = '33333333-3333-4333-8333-333333333333';
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  m.guard.mockResolvedValue(undefined);
+  m.factors.mockResolvedValue([{ id: 'factor_synthetic', status: 'verified' }]);
+  m.verify.mockResolvedValue(undefined); // GoTrue: challenge novo + mesmo código válido → aceito
+  m.user.mockResolvedValue({ userId: ADMIN });
+  m.audit.mockImplementation(async (_o: unknown, fn: (tx: object) => Promise<unknown>) => fn({ execute: vi.fn().mockResolvedValue([]) }));
+  m.createSession.mockResolvedValue('imp-1');
+  m.authorize.mockResolvedValue({ approvalId: ADMIN, state: 'queued' });
+  m.worker.mockResolvedValue({ scanned: 1, review: 1, applied: 0 });
+});
+
+describe('reprodução: mesmo código TOTP, duas operações', () => {
+  it('impersonate: o mesmo código abre sessão em duas clínicas', async () => {
+    for (const clinicId of [C1, C2]) {
+      const f = new FormData();
+      f.set('clinicId', clinicId);
+      f.set('code', '123456');
+      await startImpersonationAction({ error: null }, f).catch((e: Error) => {
+        if (e.message !== 'NEXT_REDIRECT') throw e;
+      });
+    }
+    console.log(`[repro] impersonate: sessões criadas com o mesmo código = ${m.createSession.mock.calls.length}`);
+  });
+
+  it('AbacatePay: o mesmo código autoriza dois reprocessamentos', async () => {
+    for (const eventId of ['log_a', 'log_b']) {
+      const f = new FormData();
+      Object.entries({ accountId: ADMIN, eventId, clinicId: C1, snapshot: 'a'.repeat(64), reason: 'provider_recovered', evidenceReference: 'INC-SINTETICO-001', code: '123456' }).forEach(([k, v]) => f.set(k, v));
+      await replayAbacatePayReviewAction({ error: null }, f);
+    }
+    console.log(`[repro] abacatepay: autorizações com o mesmo código = ${m.authorize.mock.calls.length}`);
+    expect(true).toBe(true);
+  });
+});
