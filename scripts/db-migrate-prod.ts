@@ -11,9 +11,8 @@
  *   - SUPABASE_PROJECT_ENV=prod              (explicit opt-in)
  *   - DATABASE_URL_PROD                      (target connection)
  *   - URL contains sslmode=require
- *   - pg_dump and gpg available on PATH; BACKUP_PASSPHRASE configured (except the B2 mode of the TISS release
- *     0169–0174: `PROD_MIGRATION_BACKUP_MODE=managed-b2-0169-0174` + `PROD_MANAGED_BACKUP_CONFIRMED_AT`, see
- *     scripts/prod-migration-target.ts `decideBackupMode`)
+ *   - pg_dump and gpg available on PATH; BACKUP_PASSPHRASE configured, except the two narrowly gated managed-backup
+ *     modes for TISS 0169–0174 and the commercial 0175 (see scripts/prod-migration-target.ts `decideBackupMode`).
  *   - MIGRATION_FAILED.md absent from repo root
  *   - migration composition guard (src/lib/db/migration-composition.ts): the journal is
  *     contiguous, the cross-branch boundary 0158 → 0159 (#53) → 0160 (#55) is present with the
@@ -26,8 +25,8 @@
  *     Every guard read runs inside `BEGIN READ ONLY` with `SET LOCAL` statement/lock/idle timeouts
  *     on a single labelled connection (`application_name`), so Postgres itself refuses any write.
  *   - `--expect-to <tag>` (required to migrate, scripts/prod-migration-target.ts): the LAST pending
- *     migration must be exactly that tag — nothing beyond it is ever applied — and pending entries
- *     from 0169 on (TISS release: 0169–0174) also need `TISS_PRODUCTION_DDL_GO=release-tiss-<today UTC>`.
+ *     migration must be exactly that tag — nothing beyond it is ever applied. TISS 0169–0174 needs its own daily GO;
+ *     the 0175 must be the only pending entry and needs a separate daily commercial GO.
  *     Checked read-only before the backup and again inside the lock.
  *   - SESSION LIMITS (scripts/migrate-session-limits.ts, `PRODUCTION_MIGRATION_LIMITS`): the Drizzle migrator runs
  *     in-process on ONE session-pooler connection with `lock_timeout` 3s, `statement_timeout` 60s,
@@ -88,7 +87,8 @@ const ADVISORY_LOCK_KEY = 4242;
 function migrationUrl(transactionPoolerUrl: string): string {
   const url = transactionPoolerUrl.replace(':6543/', ':5432/');
   // Os limites são de SESSÃO: no pooler de transação o SET vazaria para outro cliente e o lock consultivo não segura.
-  if (new URL(url).port === '6543') throw new Error('pooler de transação (6543) recusado para migrar');
+  if (new URL(url).port === '6543')
+    throw new Error('pooler de transação (6543) recusado para migrar');
   return url;
 }
 
@@ -257,7 +257,9 @@ async function main(): Promise<void> {
     ).entries.map((e) => [e.tag, e.idx]),
   );
   const entries = (pending: string[]) =>
-    pending.map((tag): PendingEntry => ({ tag, idx: journalIdx.get(tag) ?? Number(tag.slice(0, 4)) }));
+    pending.map(
+      (tag): PendingEntry => ({ tag, idx: journalIdx.get(tag) ?? Number(tag.slice(0, 4)) }),
+    );
   const assertTarget = (pending: string[]) =>
     assertPendingWithinTarget(entries(pending), expectTo, process.env, new Date());
   // Composição entre branches: sem banco ainda — recusa um journal sem a 0159 do #53 antes de
@@ -286,10 +288,10 @@ async function main(): Promise<void> {
       backupPath = await takeEncryptedProdBackup(migrateUrl, BACKUPS_DIR, 'prod-pre-migration');
       console.log(`[migrate:prod] encrypted backup OK -> ${backupPath}`);
     } else {
-      backupPath = `managed-b2:${backup.managedBackupAt}`;
+      backupPath = `${backup.mode}:${backup.managedBackupAt}`;
       console.log(
-        `[migrate:prod] backup B2 (fundador, 30/11/2026): sem dump local; backup físico gerenciado COMPLETED de ` +
-          `${backup.managedBackupAt}, confirmado no painel. Restauração física não verificada (risco aceito só para 0169–0174).`,
+        `[migrate:prod] backup ${backup.mode}: sem dump local; backup físico gerenciado COMPLETED de ` +
+          `${backup.managedBackupAt}, confirmado no painel. Restauração física não verificada; aceite restrito às pendentes deste modo.`,
       );
     }
 

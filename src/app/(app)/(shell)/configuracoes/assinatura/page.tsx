@@ -80,13 +80,29 @@ export default async function AssinaturaPage() {
                               ? 'Cancelado'
                               : 'Parcial'}
                     </span>
+                    {invoice.status === 'paid' ? (
+                      invoice.receiptUrl ? (
+                        <a
+                          href={invoice.receiptUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-primary underline underline-offset-2"
+                        >
+                          Ver comprovante
+                        </a>
+                      ) : (
+                        <span className="text-fg-muted">
+                          Comprovante não disponível para este pagamento.
+                        </span>
+                      )
+                    ) : null}
                   </li>
                 ))}
               </ul>
             )}
             <p className="text-xs text-fg-muted">
-              Esta lista mostra os registros financeiros do Qoro. Comprovantes do provedor ainda não
-              estão disponíveis nesta tela.
+              Esta lista mostra os registros financeiros do Qoro. Os comprovantes são fornecidos
+              pela AbacatePay quando vinculados ao pagamento confirmado.
             </p>
           </section>
         ) : null}
