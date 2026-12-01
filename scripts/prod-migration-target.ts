@@ -7,15 +7,15 @@
  *
  *   - `--expect-to <tag>` é obrigatório para migrar: a última pendente tem de ser EXATAMENTE essa. Pendente além dela
  *     (ou alvo que não está pendente) recusa antes do backup e de novo dentro do lock, sem escrever nada.
- *   - Da `RELEASE_GATED_FROM_IDX` em diante, cada pendente exige `TISS_PRODUCTION_DDL_GO=release-tiss-AAAA-MM-DD` com a
- *     data de HOJE em UTC (o mesmo desenho do `AUDIT_ANCHOR_SEAL_PRODUCTION_GO` da S5): a flag de ontem não vale, e
- *     nenhum valor genérico (`true`, `1`) liga.
+ *   - 0169–0174 exigem o GO TISS do dia UTC; a 0175 exige estar sozinha e ter seu GO comercial próprio.
  *
  * Funções puras, testadas em `src/lib/operations/prod-migration-target.test.ts`.
  */
 
-/** Primeira migration depois da janela comercial (0160–0168): 0169 em diante só com o GO do release TISS. */
+/** A faixa TISS termina na 0174; a 0175 é comercial. */
 export const RELEASE_GATED_FROM_IDX = 169;
+export const RELEASE_GATED_LAST_IDX = 174;
+export const RECEIPT_MIGRATION = { idx: 175, tag: '0175_saas_payment_receipt_reference' } as const;
 
 export interface PendingEntry {
   idx: number;
@@ -26,12 +26,21 @@ export function parseExpectTo(argv: readonly string[]): string | null {
   const i = argv.indexOf('--expect-to');
   if (i < 0) return null;
   const tag = argv[i + 1] ?? '';
-  if (!/^\d{4}_[a-z0-9_]+$/u.test(tag)) throw new Error('--expect-to precisa de uma tag do journal (ex.: 0168_…)');
+  if (!/^\d{4}_[a-z0-9_]+$/u.test(tag))
+    throw new Error('--expect-to precisa de uma tag do journal (ex.: 0168_…)');
   return tag;
 }
 
 export function releaseGoFor(now: Date): string {
   return `release-tiss-${now.toISOString().slice(0, 10)}`;
+}
+
+export function receiptGoFor(now: Date): string {
+  return `release-receipts-${now.toISOString().slice(0, 10)}`;
+}
+
+export function receiptRecoveryAcceptanceFor(now: Date): string {
+  return `accept-receipt-no-restored-backup-${now.toISOString().slice(0, 10)}`;
 }
 
 /** Recusa (lança) se o pendente não terminar exatamente no alvo ou se tocar a faixa protegida sem o GO do dia. */
@@ -46,26 +55,39 @@ export function assertPendingWithinTarget(
       '--expect-to <tag> é obrigatório para migrar a Production (o Drizzle aplica todo pendente; declare onde parar)',
     );
   }
-  if (pending.length === 0) throw new Error(`nada pendente: ${expectTo} já está aplicada ou não existe`);
+  if (pending.length === 0)
+    throw new Error(`nada pendente: ${expectTo} já está aplicada ou não existe`);
   const last = pending[pending.length - 1]!;
   if (last.tag !== expectTo) {
-    const beyond = pending.slice(pending.findIndex((p) => p.tag === expectTo) + 1).map((p) => p.tag);
+    const beyond = pending
+      .slice(pending.findIndex((p) => p.tag === expectTo) + 1)
+      .map((p) => p.tag);
     throw new Error(
       pending.some((p) => p.tag === expectTo)
         ? `pendente além do alvo ${expectTo}: ${beyond.join(', ')} (use um journal que termine no alvo)`
         : `${expectTo} não está entre as pendentes (${pending.map((p) => p.tag).join(', ')})`,
     );
   }
-  const gated = pending.filter((p) => p.idx >= RELEASE_GATED_FROM_IDX).map((p) => p.tag);
+  const gated = pending
+    .filter((p) => p.idx >= RELEASE_GATED_FROM_IDX && p.idx <= RELEASE_GATED_LAST_IDX)
+    .map((p) => p.tag);
   if (gated.length > 0 && env.TISS_PRODUCTION_DDL_GO !== releaseGoFor(now)) {
     throw new Error(
       `migrations do release TISS exigem TISS_PRODUCTION_DDL_GO=${releaseGoFor(now)} (pendentes: ${gated.join(', ')})`,
     );
   }
+  if (pending.some((p) => p.idx === RECEIPT_MIGRATION.idx)) {
+    if (pending.length !== 1 || pending[0]?.tag !== RECEIPT_MIGRATION.tag) {
+      throw new Error('0175 exige 0169–0174 já aplicadas e a 0175 como única pendente');
+    }
+    if (env.ABACATEPAY_RECEIPT_PRODUCTION_DDL_GO !== receiptGoFor(now)) {
+      throw new Error(`0175 exige ABACATEPAY_RECEIPT_PRODUCTION_DDL_GO=${receiptGoFor(now)}`);
+    }
+  }
 }
 
 /**
- * Backup antes da DDL. O padrão é o dump cifrado local (`takeEncryptedProdBackup`). Exceção ÚNICA e nominal:
+ * Backup antes da DDL. O padrão é o dump cifrado local (`takeEncryptedProdBackup`). Exceções nominais:
  *
  * B2, decisão expressa do fundador de 30/11/2026 para o release TISS 0169–0174. Restauração física NÃO verificada,
  * risco residual aceito só para essas seis migrations. A máquina do operador não pode receber dump da Production
@@ -77,9 +99,11 @@ export function assertPendingWithinTarget(
  *   - as pendentes sendo EXATAMENTE 0169–0174, nessa ordem (nenhuma migration futura herda a aceitação);
  *   - `PROD_MANAGED_BACKUP_CONFIRMED_AT` = instante UTC (ISO) do backup físico COMPLETED confirmado, com até 36 h.
  *
+ * A 0175 tem modo gerenciado próprio, restrito a ela, backup recente e aceite específico do risco de recuperação.
  * Sem a variável de modo, o dump local continua obrigatório.
  */
 export const B2_BACKUP_MODE = 'managed-b2-0169-0174';
+export const RECEIPT_BACKUP_MODE = 'managed-receipt-0175';
 export const B2_RELEASE_TAGS = [
   '0169_hi_historical_coverages',
   '0170_auth_password_history',
@@ -90,7 +114,10 @@ export const B2_RELEASE_TAGS = [
 ] as const;
 const B2_MAX_BACKUP_AGE_MS = 36 * 60 * 60 * 1000;
 
-export type BackupDecision = { mode: 'local-dump' } | { mode: 'managed-b2'; managedBackupAt: string };
+export type BackupDecision =
+  | { mode: 'local-dump' }
+  | { mode: 'managed-b2'; managedBackupAt: string }
+  | { mode: 'managed-receipt'; managedBackupAt: string };
 
 export function decideBackupMode(
   env: Readonly<Record<string, string | undefined>>,
@@ -99,20 +126,46 @@ export function decideBackupMode(
 ): BackupDecision {
   const raw = env.PROD_MIGRATION_BACKUP_MODE;
   if (raw === undefined || raw === '') return { mode: 'local-dump' };
-  if (raw !== B2_BACKUP_MODE) throw new Error(`PROD_MIGRATION_BACKUP_MODE desconhecido: ${raw} (único aceito: ${B2_BACKUP_MODE})`);
+  if (raw !== B2_BACKUP_MODE && raw !== RECEIPT_BACKUP_MODE) {
+    throw new Error(`PROD_MIGRATION_BACKUP_MODE desconhecido: ${raw}`);
+  }
   const tags = pending.map((p) => p.tag);
-  if (tags.length !== B2_RELEASE_TAGS.length || tags.some((tag, i) => tag !== B2_RELEASE_TAGS[i])) {
+  if (
+    raw === B2_BACKUP_MODE &&
+    (tags.length !== B2_RELEASE_TAGS.length || tags.some((tag, i) => tag !== B2_RELEASE_TAGS[i]))
+  ) {
     throw new Error(
       `o modo ${B2_BACKUP_MODE} vale só com exatamente 0169–0174 pendentes; pendentes: ${tags.join(', ') || 'nenhuma'}`,
     );
   }
+  if (raw === RECEIPT_BACKUP_MODE) {
+    if (
+      pending.length !== 1 ||
+      pending[0]?.idx !== RECEIPT_MIGRATION.idx ||
+      tags[0] !== RECEIPT_MIGRATION.tag
+    ) {
+      throw new Error(`o modo ${RECEIPT_BACKUP_MODE} vale só com a 0175 como única pendente`);
+    }
+    if (env.ABACATEPAY_RECEIPT_RECOVERY_RISK_ACCEPTED !== receiptRecoveryAcceptanceFor(now)) {
+      throw new Error(
+        `0175 sem restore exige ABACATEPAY_RECEIPT_RECOVERY_RISK_ACCEPTED=${receiptRecoveryAcceptanceFor(now)}`,
+      );
+    }
+  }
   const at = env.PROD_MANAGED_BACKUP_CONFIRMED_AT ?? '';
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$/u.test(at) || Number.isNaN(Date.parse(at))) {
-    throw new Error('PROD_MANAGED_BACKUP_CONFIRMED_AT precisa do instante UTC do backup físico COMPLETED (AAAA-MM-DDTHH:MMZ)');
+    throw new Error(
+      'PROD_MANAGED_BACKUP_CONFIRMED_AT precisa do instante UTC do backup físico COMPLETED (AAAA-MM-DDTHH:MMZ)',
+    );
   }
   const age = now.getTime() - Date.parse(at);
   if (age < 0 || age > B2_MAX_BACKUP_AGE_MS) {
-    throw new Error(`backup gerenciado confirmado fora da janela (até 36 h antes da execução): ${at}`);
+    throw new Error(
+      `backup gerenciado confirmado fora da janela (até 36 h antes da execução): ${at}`,
+    );
   }
-  return { mode: 'managed-b2', managedBackupAt: new Date(Date.parse(at)).toISOString() };
+  return {
+    mode: raw === B2_BACKUP_MODE ? 'managed-b2' : 'managed-receipt',
+    managedBackupAt: new Date(Date.parse(at)).toISOString(),
+  };
 }

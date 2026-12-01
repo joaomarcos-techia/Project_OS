@@ -1,5 +1,17 @@
 # AbacatePay SaaS — decisão final de release e piloto
 
+## Comprovantes PR #76 — preflight de 01/12/2026
+
+O PR #76 está no SHA `4112c5dfb77e39f2b360ccc26d8e34a45b0f2158`, com CI `46567789828` aprovada no próprio SHA (9.537 testes e 48 E2E), além de Preview e Semgrep aprovados. O check integrado Snyk passou com a mensagem de que não houve mudança de manifesto; isso não representa um novo scan completo de Snyk Code. Não há revisão registrada no PR. O diff foi conferido e não introduz novas dependências nem segredos; o comprovante continua sendo um link de evento autenticado correlacionado a invoice paga, sem conceder direitos.
+
+O preflight Production `--check-composition`, somente leitura, terminou com **175 migrations aplicadas até 0174** e apenas a `0175_saas_payment_receipt_reference` pendente. O hash aplicado da 0174 confere com o arquivo versionado. A coluna `receipt_url` está ausente; a tabela de inbox tem RLS habilitada e forçada. No DEV, journal **176**, 0175 aplicada e coluna presente. Os ensaios PostgreSQL e a CI do candidato demonstram compatibilidade local dos webhooks com e sem a coluna; não são uma renovação externa nem uma prova de comprovante live.
+
+O domínio `app.qoro.dev` serve o deployment `dpl_HQbJ9nA3VyD2JrKdQZjaj8aPimX8` no SHA `48a38a94555aa4b4db4fef17d29c96e779d12d0e` da `main`. Um merge anterior da `main` produziu deployment Production automático; portanto o merge do #76 exige a mesma janela de release e não será feito antecipadamente. As flags Production lidas continuam fechando cadastro e novos checkouts; não há `TISS_*` nem GO de S5 no ambiente. O banco mostrou zero clínicas TISS habilitadas, uma assinatura AbacatePay ativa com uma invoice paga de R$ 197 na clínica piloto, cinco contratos Asaas e outbox com heartbeat de sucesso.
+
+O titular observou no painel um backup físico datado de **01/12 às 09:13:23 UTC**; informou o tipo, mas ainda não o estado `COMPLETED`. A API de backups respondeu 401. Restore físico e recuperação atual de Storage continuam não verificados. O aceite anterior desses riscos não cobre a 0175. **0175 Production: NÃO APLICADA; PR #76: sem merge; comprovantes Production: NÃO PUBLICADOS.** A decisão de recuperação para esta migration, a confirmação do backup e a revisão do release permanecem pendentes. O [runbook](../../runbooks/abacatepay-operacao.md) registra o preflight e a ordem operacional.
+
+Após o cron de retenção de 01/12 às 05:00 UTC, o heartbeat `data-retention` registrou `success` às 05:00:24 UTC. Uma leitura agregada posterior encontrou 125 registros de acesso com idade entre 90 e 186 dias e zero com mais de 186 dias. É evidência de que a janela protegida contém registros depois do cron; sem inventário anterior de cada linha, não prova ausência absoluta de exclusão pretérita. O parâmetro de 186 dias permanece no código do SHA publicado.
+
 ## Aceite humano e monitoramento — 30/11/2026
 
 **ACEITE HUMANO DE NAVEGAÇÃO PRODUCTION: APROVADO.** O fundador confirmou expressamente nesta conversa, em 30/11/2026, que acessou `app.qoro.dev` e que **login, Dashboard, visualização da área de Assinatura e logout funcionaram**. Este é um aceite humano desses quatro fluxos, sem informação adicional de dispositivo, horário ou captura. Não prova nova contratação, cobrança, renovação ou operação TISS.

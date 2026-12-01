@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   RELEASE_GATED_FROM_IDX,
+  RECEIPT_BACKUP_MODE,
+  RECEIPT_MIGRATION,
   assertPendingWithinTarget,
+  decideBackupMode,
   parseExpectTo,
+  receiptGoFor,
+  receiptRecoveryAcceptanceFor,
   releaseGoFor,
 } from '../../../scripts/prod-migration-target';
 
@@ -38,7 +43,14 @@ describe('db:migrate:prod — alvo declarado e GO do release TISS', () => {
 
   it(`da ${RELEASE_GATED_FROM_IDX} em diante: só com o GO do DIA; ontem, true ou vazio não ligam`, () => {
     const pending = tail(169, 172);
-    for (const go of [undefined, '', 'true', '1', 'release-tiss-2026-12-01', 'release-tiss-2026-12-03']) {
+    for (const go of [
+      undefined,
+      '',
+      'true',
+      '1',
+      'release-tiss-2026-12-01',
+      'release-tiss-2026-12-03',
+    ]) {
       expect(() =>
         assertPendingWithinTarget(pending, '0172_m172', { TISS_PRODUCTION_DDL_GO: go }, NOW),
       ).toThrow(/TISS_PRODUCTION_DDL_GO=release-tiss-2026-12-02/u);
@@ -60,6 +72,108 @@ describe('db:migrate:prod — alvo declarado e GO do release TISS', () => {
     expect(parseExpectTo(['x'])).toBeNull();
     expect(() => parseExpectTo(['--expect-to', '168'])).toThrow(/tag do journal/u);
     expect(() => parseExpectTo(['--expect-to'])).toThrow(/tag do journal/u);
+  });
+});
+
+describe('db:migrate:prod — 0175 com GO e recuperação próprios', () => {
+  const pending = [RECEIPT_MIGRATION];
+  const backupAt = '2026-12-02T09:00:00Z';
+
+  it('recusa 0175 sem seu GO, mesmo com o GO TISS', () => {
+    expect(() =>
+      assertPendingWithinTarget(
+        pending,
+        RECEIPT_MIGRATION.tag,
+        {
+          TISS_PRODUCTION_DDL_GO: releaseGoFor(NOW),
+        },
+        NOW,
+      ),
+    ).toThrow(/ABACATEPAY_RECEIPT_PRODUCTION_DDL_GO/u);
+    expect(() =>
+      assertPendingWithinTarget(
+        pending,
+        RECEIPT_MIGRATION.tag,
+        {
+          ABACATEPAY_RECEIPT_PRODUCTION_DDL_GO: receiptGoFor(NOW),
+        },
+        NOW,
+      ),
+    ).not.toThrow();
+  });
+
+  it('recusa aplicar a 0175 junto com TISS ou sob outra tag', () => {
+    expect(() =>
+      assertPendingWithinTarget(
+        [tail(174, 174)[0]!, ...pending],
+        RECEIPT_MIGRATION.tag,
+        {
+          TISS_PRODUCTION_DDL_GO: releaseGoFor(NOW),
+          ABACATEPAY_RECEIPT_PRODUCTION_DDL_GO: receiptGoFor(NOW),
+        },
+        NOW,
+      ),
+    ).toThrow(/única pendente/u);
+    expect(() =>
+      assertPendingWithinTarget(
+        [{ idx: 175, tag: '0175_other' }],
+        '0175_other',
+        {
+          ABACATEPAY_RECEIPT_PRODUCTION_DDL_GO: receiptGoFor(NOW),
+        },
+        NOW,
+      ),
+    ).toThrow(/única pendente/u);
+  });
+
+  it('backup gerenciado da 0175 exige backup recente e aceite específico do risco de recuperação', () => {
+    const env = {
+      PROD_MIGRATION_BACKUP_MODE: RECEIPT_BACKUP_MODE,
+      PROD_MANAGED_BACKUP_CONFIRMED_AT: backupAt,
+    };
+    expect(() => decideBackupMode(env, pending, NOW)).toThrow(
+      /ABACATEPAY_RECEIPT_RECOVERY_RISK_ACCEPTED/u,
+    );
+    const accepted = {
+      ...env,
+      ABACATEPAY_RECEIPT_RECOVERY_RISK_ACCEPTED: receiptRecoveryAcceptanceFor(NOW),
+    };
+    expect(decideBackupMode(accepted, pending, NOW)).toEqual({
+      mode: 'managed-receipt',
+      managedBackupAt: '2026-12-02T09:00:00.000Z',
+    });
+    expect(() => decideBackupMode(accepted, tail(174, 175), NOW)).toThrow(/única pendente/u);
+    expect(() =>
+      decideBackupMode(
+        { ...accepted, PROD_MANAGED_BACKUP_CONFIRMED_AT: '2026-11-30T09:00:00Z' },
+        pending,
+        NOW,
+      ),
+    ).toThrow(/36 h/u);
+  });
+
+  it('o aceite B2 não vale para 0175 e o aceite 0175 não vale para TISS', () => {
+    expect(() =>
+      decideBackupMode(
+        {
+          PROD_MIGRATION_BACKUP_MODE: 'managed-b2-0169-0174',
+          PROD_MANAGED_BACKUP_CONFIRMED_AT: backupAt,
+        },
+        pending,
+        NOW,
+      ),
+    ).toThrow(/exatamente 0169–0174/u);
+    expect(() =>
+      decideBackupMode(
+        {
+          PROD_MIGRATION_BACKUP_MODE: RECEIPT_BACKUP_MODE,
+          PROD_MANAGED_BACKUP_CONFIRMED_AT: backupAt,
+          ABACATEPAY_RECEIPT_RECOVERY_RISK_ACCEPTED: receiptRecoveryAcceptanceFor(NOW),
+        },
+        tail(169, 174),
+        NOW,
+      ),
+    ).toThrow(/única pendente/u);
   });
 });
 
@@ -85,7 +199,10 @@ describe('db:migrate:prod — backup B2 do release TISS 0169–0174 (decisão do
     const { decideBackupMode } = await load();
     expect(
       decideBackupMode(
-        { PROD_MIGRATION_BACKUP_MODE: 'managed-b2-0169-0174', PROD_MANAGED_BACKUP_CONFIRMED_AT: '2026-11-30T09:13:24Z' },
+        {
+          PROD_MIGRATION_BACKUP_MODE: 'managed-b2-0169-0174',
+          PROD_MANAGED_BACKUP_CONFIRMED_AT: '2026-11-30T09:13:24Z',
+        },
         release,
         AT,
       ),
@@ -94,8 +211,13 @@ describe('db:migrate:prod — backup B2 do release TISS 0169–0174 (decisão do
 
   it('B2 nunca vale para outra lista de pendentes (migration futura não herda a aceitação)', async () => {
     const { decideBackupMode } = await load();
-    const env = { PROD_MIGRATION_BACKUP_MODE: 'managed-b2-0169-0174', PROD_MANAGED_BACKUP_CONFIRMED_AT: '2026-11-30T09:13:24Z' };
-    expect(() => decideBackupMode(env, [...release, { idx: 175, tag: '0175_future' }], AT)).toThrow(/exatamente 0169–0174/u);
+    const env = {
+      PROD_MIGRATION_BACKUP_MODE: 'managed-b2-0169-0174',
+      PROD_MANAGED_BACKUP_CONFIRMED_AT: '2026-11-30T09:13:24Z',
+    };
+    expect(() => decideBackupMode(env, [...release, { idx: 175, tag: '0175_future' }], AT)).toThrow(
+      /exatamente 0169–0174/u,
+    );
     expect(() => decideBackupMode(env, release.slice(2), AT)).toThrow(/exatamente 0169–0174/u);
     expect(() => decideBackupMode(env, [], AT)).toThrow(/exatamente 0169–0174/u);
   });
@@ -104,15 +226,31 @@ describe('db:migrate:prod — backup B2 do release TISS 0169–0174 (decisão do
     const { decideBackupMode } = await load();
     const mode = { PROD_MIGRATION_BACKUP_MODE: 'managed-b2-0169-0174' };
     expect(() => decideBackupMode(mode, release, AT)).toThrow(/CONFIRMED_AT/u);
-    expect(() => decideBackupMode({ ...mode, PROD_MANAGED_BACKUP_CONFIRMED_AT: 'ontem' }, release, AT)).toThrow(/CONFIRMED_AT/u);
-    expect(() => decideBackupMode({ ...mode, PROD_MANAGED_BACKUP_CONFIRMED_AT: '2026-11-29T09:13:24Z' }, release, AT)).toThrow(/36 h/u);
-    expect(() => decideBackupMode({ ...mode, PROD_MANAGED_BACKUP_CONFIRMED_AT: '2026-12-01T10:00:00Z' }, release, AT)).toThrow(/36 h/u);
+    expect(() =>
+      decideBackupMode({ ...mode, PROD_MANAGED_BACKUP_CONFIRMED_AT: 'ontem' }, release, AT),
+    ).toThrow(/CONFIRMED_AT/u);
+    expect(() =>
+      decideBackupMode(
+        { ...mode, PROD_MANAGED_BACKUP_CONFIRMED_AT: '2026-11-29T09:13:24Z' },
+        release,
+        AT,
+      ),
+    ).toThrow(/36 h/u);
+    expect(() =>
+      decideBackupMode(
+        { ...mode, PROD_MANAGED_BACKUP_CONFIRMED_AT: '2026-12-01T10:00:00Z' },
+        release,
+        AT,
+      ),
+    ).toThrow(/36 h/u);
   });
 
   it('valor de modo desconhecido recusa (nenhum "true", "1" ou "skip")', async () => {
     const { decideBackupMode } = await load();
     for (const v of ['true', '1', 'skip', 'managed']) {
-      expect(() => decideBackupMode({ PROD_MIGRATION_BACKUP_MODE: v }, release, AT)).toThrow(/desconhecido/u);
+      expect(() => decideBackupMode({ PROD_MIGRATION_BACKUP_MODE: v }, release, AT)).toThrow(
+        /desconhecido/u,
+      );
     }
   });
 
@@ -123,6 +261,8 @@ describe('db:migrate:prod — backup B2 do release TISS 0169–0174 (decisão do
     expect(decide).toBeGreaterThan(0);
     expect(decide).toBeLessThan(src.indexOf('takeEncryptedProdBackup(migrateUrl'));
     expect(src).toMatch(/if \(backup\.mode === 'local-dump'\) assertPgDump\(\);/u);
-    expect(src).toMatch(/decideBackupMode\(process\.env, entries\(pendingInLock\), new Date\(\)\)\.mode !== backup\.mode/u);
+    expect(src).toMatch(
+      /decideBackupMode\(process\.env, entries\(pendingInLock\), new Date\(\)\)\.mode !== backup\.mode/u,
+    );
   });
 });
