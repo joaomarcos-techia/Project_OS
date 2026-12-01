@@ -103,6 +103,7 @@ describe('composable AbacatePay receiver (unit persistence double)', () => {
         subscriptionId: 'subs_fixture',
         checkoutId: null,
         paymentId: 'char_fixture',
+        receiptUrl: null,
         customerId: 'cust_fixture',
       },
       createHash('sha256').update(body).digest('hex'),

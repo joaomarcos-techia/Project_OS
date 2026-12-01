@@ -118,6 +118,7 @@ describe('AssinaturaPage', () => {
         totalAmount: '197.00',
         status: 'paid',
         dueDate: '2026-11-19',
+        receiptUrl: null,
       },
     ]);
     render(await AssinaturaPage());
@@ -125,7 +126,40 @@ describe('AssinaturaPage', () => {
     expect(screen.getByText('Histórico de mensalidades')).toBeTruthy();
     expect(within(screen.getByRole('list')).getByText(/R\$\s*197,00/)).toBeTruthy();
     expect(screen.getByText('Pago')).toBeTruthy();
-    expect(screen.getByText(/Comprovantes do provedor ainda não estão disponíveis/)).toBeTruthy();
+    expect(screen.getByText('Comprovante não disponível para este pagamento.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Ver comprovante' })).toBeNull();
+  });
+  it('shows the provider receipt only for its confirmed invoice', async () => {
+    getDeferredOverview.mockResolvedValue({
+      planName: 'Consultório',
+      amountMinor: 19700,
+      trialEndsAt: '2026-11-20T12:00:00Z',
+      trialActive: false,
+      paid: true,
+      billingStatus: 'active',
+      paidPeriodActive: true,
+    });
+    getInvoiceHistory.mockResolvedValue([
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        totalAmount: '197.00',
+        status: 'paid',
+        dueDate: '2026-11-19',
+        receiptUrl: 'https://app.abacatepay.com/receipt/card_test',
+      },
+      {
+        id: '22222222-2222-4222-8222-222222222222',
+        totalAmount: '197.00',
+        status: 'open',
+        dueDate: '2026-12-19',
+        receiptUrl: null,
+      },
+    ]);
+    render(await AssinaturaPage());
+    const receipt = screen.getByRole('link', { name: 'Ver comprovante' });
+    expect(receipt.getAttribute('href')).toBe('https://app.abacatepay.com/receipt/card_test');
+    expect(receipt.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(screen.getAllByRole('link', { name: 'Ver comprovante' })).toHaveLength(1);
   });
   it('does not fall back to Asaas when the deferred origin read fails', async () => {
     getDeferredOverview.mockRejectedValue(new Error('gateway unavailable'));

@@ -35,7 +35,7 @@ const response = (status: number, body: object) =>
 /**
  * Composable receiver; NOT registered as a public Next route or deployed.
  * 202 means durable inbox acceptance only, never payment/access confirmation.
- * No raw URL, query secret, payload or provider/customer data enters diagnostics.
+ * No query secret, raw payload or provider/customer data enters diagnostics.
  */
 export function createAbacatePayWebhookHandler(config: {
   account: BillingAccount;
@@ -136,6 +136,7 @@ export function createAbacatePayWebhookHandler(config: {
           subscriptionId: notification.subscriptionId,
           checkoutId: notification.checkoutId,
           paymentId: notification.paymentId,
+          receiptUrl: notification.receiptUrl,
           customerId: notification.customerId,
         },
         createHash('sha256').update(body).digest('hex'),

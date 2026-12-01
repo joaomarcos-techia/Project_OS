@@ -176,7 +176,7 @@ describe('db:migrate:prod usa o migrador limitado', () => {
     expect(source).toMatch(/migrateWithSessionLimits\(\s*migrator,\s*MIGRATIONS_DIR,\s*PRODUCTION_MIGRATION_LIMITS/u);
   });
   it('recusa o pooler de transação e não tenta de novo sozinho', () => {
-    expect(source).toMatch(/port === '6543'\) throw/u);
+    expect(source).toMatch(/port === '6543'\)\s*throw/u);
     // Uma única chamada ao migrador; a falha vira sentinela (MIGRATION_FAILED.md), nunca laço de nova tentativa.
     expect(source.match(/migrateWithSessionLimits\(/gu)).toHaveLength(1);
     expect(source).toMatch(/writeFailureSentinel\(migrateUrl, msg, backupPath\)/u);
