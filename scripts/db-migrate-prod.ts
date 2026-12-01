@@ -11,7 +11,9 @@
  *   - SUPABASE_PROJECT_ENV=prod              (explicit opt-in)
  *   - DATABASE_URL_PROD                      (target connection)
  *   - URL contains sslmode=require
- *   - pg_dump and gpg available on PATH; BACKUP_PASSPHRASE configured
+ *   - pg_dump and gpg available on PATH; BACKUP_PASSPHRASE configured (except the B2 mode of the TISS release
+ *     0169–0174: `PROD_MIGRATION_BACKUP_MODE=managed-b2-0169-0174` + `PROD_MANAGED_BACKUP_CONFIRMED_AT`, see
+ *     scripts/prod-migration-target.ts `decideBackupMode`)
  *   - MIGRATION_FAILED.md absent from repo root
  *   - migration composition guard (src/lib/db/migration-composition.ts): the journal is
  *     contiguous, the cross-branch boundary 0158 → 0159 (#53) → 0160 (#55) is present with the
@@ -50,7 +52,12 @@ import {
   describeMigrationFailure,
   migrateWithSessionLimits,
 } from './migrate-session-limits';
-import { assertPendingWithinTarget, parseExpectTo, type PendingEntry } from './prod-migration-target';
+import {
+  assertPendingWithinTarget,
+  decideBackupMode,
+  parseExpectTo,
+  type PendingEntry,
+} from './prod-migration-target';
 import { takeEncryptedProdBackup } from './prod-encrypted-backup';
 import {
   READ_ONLY_CHECK_APPLICATION_NAME,
@@ -249,13 +256,10 @@ async function main(): Promise<void> {
       }
     ).entries.map((e) => [e.tag, e.idx]),
   );
+  const entries = (pending: string[]) =>
+    pending.map((tag): PendingEntry => ({ tag, idx: journalIdx.get(tag) ?? Number(tag.slice(0, 4)) }));
   const assertTarget = (pending: string[]) =>
-    assertPendingWithinTarget(
-      pending.map((tag): PendingEntry => ({ tag, idx: journalIdx.get(tag) ?? Number(tag.slice(0, 4)) })),
-      expectTo,
-      process.env,
-      new Date(),
-    );
+    assertPendingWithinTarget(entries(pending), expectTo, process.env, new Date());
   // Composição entre branches: sem banco ainda — recusa um journal sem a 0159 do #53 antes de
   // qualquer conexão ou backup.
   await checkComposition({ folder, manifest: MIGRATION_COMPOSITION_MANIFEST });
@@ -269,16 +273,33 @@ async function main(): Promise<void> {
     return;
   }
   // Antes do backup: só leitura (BEGIN READ ONLY). Alvo errado ou faixa do release TISS sem GO não chega a fazer dump.
-  assertTarget(await guardComposition(migrateUrl, 'check-only'));
-  assertPgDump();
+  const pendingBeforeBackup = await guardComposition(migrateUrl, 'check-only');
+  assertTarget(pendingBeforeBackup);
+  // Dump cifrado local (padrão) ou B2 do release TISS 0169–0174 (backup físico gerenciado confirmado; ver
+  // `decideBackupMode`). Decidido antes de qualquer escrita; o modo B2 recusa qualquer outra lista de pendentes.
+  const backup = decideBackupMode(process.env, entries(pendingBeforeBackup), new Date());
+  if (backup.mode === 'local-dump') assertPgDump();
 
   let backupPath: string | null = null;
   try {
-    backupPath = await takeEncryptedProdBackup(migrateUrl, BACKUPS_DIR, 'prod-pre-migration');
-    console.log(`[migrate:prod] encrypted backup OK -> ${backupPath}`);
+    if (backup.mode === 'local-dump') {
+      backupPath = await takeEncryptedProdBackup(migrateUrl, BACKUPS_DIR, 'prod-pre-migration');
+      console.log(`[migrate:prod] encrypted backup OK -> ${backupPath}`);
+    } else {
+      backupPath = `managed-b2:${backup.managedBackupAt}`;
+      console.log(
+        `[migrate:prod] backup B2 (fundador, 30/11/2026): sem dump local; backup físico gerenciado COMPLETED de ` +
+          `${backup.managedBackupAt}, confirmado no painel. Restauração física não verificada (risco aceito só para 0169–0174).`,
+      );
+    }
 
     await withAdvisoryLock(migrateUrl, async () => {
-      assertTarget(await guardComposition(migrateUrl, 'before'));
+      const pendingInLock = await guardComposition(migrateUrl, 'before');
+      assertTarget(pendingInLock);
+      // Dentro do lock, o modo de backup é decidido de novo: nada mudou desde a leitura de antes.
+      if (decideBackupMode(process.env, entries(pendingInLock), new Date()).mode !== backup.mode) {
+        throw new Error('o modo de backup mudou entre a leitura e o lock; nada aplicado');
+      }
       // O migrador do Drizzle (o mesmo do `drizzle-kit migrate`) numa conexão própria com limites de sessão.
       const migrator = postgres(migrateUrl, {
         ssl: 'require',

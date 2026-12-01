@@ -63,3 +63,56 @@ export function assertPendingWithinTarget(
     );
   }
 }
+
+/**
+ * Backup antes da DDL. O padrão é o dump cifrado local (`takeEncryptedProdBackup`). Exceção ÚNICA e nominal:
+ *
+ * B2, decisão expressa do fundador de 30/11/2026 para o release TISS 0169–0174. Restauração física NÃO verificada,
+ * risco residual aceito só para essas seis migrations. A máquina do operador não pode receber dump da Production
+ * (decisão do fundador de 15/11/2026), então o release usa o backup físico GERENCIADO do Supabase, confirmado no painel,
+ * como no release comercial de 29/11.
+ *
+ * O modo só é aceito com:
+ *   - `PROD_MIGRATION_BACKUP_MODE=managed-b2-0169-0174`;
+ *   - as pendentes sendo EXATAMENTE 0169–0174, nessa ordem (nenhuma migration futura herda a aceitação);
+ *   - `PROD_MANAGED_BACKUP_CONFIRMED_AT` = instante UTC (ISO) do backup físico COMPLETED confirmado, com até 36 h.
+ *
+ * Sem a variável de modo, o dump local continua obrigatório.
+ */
+export const B2_BACKUP_MODE = 'managed-b2-0169-0174';
+export const B2_RELEASE_TAGS = [
+  '0169_hi_historical_coverages',
+  '0170_auth_password_history',
+  '0171_audit_trails_append_only',
+  '0172_super_admin_actions_append_only',
+  '0173_user_identity_documents',
+  '0174_hi_gloss_appeal_answer_date',
+] as const;
+const B2_MAX_BACKUP_AGE_MS = 36 * 60 * 60 * 1000;
+
+export type BackupDecision = { mode: 'local-dump' } | { mode: 'managed-b2'; managedBackupAt: string };
+
+export function decideBackupMode(
+  env: Readonly<Record<string, string | undefined>>,
+  pending: readonly PendingEntry[],
+  now: Date,
+): BackupDecision {
+  const raw = env.PROD_MIGRATION_BACKUP_MODE;
+  if (raw === undefined || raw === '') return { mode: 'local-dump' };
+  if (raw !== B2_BACKUP_MODE) throw new Error(`PROD_MIGRATION_BACKUP_MODE desconhecido: ${raw} (único aceito: ${B2_BACKUP_MODE})`);
+  const tags = pending.map((p) => p.tag);
+  if (tags.length !== B2_RELEASE_TAGS.length || tags.some((tag, i) => tag !== B2_RELEASE_TAGS[i])) {
+    throw new Error(
+      `o modo ${B2_BACKUP_MODE} vale só com exatamente 0169–0174 pendentes; pendentes: ${tags.join(', ') || 'nenhuma'}`,
+    );
+  }
+  const at = env.PROD_MANAGED_BACKUP_CONFIRMED_AT ?? '';
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$/u.test(at) || Number.isNaN(Date.parse(at))) {
+    throw new Error('PROD_MANAGED_BACKUP_CONFIRMED_AT precisa do instante UTC do backup físico COMPLETED (AAAA-MM-DDTHH:MMZ)');
+  }
+  const age = now.getTime() - Date.parse(at);
+  if (age < 0 || age > B2_MAX_BACKUP_AGE_MS) {
+    throw new Error(`backup gerenciado confirmado fora da janela (até 36 h antes da execução): ${at}`);
+  }
+  return { mode: 'managed-b2', managedBackupAt: new Date(Date.parse(at)).toISOString() };
+}
