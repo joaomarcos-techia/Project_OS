@@ -105,7 +105,7 @@ Não usa `dbAdmin` direto: roda dentro da transação do `superAdminAction`.
 | Escopo | Uma transação por pedido; ligar/desligar toca só `hi_clinic_settings` da clínica pedida (`FOR UPDATE`). |
 | Clínica | A do pedido (uuid validado; inexistente é recusada). Nenhuma outra linha muda (provado: B continua como estava). |
 | Registro | Duas trilhas na mesma transação: `super_admin_actions` (quem, ação, clínica, motivo) e `audit_events` da PRÓPRIA clínica (antes, depois e motivo). Pedido repetido não grava nada. |
-| Conferência | Ligar exige a disponibilidade comercial `convenios.available = true` (ausente = desligado) e assinatura que inclua Convênios (D24: serviço e gatilho `hi_aa_premium_settings`). Desligar é sempre possível (contenção). |
+| Conferência | Ligar exige a disponibilidade comercial `convenios.available = true` (ausente = desligado) e assinatura que inclua Convênios (D24: serviço e gatilho `hi_aa_premium_settings`). Desligar é sempre possível (contenção). A disponibilidade só muda por `setConveniosAvailability` (AAL2 + TOTP + motivo, `super_admin_actions`; sem leitura de dado de clínica além da contagem de módulos ligados). |
 | Tabelas e colunas | Lista: `clinics` (id, nome, situação) e `hi_clinic_settings` (instalado, ligado, data), mais o motivo comercial (`qoro_premium_denial_for`). Nada de paciente, guia, valor ou credencial. |
 | Menos privilégio | O console é a única porta; a função fica fora de `internal/` só para o console importar. |
 | Risco entre clínicas | A lista é só para o super admin e também fica registrada (`health_insurance.module.states_read`). |

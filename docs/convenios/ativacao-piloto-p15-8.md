@@ -1,7 +1,13 @@
 # P15.8: ativação controlada do piloto TISS (procedimento; NÃO executado)
 
-**Estado (01/12/2026):** preparado e **não executado**. **P15.8: PARTIAL**, aguardando a ativação real nos termos do
-critério ("ativação controlada por flag numa clínica piloto"). A publicação técnica de 01/12 não conta como ativação.
+**Estado (01/12/2026, tarde):** preparado e **não executado**.
+
+- **P15.8 TECHNICAL CONTROL: PASS** quando o interruptor do console estiver publicado e conferido (§0).
+- **P15.8 MASTER PLAN: PARTIAL**, aguardando a ativação real nos termos do critério ("ativação controlada por flag numa
+  clínica piloto"). Nem a publicação técnica nem a do interruptor contam como ativação.
+- **Clínica piloto: o fundador escolhe e conversa pessoalmente com ela** (decisão de 01/12). O agente não escolhe por
+  inferência: nem entre as clínicas que hoje passam no portão comercial, nem uma clínica só por aparecer em outros
+  relatórios. Nenhuma clínica é ligada, nenhum plano, assinatura ou cobrança é alterado para a piloto passar.
 
 **Quem executa:** o fundador ou um super admin autorizado por ele, com AAL2 e TOTP. O agente só faz as leituras (§2,
 §4, §5 e §7) e registra a evidência. Nenhum passo grava no banco fora do console auditado.
@@ -10,17 +16,47 @@ critério ("ativação controlada por flag numa clínica piloto"). A publicaçã
 
 | # | Condição | Como conferir | Estado em 01/12 |
 | --- | --- | --- | --- |
-| 1 | Clínica piloto **interna e controlada**, escolhida por escrito pelo fundador (nome, id, data) | registro da decisão neste arquivo, §8 | **pendente** (decisão do fundador) |
-| 2 | Assinatura paga e ativa num plano que **inclui Convênios** | `public.qoro_premium_denial_for(<clínica>, 'health_insurance')` = nulo (monitor com `--clinic`, campo `pilot.premiumDenial`) | 3 clínicas passam hoje (clientes reais). A clínica interna precisa passar **sem atalho**: o banco recusa o módulo sem isso (gatilho `hi_aa_premium_settings`) |
-| 3 | Disponibilidade comercial `convenios.available` com caminho auditado | `/admin/config` › Operação › Disponibilidade comercial (AAL2, TOTP, motivo, `super_admin_actions`) | **implementado em 01/12 no PR #80 (pronto para revisão), ainda não publicado.** O build da Production (`48a38a94`) não tem o interruptor (`pos-release-estabilizacao-20261201.md` §7); ele entra com a próxima promoção autorizada. **Nunca gravar a flag direto no banco** |
+| 1 | Clínica piloto **escolhida pelo fundador**, com participação voluntária combinada por ele com a clínica | registro da decisão no §8, **fora deste repositório público** (nome e id ficam na evidência privada; aqui só a data e a referência) | **pendente** (o fundador conversa com a clínica) |
+| 2 | Assinatura paga e ativa num plano que **inclui Convênios** | `public.qoro_premium_denial_for(<clínica>, 'health_insurance')` = nulo (monitor com `--clinic`, campo `pilot.premiumDenial`) | a escolhida precisa passar **sem atalho**: o banco recusa o módulo sem isso (gatilho `hi_aa_premium_settings`). Se não passar, a ativação não acontece; **não** se altera plano, assinatura ou cobrança para isso |
+| 3 | Disponibilidade comercial `convenios.available` com caminho auditado | `/admin/config` › Operação › Disponibilidade comercial (AAL2, TOTP não reutilizável, motivo, `super_admin_actions` com estado anterior e posterior) | **PR #80 mesclado e publicado** (§0). Estado inicial: desligada (linha ausente). **Nunca gravar a flag direto no banco** |
 | 4 | Perfil profissional TISS (conselho, número, UF) e permissões pela matriz I.2 | Convênios › Configuração da clínica piloto | a fazer no dia, pela clínica |
-| 5 | Aviso de coleta do CPF aprovado e publicado | texto aprovado (LGPD art. 7º, II; requisito 41) | **pendente.** Sem ele: não registrar CPF de usuário real, e o perfil de segurança (item 9) fica desligado |
+| 5 | Aviso de coleta do CPF publicado | `s6a-documento-usuario.md` §4.1 | **implementado no PR #82** (exibição autorizada pelo fundador em 01/12; revisão jurídica pendente), **ainda não publicado**. Sem ele na Production: não registrar CPF de usuário real, e o perfil de segurança (item 9) fica desligado |
 | 6 | S6-A | unicidade por clínica na Production (0173); a pergunta 4 à ANS segue aberta | vigente: **uma clínica só**, sem declarar conformidade |
 | 7 | S9 | E1 e E4 aprovadas internamente; E5 condicional | vigente: limites de expansão; a ativação não libera as condições |
 | 8 | Contenção do intercâmbio externo | `PRODUCTION_HOMOLOGATIONS` vazio no código publicado; 0 credenciais de webservice (monitor) | ok: envio **só manual**, feito pela própria clínica no portal da operadora |
 | 9 | Perfil de segurança TISS (`TISS_SECURITY_PROFILE_ENFORCE` e as outras `TISS_SECURITY_PROFILE_*`) | variável da Vercel | desligado. Ligar exige variável **e novo deployment** (a Vercel aplica a variável só em deploy novo), ou seja, outra promoção com autorização própria, depois do item 5 |
 | 10 | Monitor verde na véspera e no dia | §2 | saída 0 em 01/12 10:24Z (modo antes da ativação) |
-| 11 | Reversão ensaiada | §6 (desligar é sempre permitido e preserva os registros) | provada no sintético (`platform-db`, `module-switch-db`) |
+| 11 | Reversão ensaiada | §6 (desligar é sempre permitido e preserva os registros) | provada no sintético (`platform-db` 11/11, inclusive reversão depois de falha; `module-switch-db`) |
+| 12 | Usuários autorizados da piloto | lista de quem opera Convênios, com o papel da matriz I.2 (owner, gestor, recepção, financeiro, profissional) | a combinar com a clínica |
+| 13 | Operadora em modo de envio **manual** e dados de ensaio | operadora cadastrada sem credencial; primeira rodada com paciente e guia de ensaio marcados como teste pela clínica, sem envio | a fazer no dia. **Faturamento real e envio de guia exigem autorização própria** |
+| 14 | Observabilidade | monitor (§2), logs da Vercel, health profundo; Sentry só com token de leitura (`publicacao-pr80-20261201.md` §4) | monitor e logs prontos; Sentry pendente de token |
+
+## 0. Publicação do interruptor (01/12/2026)
+
+Ver `publicacao-pr80-20261201.md`: merge, candidato, gates, promoção e pós-voo. Estado inicial conferido na Production
+depois da publicação: `convenios.available` ausente (= desligada), 0 clínicas com o módulo, 0 ações da plataforma
+sobre Convênios. Nenhuma mudança de estado foi feita na Production para testar o botão; a mudança efetiva está provada
+no banco descartável (`health-insurance-platform-db.ts`, provas 8–11) e nos testes da action e do serviço.
+
+**Cada mudança pede um código novo do autenticador.** O mesmo código de 6 dígitos não serve para a disponibilidade
+e, logo depois, para a clínica: o serviço recusa o reuso ("Este código do autenticador já foi usado"). Espere o
+próximo código (até 30 s) entre um passo e outro.
+
+### Ordem do dia da ativação (os 11 passos)
+
+| # | Passo | Onde |
+| --- | --- | --- |
+| 1 | Pré-voo: monitor com saída 0 na véspera e no dia | §2 |
+| 2 | Identificação da clínica aprovada pelo fundador | §8 e evidência privada |
+| 3 | Confirmação do escopo: uma clínica, envio manual, sem faturamento real | §1 itens 1, 8 e 13 |
+| 4 | TOTP: código novo a cada mudança | este §0 |
+| 5 | Justificativa: o motivo com a referência da autorização | §3 |
+| 6 | Ativação: disponibilidade e, depois, a clínica | §3 |
+| 7 | Auditoria: `super_admin_actions` e trilha da clínica | §4 |
+| 8 | Verificação de acesso na piloto e fora dela | §4 |
+| 9 | Contenção das integrações externas | §5 |
+| 10 | Reversão, se preciso | §6 |
+| 11 | Início do monitoramento: T0 abre a P15.9 | `monitoramento-p15-9.md` |
 
 ## 2. Leitura de prontidão (agente, só leitura: véspera e dia)
 
@@ -52,8 +88,9 @@ Saída 0 nas duas leituras. Qualquer `critical` ou `alert`: não ativar.
 - **Na piloto:** owner e gestor abrem `/convenios` sem o aviso "não está habilitado". A recepção e a médica veem o que
   a matriz I.2 dá a cada papel.
 - **Fora da piloto:** o monitor com `--clinic <piloto>` mostra `clinicsEnabledOtherThanPilot = 0`.
-- **Trilha:** `super_admin_actions` com `health_insurance.module.enable` e a trilha da piloto com
-  `health_insurance.module.enabled_by_platform`, com autor e motivo. O monitor conta isso em `periodo.trilha_*`.
+- **Trilha:** `super_admin_actions` com `health_insurance.availability.enable` e `health_insurance.module.enable`,
+  cada uma com autor, motivo, `before`/`after`/`changed` e `step_up_ref` (referência do código, nunca o código), e a
+  trilha da piloto com `health_insurance.module.enabled_by_platform`. O monitor conta isso em `periodo.trilha_*`.
 
 ## 5. Isolamento e ausência de intercâmbio externo (T0 + 15 min e diariamente)
 
@@ -90,7 +127,8 @@ console, §4 e §5 conferidos em T0 + 15 min e monitor com saída 0.
 | Campo | Valor |
 | --- | --- |
 | Autorização do fundador (data e texto) | — |
-| Clínica piloto | — |
+| Participação voluntária combinada com a clínica (data, forma; sem dado pessoal aqui) | — |
+| Clínica piloto | — (só a referência da evidência privada: o repositório é público) |
 | T0 (UTC) | — |
 | Executado por | — |
 | Monitor véspera / T0 + 15 min | — |

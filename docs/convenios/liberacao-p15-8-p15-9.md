@@ -46,6 +46,10 @@ Reconfirmado só com leitura às 10:11–10:14Z: o domínio continua no `dpl_HQb
 Production novo, `main` em `48a38a94`, ledger 175, RLS em 166/166 tabelas, 0 locks em espera, e 0 linhas 5xx, de erro
 ou de aviso nos logs da Vercel desde a promoção.
 
+**Publicação do interruptor (01/12, tarde; GO do PR #80):** `publicacao-pr80-20261201.md`. Production em
+`d3801139` (`dpl_AVow…`, 13:49:10Z), sem migration; interruptor publicado e **desligado**; nenhuma clínica ligada. A
+clínica piloto é escolhida pelo fundador; a ativação segue não autorizada.
+
 **Pós-release (01/12, manhã; GO de estabilização):**
 - estabilidade de 09:51 a 10:44Z sem erro e TISS inerte em 10 cenários: `pos-release-estabilizacao-20261201.md`;
 - procedimento exato da ativação do piloto: `ativacao-piloto-p15-8.md`. **Não executado**; exige o interruptor de

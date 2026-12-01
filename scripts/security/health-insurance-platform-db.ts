@@ -11,7 +11,14 @@
  *      caminho direto; nada muda;
  *   5. ligar clínica que nunca configurou Convênios cria a linha ligada com autor e data; clínica
  *      inexistente é recusada;
- *   6. paginação da lista (limite e continuação por id).
+ *   6. paginação da lista (limite e continuação por id);
+ *   7. detalhe de uma clínica igual ao da lista;
+ *   8. disponibilidade comercial (P15.8): ausente = indisponível; ligar grava `true` com autor; repetir não grava;
+ *      desligar grava `false` e informa as clínicas que seguem ligadas, sem desligar nenhuma.
+ *   9. tentativas simultâneas com a linha ausente: o lock da chave serializa; só uma muda; os dois registros em
+ *      `super_admin_actions` trazem responsável, motivo e estado anterior/posterior verdadeiros;
+ *  10. TOTP reutilizado: a referência já usada pelo mesmo super admin é recusada, em série e na corrida;
+ *  11. falha fechada: sem o registro em `super_admin_actions`, a mudança da flag é desfeita; reversão registrada.
  *
  *   SECURITY_PG_BIN=... PORT=55559 NODE_OPTIONS=--conditions=react-server \
  *     npx tsx scripts/security/health-insurance-platform-db.ts
@@ -37,6 +44,8 @@ process.env.CRYPTO_LOOKUP_SALT = Buffer.alloc(32, 9).toString('base64');
 
 const { dbAdmin } = await import('../../src/lib/db');
 const platform = await import('../../src/contexts/health-insurance/platform');
+const superAdmin = await import('../../src/lib/audit/super-admin');
+const stepUp = await import('../../src/lib/auth/step-up-replay');
 const auths = await import('../../src/contexts/health-insurance/internal/authorizations');
 const { loadXmllintValidator } = await import('../../src/contexts/health-insurance/tiss/xml/xsd-validator');
 const { loadHiFixtures } = await import('./hi-fixtures');
@@ -158,8 +167,128 @@ try {
   assert.equal(await dbAdmin.transaction((tx) => platform.readConveniosModuleStateTx(tx, randomUUID())), null);
   pass('detalhe de uma clínica (tela do console): mesmo estado da lista; clínica inexistente devolve null');
 
-  console.log(`\n${passed}/7 provas do interruptor de Convênios pela plataforma (P1.13).`);
-  assert.equal(passed, 7);
+  // 8. Disponibilidade comercial (P15.8): grava só quando muda, com autor; desligar não desliga clínica.
+  const avail = (available: boolean) =>
+    dbAdmin.transaction((tx) => platform.setConveniosAvailabilityTx(tx, { available, actorUserId: ADMIN }));
+  const flag = async () =>
+    (await sql`select value, updated_by::text as by from public.platform_settings where key = 'convenios.available'`)[0] ?? null;
+  const enabledCount = async () => Number((await sql`select count(*)::int n from public.hi_clinic_settings where enabled`)[0]!.n);
+  assert.equal(await flag(), null, 'ausente por padrão');
+  const enabledNow = await enabledCount();
+  assert.ok(enabledNow > 0, 'há clínicas ligadas no cenário');
+  assert.deepEqual(await avail(true), { available: true, previous: false, changed: true, clinicsEnabled: enabledNow });
+  assert.deepEqual({ ...(await flag()) }, { value: true, by: ADMIN });
+  assert.deepEqual(await avail(true), { available: true, previous: true, changed: false, clinicsEnabled: enabledNow });
+  assert.deepEqual(await avail(false), { available: false, previous: true, changed: true, clinicsEnabled: enabledNow });
+  assert.deepEqual({ ...(await flag()) }, { value: false, by: ADMIN });
+  assert.equal(await enabledCount(), enabledNow, 'nenhuma clínica foi desligada');
+  pass('disponibilidade comercial: ausente = indisponível; ligar grava true com autor; repetir não grava; desligar grava false e não desliga nenhuma clínica');
+
+  // Composição do console (a mesma de `setConveniosAvailability`, sem a sessão): reserva do código TOTP, mudança e
+  // registro em super_admin_actions com estado anterior e posterior, tudo numa transação.
+  const ADMIN2 = randomUUID();
+  const ref = (c: string) => c.repeat(40);
+  const optsFor = (available: boolean, stepUpRef: string) => ({
+    action: available ? 'health_insurance.availability.enable' : 'health_insurance.availability.disable',
+    targetClinicId: null,
+    payload: { key: 'convenios.available', available, reason: 'prova sintética do console', step_up_ref: stepUpRef },
+    resultPayload: (r: { previous: boolean; available: boolean; changed: boolean }) => ({
+      before: r.previous,
+      after: r.available,
+      changed: r.changed,
+    }),
+    requestContext: rc,
+  });
+  const change = (admin: string, available: boolean, stepUpRef: string, hold?: Promise<void>) =>
+    dbAdmin.transaction(async (tx) => {
+      await stepUp.claimStepUpTx(tx, { userId: admin, ref: stepUpRef });
+      const r = await platform.setConveniosAvailabilityTx(tx, { available, actorUserId: admin });
+      await superAdmin.recordSuperAdminActionTx(tx, admin, optsFor(available, stepUpRef), r);
+      if (hold) await hold;
+      return r;
+    });
+  const actions = () =>
+    sql`select super_admin_id::text as admin, action, payload from public.super_admin_actions
+         where action like 'health_insurance.availability.%' order by created_at, id`;
+  const advisoryWaiters = async () =>
+    Number((await sql`select count(*)::int n from pg_locks where locktype = 'advisory' and not granted`)[0]!.n);
+  const waitFor = async (cond: () => Promise<boolean>) => {
+    for (let i = 0; i < 100; i += 1) {
+      if (await cond()) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error('condição não alcançada em 5 s');
+  };
+
+  // 9. Tentativas simultâneas com a linha AUSENTE (onde o FOR UPDATE sozinho não trava nada): a segunda transação
+  //    espera o lock da chave e lê o estado gravado pela primeira; só uma muda, e os dois registros dizem a verdade.
+  await sql`delete from public.platform_settings where key = 'convenios.available'`;
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const advisoryHeld = async () =>
+    Number((await sql`select count(*)::int n from pg_locks where locktype = 'advisory' and granted`)[0]!.n);
+  const baseLocks = await advisoryHeld();
+  const firstChange = change(ADMIN, true, ref('1'), gate);
+  await waitFor(async () => (await advisoryHeld()) >= baseLocks + 2); // lock do super admin + lock da chave
+  const secondChange = change(ADMIN2, true, ref('2'));
+  await waitFor(async () => (await advisoryWaiters()) >= 1);
+  release();
+  const [r1, r2] = await Promise.all([firstChange, secondChange]);
+  assert.deepEqual({ ...r1, clinicsEnabled: 0 }, { available: true, previous: false, changed: true, clinicsEnabled: 0 });
+  assert.deepEqual({ ...r2, clinicsEnabled: 0 }, { available: true, previous: true, changed: false, clinicsEnabled: 0 });
+  assert.deepEqual({ ...(await flag()) }, { value: true, by: ADMIN });
+  const concurrent = await actions();
+  assert.equal(concurrent.length, 2);
+  assert.deepEqual(
+    concurrent.map((a) => ({ admin: a.admin, before: a.payload.before, after: a.payload.after, changed: a.payload.changed })),
+    [
+      { admin: ADMIN, before: false, after: true, changed: true },
+      { admin: ADMIN2, before: true, after: true, changed: false },
+    ],
+  );
+  assert.equal(concurrent[0]!.payload.reason, 'prova sintética do console');
+  assert.equal(concurrent[0]!.payload.step_up_ref, ref('1'));
+  pass('tentativas simultâneas: a segunda espera o lock da chave e lê o estado da primeira; só uma muda; os dois registros trazem responsável, motivo e estado anterior/posterior verdadeiros');
+
+  // 10. TOTP reutilizado: a mesma referência do mesmo super admin é recusada (em série e em paralelo); a flag não muda.
+  await assert.rejects(change(ADMIN, false, ref('1')), (e: unknown) => e instanceof stepUp.StepUpReplayError);
+  assert.deepEqual({ ...(await flag()) }, { value: true, by: ADMIN }, 'replay em série não mudou nada');
+  let release2!: () => void;
+  const gate2 = new Promise<void>((r) => (release2 = r));
+  const okFirst = change(ADMIN, false, ref('3'), gate2);
+  await waitFor(async () => (await advisoryHeld()) >= baseLocks + 2);
+  const replayed = change(ADMIN, true, ref('3'));
+  await waitFor(async () => (await advisoryWaiters()) >= 1);
+  release2();
+  const [okResult, replayResult] = await Promise.allSettled([okFirst, replayed]);
+  assert.equal(okResult.status, 'fulfilled');
+  assert.equal(replayResult.status, 'rejected');
+  assert.ok((replayResult as PromiseRejectedResult).reason instanceof stepUp.StepUpReplayError);
+  assert.deepEqual({ ...(await flag()) }, { value: false, by: ADMIN }, 'só a primeira (desligar) valeu');
+  assert.equal((await actions()).length, 3, 'nenhum registro da tentativa recusada');
+  pass('TOTP reutilizado: a referência já usada é recusada em série e na corrida (a segunda espera o lock do super admin e vê a primeira); a flag e a trilha só refletem a mudança válida');
+
+  // 11. Falha fechada: se o registro em super_admin_actions falha, a mudança da flag é desfeita (nada fica sem trilha).
+  const before11 = await flag();
+  const rows11 = (await actions()).length;
+  await assert.rejects(
+    dbAdmin.transaction(async (tx) => {
+      await stepUp.claimStepUpTx(tx, { userId: ADMIN, ref: ref('4') });
+      const r = await platform.setConveniosAvailabilityTx(tx, { available: true, actorUserId: ADMIN });
+      assert.equal(r.changed, true, 'a mudança chegou a ser feita dentro da transação');
+      await superAdmin.recordSuperAdminActionTx(tx, 'não-é-uuid', optsFor(true, ref('4')), r);
+    }),
+  );
+  assert.deepEqual({ ...(await flag()) }, { ...before11 }, 'flag intacta depois da falha da auditoria');
+  assert.equal((await actions()).length, rows11);
+  // Reversão controlada depois da falha: a mesma operação, com registro, funciona e é desfeita do mesmo jeito.
+  assert.equal((await change(ADMIN, true, ref('5'))).changed, true);
+  assert.equal((await change(ADMIN, false, ref('6'))).changed, true);
+  assert.deepEqual({ ...(await flag()) }, { value: false, by: ADMIN });
+  pass('falha fechada: sem o registro em super_admin_actions a flag não muda; reversão (ligar e desligar) segue registrada');
+
+  console.log(`\n${passed}/11 provas do interruptor de Convênios pela plataforma (P1.13 e P15.8).`);
+  assert.equal(passed, 11);
 } finally {
   await cluster.stop();
 }

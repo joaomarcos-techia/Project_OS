@@ -1,0 +1,85 @@
+{
+ "lido_em": "2026-12-01T14:03:52.522Z",
+ "desde": "2026-12-01T13:49:10Z",
+ "ledger": {
+  "linhas": 175,
+  "ultima": "1796332973857"
+ },
+ "flags": [],
+ "convenios": {
+  "flag_linhas": 0,
+  "modulo_linhas": 0,
+  "modulo_ligado": 0,
+  "guias": 0,
+  "lotes": 0,
+  "documentos_usuario": 0
+ },
+ "acoes_convenios_desde": [],
+ "acoes_super_admin_desde": 0,
+ "heartbeats_desde": [
+  {
+   "job": "financial-reconcile",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 14:00:07.286218+00"
+  },
+  {
+   "job": "outbox",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 14:03:28.336952+00"
+  },
+  {
+   "job": "payments-deposit",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 14:00:18.338508+00"
+  },
+  {
+   "job": "proactive-deposit-link",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 14:00:03.227928+00"
+  },
+  {
+   "job": "proactive-dunning",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 14:00:12.709647+00"
+  },
+  {
+   "job": "proactive-followup",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 14:00:32.374585+00"
+  },
+  {
+   "job": "proactive-remainder-link",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 14:00:46.852539+00"
+  },
+  {
+   "job": "proactive-reminders",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 14:00:10.527552+00"
+  },
+  {
+   "job": "proactive-waitlist",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 14:00:17.42891+00"
+  },
+  {
+   "job": "signup-sessions-cleanup",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 14:00:19.23016+00"
+  }
+ ],
+ "fin": {
+  "assinaturas": 6,
+  "invoices": 18,
+  "lancamentos": 59,
+  "perfis": 9,
+  "assinaturas_alteradas_desde": 0,
+  "invoices_alteradas_desde": 0
+ },
+ "outbox": {
+  "pendentes_velhos": 0,
+  "falhas_desde": 0,
+  "processados_desde": 30
+ },
+ "locks_esperando": 0
+}
