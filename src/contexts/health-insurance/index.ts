@@ -16,15 +16,18 @@ export {
 } from './schema';
 // P1.13 — interruptor por clínica e disponibilidade comercial no console da plataforma (super admin com AAL2).
 export {
+  CONVENIOS_AVAILABILITY_KEY,
   ConveniosPlatformError,
   listConveniosModuleStates,
   readConveniosModuleState,
   readOwnPlatformStaffDocument,
   registerOwnPlatformStaffDocument,
+  setConveniosAvailability,
   setConveniosModuleForClinic,
   UserDocumentError,
   type ConveniosModuleState,
   type ConveniosPlatformErrorCode,
+  type SetConveniosAvailabilityResult,
   type SetConveniosModuleResult,
 } from './platform';
 // P6.6/P12.6 — manutenção de Convênios no fim do cron financial-reconcile (vencimento das
