@@ -12,6 +12,12 @@ import { z } from 'zod';
 import { buildRequestContext } from '@/lib/audit/request-context';
 import { superAdminAction } from '@/lib/audit/super-admin';
 import { challengeAndVerify, listFactors } from '@/lib/auth/mfa';
+import {
+  claimStepUpTx,
+  STEP_UP_REF_FIELD,
+  StepUpReplayError,
+  stepUpReference,
+} from '@/lib/auth/step-up-replay';
 import { createServerClient } from '@/lib/auth/supabase-server';
 import { requireUser } from '@/lib/auth/tenant-context';
 import { assertImpersonationRuntimeReady } from '@/lib/env';
@@ -27,7 +33,8 @@ export type ImpersonateState = { error: string | null };
 
 /**
  * Inicia impersonate (OR-I1..I3). MFA OBRIGATÓRIO a cada impersonate (step-up):
- * o TOTP é verificado AQUI, inline (não há bounce para /login/mfa). Form action
+ * o TOTP é verificado AQUI, inline (não há bounce para /login/mfa), e o MESMO código não abre um segundo impersonate
+ * (o Supabase aceita o código de novo num challenge novo; `claimStepUpTx` recusa na transação da sessão). Form action
  * (useActionState): devolve { error } p/ o formulário mostrar; em sucesso cria a
  * sessão + log e entra na clínica.
  */
@@ -59,24 +66,33 @@ export async function startImpersonationAction(
     return { error: e instanceof Error ? e.message : 'Código inválido.' };
   }
 
-  // TOTP ok → cria a sessão + log impersonate_start (atômico) e seta o cookie.
+  // TOTP ok → reserva o código, cria a sessão + log impersonate_start (atômico) e seta o cookie.
   const user = await requireUser();
+  const ref = stepUpReference({ userId: user.userId, factorId: verified.id, code });
   const rc = buildRequestContext(await headers());
-  const impersonationId = await superAdminAction(
-    {
-      action: 'impersonate_start',
-      targetClinicId: clinic.data,
-      payload: { clinicId: clinic.data },
-      requestContext: rc,
-    },
-    (tx) =>
-      createImpersonationSessionTx(tx, {
-        superAdminId: user.userId,
-        clinicId: clinic.data,
-        ip: rc.ip,
-        userAgent: rc.userAgent,
-      }),
-  );
+  let impersonationId: string;
+  try {
+    impersonationId = await superAdminAction(
+      {
+        action: 'impersonate_start',
+        targetClinicId: clinic.data,
+        payload: { clinicId: clinic.data, [STEP_UP_REF_FIELD]: ref },
+        requestContext: rc,
+      },
+      async (tx) => {
+        await claimStepUpTx(tx, { userId: user.userId, ref });
+        return createImpersonationSessionTx(tx, {
+          superAdminId: user.userId,
+          clinicId: clinic.data,
+          ip: rc.ip,
+          userAgent: rc.userAgent,
+        });
+      },
+    );
+  } catch (e) {
+    if (e instanceof StepUpReplayError) return { error: e.message };
+    throw e;
+  }
 
   await setImpersonationCookie(impersonationId);
   redirect('/dashboard');

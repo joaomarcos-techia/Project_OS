@@ -5,6 +5,12 @@ import { revalidatePath } from 'next/cache';
 import { buildRequestContext } from '@/lib/audit/request-context';
 import { superAdminAction } from '@/lib/audit/super-admin';
 import { challengeAndVerify, listFactors } from '@/lib/auth/mfa';
+import {
+  claimStepUpTx,
+  STEP_UP_REF_FIELD,
+  StepUpReplayError,
+  stepUpReference,
+} from '@/lib/auth/step-up-replay';
 import { requireUser } from '@/lib/auth/tenant-context';
 import { createServerClient } from '@/lib/auth/supabase-server';
 import { captureBackgroundError } from '@/lib/observability/capture';
@@ -34,16 +40,21 @@ export async function replayAbacatePayReviewAction(
   const code = String(form.get('code') ?? '').trim();
   if (!parsed.success || !/^\d{6}$/.test(code))
     return { error: 'Confira os dados e informe os 6 dígitos do autenticador.' };
+  let factorId: string;
   try {
     const supabase = await createServerClient({ cookieWrites: 'required' });
     const factor = (await listFactors(supabase)).find((f) => f.status === 'verified');
     if (!factor)
       return { error: 'Configure um autenticador antes de autorizar o reprocessamento.' };
     await challengeAndVerify(supabase, factor.id, code);
+    factorId = factor.id;
   } catch {
     return { error: 'Não foi possível confirmar o autenticador. Tente um código atual.' };
   }
   const actor = await requireUser();
+  // Cada autorização pede um código novo: o mesmo código (aceito de novo pelo Supabase num challenge novo) é
+  // recusado na transação da autorização, antes de qualquer gravação.
+  const ref = stepUpReference({ userId: actor.userId, factorId, code });
   try {
     await superAdminAction(
       {
@@ -54,12 +65,17 @@ export async function replayAbacatePayReviewAction(
           eventId: parsed.data.eventId,
           reason: parsed.data.reason,
           evidenceReference: parsed.data.evidenceReference,
+          [STEP_UP_REF_FIELD]: ref,
         },
         requestContext: buildRequestContext(await headers()),
       },
-      (tx) => authorizeAbacatePayReplayTx(tx, parsed.data, actor.userId),
+      async (tx) => {
+        await claimStepUpTx(tx, { userId: actor.userId, ref });
+        return authorizeAbacatePayReplayTx(tx, parsed.data, actor.userId);
+      },
     );
   } catch (error) {
+    if (error instanceof StepUpReplayError) return { error: error.message };
     if (error instanceof AbacatePayReviewError)
       return {
         error:
