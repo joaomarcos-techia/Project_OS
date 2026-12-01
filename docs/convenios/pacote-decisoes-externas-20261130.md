@@ -592,6 +592,25 @@ operador antes do GO.
 > transação única com limites de lock e tempo e têm reversão por código. Exijo o pré-voo só de leitura no dia, com o
 > backup físico do dia COMPLETED, e a máquina do operador definida. A aceitação não vale para nenhuma outra migration."
 
+## 7.1 Decisão registrada (fundador, 30/11/2026)
+
+**BACKUP DECISION: B2 APPROVED BY FOUNDER — 30/11/2026.**
+**PHYSICAL RESTORE: NOT VERIFIED.**
+**RESIDUAL RISK: EXPRESSLY ACCEPTED FOR MIGRATIONS 0169–0174 ONLY.**
+
+- **Fonte:** manifestação expressa do fundador no prompt "GO MESTRE EXECUTIVO — LIBERAÇÃO TÉCNICA EM PRODUCTION", de
+  30/11/2026. Não há assinatura manuscrita ou digital, e nenhuma foi criada em nome dele.
+- **Não vale** para nenhuma migration futura.
+- **Como o migrador aplica:**
+  - o `db:migrate:prod` mantém o dump cifrado local como padrão;
+  - a única exceção é o modo `PROD_MIGRATION_BACKUP_MODE=managed-b2-0169-0174` (`scripts/prod-migration-target.ts`,
+    `decideBackupMode`), que só aceita exatamente 0169–0174 pendentes e o instante de um backup físico gerenciado
+    COMPLETED de até 36 h (`PROD_MANAGED_BACKUP_CONFIRMED_AT`);
+  - motivo: a máquina do operador não pode receber dump da Production (decisão de 15/11), como no release comercial
+    de 29/11.
+- **Condições do fundador antes da DDL (15):** conferidas no pré-voo registrado em
+  `evidence/local-2026-12-01/release-tiss/`.
+
 ---
 
 ## 8. Release TISS em etapas controladas (30/11, noite)

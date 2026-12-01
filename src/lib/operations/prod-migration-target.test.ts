@@ -62,3 +62,67 @@ describe('db:migrate:prod — alvo declarado e GO do release TISS', () => {
     expect(() => parseExpectTo(['--expect-to'])).toThrow(/tag do journal/u);
   });
 });
+
+describe('db:migrate:prod — backup B2 do release TISS 0169–0174 (decisão do fundador de 30/11)', () => {
+  // `decideBackupMode` vem do mesmo módulo; importado aqui para não mexer no import do topo.
+  const load = () => import('../../../scripts/prod-migration-target');
+  const release = [
+    { idx: 169, tag: '0169_hi_historical_coverages' },
+    { idx: 170, tag: '0170_auth_password_history' },
+    { idx: 171, tag: '0171_audit_trails_append_only' },
+    { idx: 172, tag: '0172_super_admin_actions_append_only' },
+    { idx: 173, tag: '0173_user_identity_documents' },
+    { idx: 174, tag: '0174_hi_gloss_appeal_answer_date' },
+  ];
+  const AT = new Date('2026-12-01T09:00:00Z');
+
+  it('sem a variável de modo, o dump local continua obrigatório (padrão)', async () => {
+    const { decideBackupMode } = await load();
+    expect(decideBackupMode({}, release, AT)).toEqual({ mode: 'local-dump' });
+  });
+
+  it('B2 com exatamente 0169–0174 e backup confirmado de até 36 h: sem dump local', async () => {
+    const { decideBackupMode } = await load();
+    expect(
+      decideBackupMode(
+        { PROD_MIGRATION_BACKUP_MODE: 'managed-b2-0169-0174', PROD_MANAGED_BACKUP_CONFIRMED_AT: '2026-11-30T09:13:24Z' },
+        release,
+        AT,
+      ),
+    ).toEqual({ mode: 'managed-b2', managedBackupAt: '2026-11-30T09:13:24.000Z' });
+  });
+
+  it('B2 nunca vale para outra lista de pendentes (migration futura não herda a aceitação)', async () => {
+    const { decideBackupMode } = await load();
+    const env = { PROD_MIGRATION_BACKUP_MODE: 'managed-b2-0169-0174', PROD_MANAGED_BACKUP_CONFIRMED_AT: '2026-11-30T09:13:24Z' };
+    expect(() => decideBackupMode(env, [...release, { idx: 175, tag: '0175_future' }], AT)).toThrow(/exatamente 0169–0174/u);
+    expect(() => decideBackupMode(env, release.slice(2), AT)).toThrow(/exatamente 0169–0174/u);
+    expect(() => decideBackupMode(env, [], AT)).toThrow(/exatamente 0169–0174/u);
+  });
+
+  it('B2 exige o instante do backup gerenciado confirmado, com até 36 h e não no futuro', async () => {
+    const { decideBackupMode } = await load();
+    const mode = { PROD_MIGRATION_BACKUP_MODE: 'managed-b2-0169-0174' };
+    expect(() => decideBackupMode(mode, release, AT)).toThrow(/CONFIRMED_AT/u);
+    expect(() => decideBackupMode({ ...mode, PROD_MANAGED_BACKUP_CONFIRMED_AT: 'ontem' }, release, AT)).toThrow(/CONFIRMED_AT/u);
+    expect(() => decideBackupMode({ ...mode, PROD_MANAGED_BACKUP_CONFIRMED_AT: '2026-11-29T09:13:24Z' }, release, AT)).toThrow(/36 h/u);
+    expect(() => decideBackupMode({ ...mode, PROD_MANAGED_BACKUP_CONFIRMED_AT: '2026-12-01T10:00:00Z' }, release, AT)).toThrow(/36 h/u);
+  });
+
+  it('valor de modo desconhecido recusa (nenhum "true", "1" ou "skip")', async () => {
+    const { decideBackupMode } = await load();
+    for (const v of ['true', '1', 'skip', 'managed']) {
+      expect(() => decideBackupMode({ PROD_MIGRATION_BACKUP_MODE: v }, release, AT)).toThrow(/desconhecido/u);
+    }
+  });
+
+  it('o migrador decide o modo antes de qualquer escrita e de novo dentro do lock; o dump segue o padrão', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync('scripts/db-migrate-prod.ts', 'utf8');
+    const decide = src.indexOf('const backup = decideBackupMode(');
+    expect(decide).toBeGreaterThan(0);
+    expect(decide).toBeLessThan(src.indexOf('takeEncryptedProdBackup(migrateUrl'));
+    expect(src).toMatch(/if \(backup\.mode === 'local-dump'\) assertPgDump\(\);/u);
+    expect(src).toMatch(/decideBackupMode\(process\.env, entries\(pendingInLock\), new Date\(\)\)\.mode !== backup\.mode/u);
+  });
+});

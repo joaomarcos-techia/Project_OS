@@ -23,7 +23,9 @@ observação de Production.
 - **DEV em 0174 (30/11 21:43Z):** pré-voo 5/5, backup proporcional 5/5, ensaio a seco (pendentes exatamente 0173 e 0174),
   173 → 175 em 7,3 s sem espera por lock. Pós-voo: hashes, objetos, RLS forçada sem política, papéis de aplicação
   sem acesso, contagens iguais, CPF em claro recusado e resposta no futuro recusada (`dev-0173-0174/`).
-- **Backup:** decisão B (`pacote-decisoes-externas-20261130.md` §7). Etapas A–D no §8 do mesmo pacote.
+- **Backup:** **B2 aprovada pelo fundador em 30/11/2026** (`pacote-decisoes-externas-20261130.md` §7.1): restauração física
+  não verificada, risco aceito só para 0169–0174. Modo do migrador: `PROD_MIGRATION_BACKUP_MODE=managed-b2-0169-0174`.
+  Etapas A–D no §8 do mesmo pacote.
 - **Domínio mudou às 18:12Z (frente comercial):** `app.qoro.dev` está em `dpl_2x5E9jGY…` (`613fa7e6` = `dc094dcf`
   + 3 commits de UI comercial), **sem código TISS**. A reversão de código do release passa a ser promover de volta
   esse deployment (ou o que estiver no domínio no dia, lido pelo alias).
