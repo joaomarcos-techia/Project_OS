@@ -30,7 +30,7 @@ export default async function PlatformDocumentPage() {
         {installed ? (
           <div className="flex flex-col gap-4">
             {/* S6-A: aviso de coleta ANTES do campo. */}
-            <CpfCollectionNotice audience="self" id="cpf-aviso-suporte" />
+            <CpfCollectionNotice audience="self" id="cpf-aviso-suporte" headingLevel="h2" />
             <PlatformDocumentForm masked={masked} />
           </div>
         ) : (

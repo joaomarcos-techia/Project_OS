@@ -37,6 +37,9 @@ describe.each(['member', 'self'] as const)('aviso de coleta do CPF (%s)', (audie
     expect(text).toMatch(/2 dígitos verificadores/u);
     expect(text).toMatch(/não é enviado às operadoras/u);
     expect(text).toMatch(/art\. 18 da LGPD/u);
+    // Igual à Política: o código de verificação não é o CPF nem anonimiza.
+    expect(text).toMatch(/não é o CPF e não o torna anônimo/u);
+    expect(text).not.toMatch(/\bhash\b/iu);
     expect(text).toMatch(/não opera Convênios/u);
     // Nenhum número de CPF de exemplo que pareça real.
     expect(text).not.toMatch(/\d{3}\.\d{3}\.\d{3}-\d{2}/u);
@@ -44,14 +47,22 @@ describe.each(['member', 'self'] as const)('aviso de coleta do CPF (%s)', (audie
 });
 
 describe('diferenças entre quem registra pelos outros e quem registra o próprio', () => {
-  it('member: só quem não tem conselho; profissional pelo conselho; paciente continua opcional; pede informar a pessoa', () => {
+  it('member: só quem não tem conselho; profissional pelo conselho; não fala pelo CPF de paciente; pede informar a pessoa', () => {
     render(<CpfCollectionNotice audience="member" id="m" />);
     const items = Object.fromEntries(cpfNoticeItems('member').map((i) => [i.key, i.body]));
     expect(items.who).toMatch(/SEM registro em conselho/u);
     expect(items.alternative).toMatch(/conselho, número e UF/u);
-    expect(items.alternative).toMatch(/pacientes não muda: continua opcional/u);
+    // O CPF do paciente é obrigatório no cadastro de pacientes (regra própria): o aviso não pode dizer que é opcional.
+    expect(items.alternative).toMatch(/não trata do CPF dos pacientes/u);
+    expect(JSON.stringify(cpfNoticeItems('member'))).not.toMatch(/opcional/u);
     expect(items.rights).toMatch(/clínica é a controladora/u);
     expect(screen.getByText(/informe a pessoa/iu)).toBeTruthy();
+  });
+
+  it('título no nível pedido pela página e link que avisa a nova aba', () => {
+    render(<CpfCollectionNotice audience="self" id="h" headingLevel="h2" />);
+    expect(screen.getByRole('heading', { level: 2, name: /antes de registrar o seu cpf/iu })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /abre em outra aba/iu })).toBeTruthy();
   });
 
   it('self: o suporte registra o próprio CPF; sem instrução de informar terceiros', () => {

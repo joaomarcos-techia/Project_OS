@@ -7,7 +7,8 @@
  * Texto TÉCNICO, conferido contra o código (onde o CPF é pedido, o que depende dele, como é guardado, quem vê) e contra
  * a Política de Privacidade publicada (clínica controladora, Qoro operador, direitos do art. 18). Revisão jurídica
  * PENDENTE (B6): não declara base legal nem traz caixa de consentimento, porque o tratamento não depende de
- * consentimento e a base legal é decisão jurídica ainda não tomada. Não altera o CPF de pacientes (continua opcional).
+ * consentimento e a base legal é decisão jurídica ainda não tomada. Não trata do CPF de pacientes, que tem regra
+ * própria no cadastro de pacientes (hoje obrigatório) e não muda aqui.
  *
  * Sem `'use client'` e sem estado: serve a Server e Client Components.
  */
@@ -29,7 +30,7 @@ export function cpfNoticeItems(audience: CpfNoticeAudience): NoticeItem[] {
       : 'Só para a equipe de suporte do Qoro que entra nas clínicas que tratam dados do Padrão TISS. Cada pessoa registra o próprio CPF.';
   const alternative =
     audience === 'member'
-      ? 'Profissional de saúde é identificado pelo conselho, número e UF do perfil TISS (seção "Perfil TISS dos profissionais"): para ele o CPF não é pedido. O CPF dos pacientes não muda: continua opcional.'
+      ? 'Profissional de saúde é identificado pelo conselho, número e UF do perfil TISS (seção "Perfil TISS dos profissionais"): para ele o CPF não é pedido. Este aviso não trata do CPF dos pacientes, que segue a regra do cadastro de pacientes e não muda aqui.'
       : 'Quem tem registro em conselho profissional e atua como profissional de saúde numa clínica é identificado por ele no perfil TISS daquela clínica, não por este cadastro.';
   const who_sees =
     audience === 'member'
@@ -54,7 +55,7 @@ export function cpfNoticeItems(audience: CpfNoticeAudience): NoticeItem[] {
     {
       key: 'protection',
       title: 'Como é protegido',
-      body: 'Guardado cifrado, com a chave da clínica (ou da plataforma, no caso do suporte). A busca usa um código próprio de cada clínica, que não permite cruzar a mesma pessoa entre clínicas, e impede que um CPF identifique dois usuários da mesma clínica. Não vai para registros de atividade, trilha de auditoria, endereços de página, mensagens de erro ou monitoramento, não é enviado às operadoras e não é usado como identificador público.',
+      body: 'Guardado cifrado, com a chave da clínica (ou da plataforma, no caso do suporte). Para impedir que um CPF identifique dois usuários da mesma clínica, o sistema compara um código de verificação próprio de cada clínica, que não permite cruzar a mesma pessoa entre clínicas; esse código não é o CPF e não o torna anônimo, serve só para comparar. Não vai para registros de atividade, trilha de auditoria, endereços de página, mensagens de erro ou monitoramento, não é enviado às operadoras e não é usado como identificador público.',
     },
     { key: 'access', title: 'Quem vê', body: who_sees },
     { key: 'alternative', title: 'Alternativa', body: alternative },
@@ -62,8 +63,18 @@ export function cpfNoticeItems(audience: CpfNoticeAudience): NoticeItem[] {
   ];
 }
 
-export function CpfCollectionNotice({ audience, id }: { audience: CpfNoticeAudience; id: string }) {
+export function CpfCollectionNotice({
+  audience,
+  id,
+  headingLevel = 'h3',
+}: {
+  audience: CpfNoticeAudience;
+  id: string;
+  /** Nível do título conforme a página (sem pular nível): h3 dentro de um card com h2; h2 numa página só com h1. */
+  headingLevel?: 'h2' | 'h3';
+}) {
   const headingId = `${id}-titulo`;
+  const Heading = headingLevel;
   return (
     <section
       aria-labelledby={headingId}
@@ -71,9 +82,9 @@ export function CpfCollectionNotice({ audience, id }: { audience: CpfNoticeAudie
       data-audience={audience}
       className="rounded-md border border-border bg-surface-inset p-(--sp-3) text-(length:--fs-sm)"
     >
-      <h3 id={headingId} className="mb-(--sp-2) font-medium">
+      <Heading id={headingId} className="mb-(--sp-2) font-medium">
         {audience === 'member' ? 'Antes de registrar um CPF' : 'Antes de registrar o seu CPF'}
-      </h3>
+      </Heading>
       <dl className="flex flex-col gap-(--sp-2)">
         {cpfNoticeItems(audience).map((item) => (
           <div key={item.key} data-notice-item={item.key}>
@@ -91,6 +102,7 @@ export function CpfCollectionNotice({ audience, id }: { audience: CpfNoticeAudie
       <p className="mt-(--sp-2)">
         <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" className="underline">
           Política de Privacidade do Qoro
+          <span className="sr-only"> (abre em outra aba)</span>
         </a>
       </p>
     </section>
