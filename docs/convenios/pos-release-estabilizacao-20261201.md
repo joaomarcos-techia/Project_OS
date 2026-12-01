@@ -136,7 +136,7 @@ Com os 8 itens conferidos e anotados com data e hora: **AUTHENTICATED PRODUCTION
 
 **Não fazer:** gravar a flag direto no banco. Isso contornaria a trilha da plataforma e o TOTP.
 
-**Correção (implementada em 01/12, em PR próprio: interruptor de disponibilidade no console):**
+**Correção (implementada em 01/12, PR #80: interruptor de disponibilidade no console):**
 - **onde:** `/admin/config` › Operação › Disponibilidade comercial;
 - **como:** ação própria com AAL2, TOTP a cada mudança, motivo e `super_admin_actions`, gravando só quando muda. A ação
   genérica de flags continua recusando a chave. Desligar a disponibilidade não desliga clínica nenhuma;
