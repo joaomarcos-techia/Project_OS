@@ -1,10 +1,50 @@
 # P15.8 e P15.9 — pacote de liberação do Convênios/TISS (28/11/2026)
 
-**Estado:** preparado, **não executado**. TISS em Production = **NO-GO**. P15.8 só vira PASS com a autorização de
+**Estado em 01/12/2026:** **release técnico executado**: 0169–0174 aplicadas na Production e código integrado promovido, com o
+TISS inerte (§0, registro de 01/12). **Ativação operacional para clientes: desligada.** Estado anterior, mantido como
+histórico: preparado, **não executado**. TISS em Production = **NO-GO**. P15.8 só vira PASS com a autorização de
 lançamento do fundador; P15.9 só depois da observação real em Production. Nada aqui usa dado sintético como se fosse
 observação de Production.
 
 ## 0. Estado em 30/11/2026 (substitui a tabela de pré-condições de 28/11, mantida abaixo como histórico)
+
+**Registro da execução — 01/12/2026, 09:47–10:05 UTC (GO mestre executivo do fundador, decisão de 30/11):**
+- **Banco:**
+  - Marco Civil ok antes de tudo (cron de 01/12 05:00 UTC rodou e não apagou nada dentro dos 186 dias);
+  - pré-voo só de leitura limpo e guarda de composição ok;
+  - `db:migrate:prod` da `main` `48a38a94` com `--expect-to 0174_hi_gloss_appeal_answer_date`,
+    `TISS_PRODUCTION_DDL_GO=release-tiss-2026-12-01` e backup B2 (backup gerenciado de 30/11 ~09:13 UTC, confirmado
+    pelo fundador);
+  - transação única de **10,7 s**, sem espera por lock e sem retry;
+  - **ledger 169 → 175**; pós-voo 17/17.
+- **Domínio:** promoção manual de `dpl_2x5E9jGY` (`613fa7e6`) para **`dpl_HQbJ9nA3` (`48a38a94`)** às 09:51:23Z; smoke
+  não destrutivo e travas comerciais conferidos.
+- **Evidência:** `evidence/local-2026-12-01/release-tiss/README.md`.
+- **P15.8 continua PARTIAL:** o critério original inclui a "ativação controlada por flag numa clínica piloto", que não
+  foi autorizada. **P15.9 continua PARTIAL:** monitoramento de 7 dias depois da ativação, com dado real.
+
+**Encerramento formal do release técnico (GO de estabilização do fundador, 01/12/2026):**
+
+| Item | Registro |
+| --- | --- |
+| GO | "GO mestre executivo — liberação técnica em Production", decisão do fundador de 30/11/2026; GO da data efetiva `release-tiss-2026-12-01` |
+| Código | `main` `48a38a94` (PR #77 sobre o #75); domínio `dpl_2x5E9jGYsyiiJ3CoCUqaXX31B4pZ` (`613fa7e6`) → `dpl_HQbJ9nA3VyD2JrKdQZjaj8aPimX8` (`48a38a94`) às 09:51:23Z, promoção manual, `autoAssignCustomDomains=false` |
+| Banco | ledger **169 → 175**; 0169 `522a4b5b`, 0170 `f1f127fc`, 0171 `db0aaf0c`, 0172 `76ae66a4`, 0173 `e09eddcb`, 0174 `0a565853` (sha-256 dos arquivos = hash no ledger) |
+| Execução | uma transação, 10.677 ms; 0 sessões esperando lock (34 amostras); `lock_timeout` 3 s, `statement_timeout` 1 min, `idle_in_transaction_session_timeout` 30 s, `transaction_timeout` 2 min; sem retry |
+| Verificação | pré-voo limpo e 5/5; pós-voo **17/17** (hashes, objetos, RLS, privilégios, verificador único das duas trilhas, contagens financeiras e de identidade iguais, TISS sem dado) |
+| Operação | smoke não destrutivo, travas comerciais, 10 min de monitoramento; Marco Civil conferido antes da DDL (cron de 05:00:24 UTC, 0 removidos, lote 10/08–30/08 inteiro) |
+| TISS | inerte: `convenios.available` ausente, 0 módulos por clínica, 0 perfis, 0 guias; nenhuma `TISS_*`; S5 sem `AUDIT_ANCHOR_SEAL_PRODUCTION_GO` |
+| Reversão | código: promover de volta o `dpl_2x5E9jGY…` (convive com o schema 0174, conferido); DDL: nenhuma reversão destrutiva sem outro GO |
+| **BACKUP DECISION** | **B2 — ACCEPTED FOR 0169–0174** (só esta sequência; não vale para a 0175 nem para migration futura) |
+| **MANAGED BACKUP CONFIRMATION** | **VERIFIED pelo fundador no painel da Supabase** (backup físico COMPLETED de 30/11 ~09:13 UTC, informado pelo fundador antes da DDL). O agente não conseguiu ler pela API (401) |
+| **PHYSICAL RESTORE** | **NOT VERIFIED** (nenhuma restauração foi feita) |
+| **STORAGE INDEPENDENT BACKUP** | **NOT VERIFIED** |
+| Resultado | **TISS TECHNICAL RELEASE: PASS.** Ativação operacional para clientes: **desligada** |
+| Pendências | P15.8 e P15.9 (ativação do piloto, não autorizada); B5 externo; B6 jurídico; aviso de coleta do CPF; Sentry (sem token); rotação do Resend do DEV |
+
+Reconfirmado só com leitura às 10:11–10:14Z: o domínio continua no `dpl_HQbJ9nA3` desde 09:51:23Z, nenhum build de
+Production novo, `main` em `48a38a94`, ledger 175, RLS em 166/166 tabelas, 0 locks em espera, e 0 linhas 5xx, de erro
+ou de aviso nos logs da Vercel desde a promoção.
 
 **Atualização da noite de 30/11 (GO mestre de conclusão):**
 - a cadeia do release passa a ser **0169–0174**:
@@ -181,9 +221,9 @@ migration. Não há caminho por `service_role` que pule a trava.
 | trava das specs de Production e do destino de banco dos E2E | engenharia | implementada no #72 |
 | firewall de login contando só tentativas reais (POST `/login` e `/login/mfa`, 20/min por IP) | engenharia, com GO de 30/11 | aplicada em 30/11 14:20Z (versão 6), verificada |
 | segredo de bypass dos Previews rotacionado | engenharia, com GO de 30/11 | feito em 30/11 13:58Z; o antigo revogado e conferido |
-| pré-voo §0.3 verde no dia | engenharia, só leitura | a executar no dia |
-| backup restaurado e conferido | frente comercial e engenharia | pendente |
-| GO escrito para a DDL (data do dia) e para a promoção do build | **fundador** | não dado |
+| pré-voo §0.3 verde no dia | engenharia, só leitura | **feito em 01/12** (limpo, 5/5) |
+| backup restaurado e conferido | frente comercial e engenharia | **substituído pela B2** (30/11, só 0169–0174): restauração física não verificada, risco aceito pelo fundador |
+| GO escrito para a DDL (data do dia) e para a promoção do build | **fundador** | **dado em 30/11; executado em 01/12** |
 | P12.8 (S6 e exceções da S9) aprovada, para ligar o perfil TISS a usuários reais | **fundador** | `pacote-decisoes-externas-20261130.md` §1–§2 |
 | revisão jurídica B6, para habilitar qualquer descarte (o release não depende dela, porque o portão segue desligado) | jurídico | pendente |
 | clínica piloto e operadora (B5), para envio eletrônico; o piloto manual pelo portal pode vir antes | fundador e clínica | pendente |

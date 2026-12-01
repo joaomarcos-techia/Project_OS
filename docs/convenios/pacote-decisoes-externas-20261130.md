@@ -617,8 +617,8 @@ operador antes do GO.
 
 | Etapa | O que é | Estado | Depende de |
 | --- | --- | --- | --- |
-| A — código inerte | promover um build da `main` com o código TISS presente e sem efeito | **pronta para decidir.** Conferido no código: perfil TISS desligado (nenhuma `TISS_*` na Production); módulo desligado em todas as clínicas e `convenios.available` desligado; entitlement no banco (`qoro_premium_denial`); selo S5 recusa sem o GO; deploy não roda migration; o código novo **degrada sem a 0173** (a tela avisa, a gravação recusa); a data da resposta ao recurso usa só o que existe em 0168; nada financeiro muda | GO de promoção |
-| B — schema TISS | aplicar **0169–0174** com `--expect-to 0174_hi_gloss_appeal_answer_date` | **preparada, não aplicada** (pré-voo, pós-voo e reversão em `liberacao-p15-8-p15-9.md` §0) | GO escrito da DDL com a data do dia, gate de backup (§7) e CI verde do SHA |
+| A — código inerte | promover um build da `main` com o código TISS presente e sem efeito | **FEITA em 01/12 09:51:23Z** (`dpl_HQbJ9nA3`, `48a38a94`; evidência `evidence/local-2026-12-01/release-tiss/`). Antes: Conferido no código: perfil TISS desligado (nenhuma `TISS_*` na Production); módulo desligado em todas as clínicas e `convenios.available` desligado; entitlement no banco (`qoro_premium_denial`); selo S5 recusa sem o GO; deploy não roda migration; o código novo **degrada sem a 0173** (a tela avisa, a gravação recusa); a data da resposta ao recurso usa só o que existe em 0168; nada financeiro muda | GO de promoção |
+| B — schema TISS | aplicar **0169–0174** com `--expect-to 0174_hi_gloss_appeal_answer_date` | **APLICADA em 01/12** (ledger 169 → 175, 10,7 s, pós-voo 17/17; B2) | GO escrito da DDL com a data do dia, gate de backup (§7) e CI verde do SHA |
 | C — operação controlada | ligar o módulo para a clínica piloto | **bloqueada** | assinatura ativa com o módulo, P12.8 (§1 e §2.4), aviso de coleta do CPF, documentos registrados, perfil TISS ligado, operadora e homologação (B5), observabilidade |
 | D — auditoria S5 | ligar o selo das âncoras | **bloqueada** | `AUDIT_ANCHOR_SEAL_PRODUCTION_GO=release-tiss-AAAA-MM-DD`, **não configurada** |
 

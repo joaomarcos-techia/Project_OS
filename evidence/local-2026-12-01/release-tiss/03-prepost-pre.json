@@ -1,0 +1,1711 @@
+{
+ "mode": "pre",
+ "at": "2026-12-01T09:49:20.010Z",
+ "catalog": {
+  "ledger": {
+   "n": 169,
+   "last": "1795814573857"
+  },
+  "tail": [
+   {
+    "hash": "844cf2f2592edba659bbcc84fa2d9ab3b265b7e688ce60112307db5815be2520",
+    "created_at": "1795814573857"
+   },
+   {
+    "hash": "7249f069fc5454e74034e1004f3be7d04606c020d7b16244b4014aafc861f3f0",
+    "created_at": "1795728173857"
+   },
+   {
+    "hash": "ccf1639b4eccbdd50e5aa5b2f49a0b55d964ff8092dc47c09d77db61487025c6",
+    "created_at": "1795641773857"
+   },
+   {
+    "hash": "a3af4a973f14cc3fb3720423d4c03f71f32330024f028d07191f40f4077c64cb",
+    "created_at": "1795555373857"
+   },
+   {
+    "hash": "da5f8b90fd45b0afe3b307be689f326a25b7719ddcc664f81a714f99341e6ec1",
+    "created_at": "1795468973857"
+   },
+   {
+    "hash": "d94b652d1a602167ea0444740f717fce72afada940c703444965a4b7087ce9be",
+    "created_at": "1795382573857"
+   }
+  ],
+  "versions": [],
+  "obj": {
+   "t169": false,
+   "t170": false,
+   "f171": false,
+   "f172": false,
+   "t173": false,
+   "f174": false,
+   "g174": false,
+   "g173": false,
+   "i173": false
+  },
+  "rls": [
+   {
+    "relname": "_reserved_slugs",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "_schema_version",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "ai_agent_failures",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "ai_clinic_config",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "ai_conversations",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "ai_handoff_queue",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "ai_messages",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "ai_messages_2026_06",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "ai_messages_2026_07",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "ai_messages_2026_08",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "ai_messages_2026_09",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "ai_messages_2026_10",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "ai_messages_2026_11",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "ai_messages_2026_12",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "ai_messages_2027_01",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "ai_messages_2027_02",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "ai_messages_2027_03",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "ai_messages_2027_04",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "ai_messages_2027_05",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "ai_messages_default",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "ai_pending_actions",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "ai_proactive_jobs",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "annual_prepayments",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "appointment_corrections",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "appointment_import_batches",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "appointment_resource_reservations",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "appointment_state_log",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "appointments",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "audit_events",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "audit_events_2026_05",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "audit_events_2026_06",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "audit_events_2026_07",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "audit_events_2026_08",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "audit_events_2026_09",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "audit_events_2026_10",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "audit_events_2026_11",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "audit_events_2026_12",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "audit_events_2027_01",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "audit_events_2027_02",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "audit_events_2027_03",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "audit_events_2027_04",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "audit_events_default",
+    "rls": true,
+    "force": false
+   },
+   {
+    "relname": "billing_customers",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "billing_events",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "billing_reconciliation_runs",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "cash_flow_daily",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "checkout_sessions",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "clinic_deposit_policy",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "clinic_financial_policies",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "clinic_financial_policy_versions",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "clinic_holidays",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "clinic_invites",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "clinic_payment_accounts",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "clinic_payment_pricing_policies",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "clinic_units",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "clinic_whatsapp_numbers",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "clinics",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "collection_cases",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "cron_heartbeats",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "doctor_absences",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "doctor_availability",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "faturamento_pendencias",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "feedback_history",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "feedback_suggestions",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_account_events",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_appointment_coverages",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_appointment_extra_items",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_authorization_alerts",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_authorization_attachments",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_authorization_consumptions",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_authorization_events",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_authorization_items",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_authorizations",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_batch_events",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_batch_guides",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_batch_returns",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_batches",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_billing_gap_events",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_billing_gaps",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_clinic_settings",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_contract_imports",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_copayments",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_counters",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_credentials",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_files",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_gloss_appeal_items",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_gloss_appeals",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_glosses",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_guide_cancellation_receipts",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_guide_cancellations",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_guide_events",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_guide_items",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_guide_snapshots",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_guides",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_insurer_credentials",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_insurers",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_ledger_entries",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_memberships",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_payment_allocations",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_payments",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_payout_movements",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_payout_reviews",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_payouts",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_plans",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_procedure_contracts",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_professional_profiles",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_sadt_request_events",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_sadt_request_items",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "hi_sadt_requests",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "idempotency_keys",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "impersonation_sessions",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "inbound_messages_orphaned",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "inbound_messages_raw",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "invoice_items",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "invoices",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "lancamentos",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "lgpd_request_history",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "lgpd_requests",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "login_attempts",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "medical_documents",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "onboarding_progress",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "outbound_messages",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "outbox",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "patient_addresses",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "patient_charges",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "patient_checkout_generations",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "patient_clinical_data",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "patient_consent_decisions",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "patient_consents",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "patient_credit_adjustments",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "patient_credits",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "patient_emergency_contacts",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "patient_external_refunds",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "patient_merges",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "patient_payment_customers",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "patient_refund_intents",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "patient_relationships",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "patient_webhook_events",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "patients",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "payment_attempts",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "payment_methods",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "payment_proofs",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "payment_transactions",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "permissions",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "plan_limits",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "plan_seat_limits",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "plans",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "platform_announcements",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "platform_settings",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "prescription_templates",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "prescriptions",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "prices",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "procedure_history",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "procedure_payment_prices",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "procedures",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "processed_webhooks",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "professional_payout_reviews",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "professional_payout_rules",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "professional_payouts",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "profiles",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "prontuario_versions",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "prontuarios",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "provider_status_events_raw",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "recurrence_series",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "role_permissions",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "schedulable_resources",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "setup_fees",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "signup_email_delivery_events",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "signup_recovery_grants",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "signup_sessions",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "subscription_change_requests",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "subscription_history",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "subscriptions",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "super_admin_actions",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "suppliers",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "suppression_list",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "system_metrics_daily",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "tenant_provisioning",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "tiss_schema_versions",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "tiss_terminology_versions",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "tiss_terms",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "trial_access_policies",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "trial_resource_usage",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "usage_counter_ledger",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "usage_metrics",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "user_permission_overrides",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "waiting_queue_entries",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "waitlist_entries",
+    "rls": true,
+    "force": true
+   },
+   {
+    "relname": "whatsapp_business_app_echoes",
+    "rls": true,
+    "force": true
+   }
+  ],
+  "policies": [
+   {
+    "tablename": "_reserved_slugs",
+    "n": 1
+   },
+   {
+    "tablename": "ai_agent_failures",
+    "n": 1
+   },
+   {
+    "tablename": "ai_clinic_config",
+    "n": 1
+   },
+   {
+    "tablename": "ai_conversations",
+    "n": 1
+   },
+   {
+    "tablename": "ai_handoff_queue",
+    "n": 1
+   },
+   {
+    "tablename": "ai_messages",
+    "n": 1
+   },
+   {
+    "tablename": "ai_pending_actions",
+    "n": 1
+   },
+   {
+    "tablename": "ai_proactive_jobs",
+    "n": 3
+   },
+   {
+    "tablename": "annual_prepayments",
+    "n": 1
+   },
+   {
+    "tablename": "appointment_corrections",
+    "n": 1
+   },
+   {
+    "tablename": "appointment_import_batches",
+    "n": 1
+   },
+   {
+    "tablename": "appointment_resource_reservations",
+    "n": 1
+   },
+   {
+    "tablename": "appointment_state_log",
+    "n": 1
+   },
+   {
+    "tablename": "appointments",
+    "n": 1
+   },
+   {
+    "tablename": "audit_events",
+    "n": 2
+   },
+   {
+    "tablename": "billing_customers",
+    "n": 1
+   },
+   {
+    "tablename": "billing_events",
+    "n": 1
+   },
+   {
+    "tablename": "cash_flow_daily",
+    "n": 1
+   },
+   {
+    "tablename": "clinic_deposit_policy",
+    "n": 3
+   },
+   {
+    "tablename": "clinic_financial_policies",
+    "n": 3
+   },
+   {
+    "tablename": "clinic_financial_policy_versions",
+    "n": 2
+   },
+   {
+    "tablename": "clinic_holidays",
+    "n": 1
+   },
+   {
+    "tablename": "clinic_payment_accounts",
+    "n": 3
+   },
+   {
+    "tablename": "clinic_payment_pricing_policies",
+    "n": 3
+   },
+   {
+    "tablename": "clinic_units",
+    "n": 1
+   },
+   {
+    "tablename": "clinic_whatsapp_numbers",
+    "n": 1
+   },
+   {
+    "tablename": "clinics",
+    "n": 4
+   },
+   {
+    "tablename": "collection_cases",
+    "n": 1
+   },
+   {
+    "tablename": "doctor_absences",
+    "n": 1
+   },
+   {
+    "tablename": "doctor_availability",
+    "n": 1
+   },
+   {
+    "tablename": "faturamento_pendencias",
+    "n": 1
+   },
+   {
+    "tablename": "feedback_history",
+    "n": 2
+   },
+   {
+    "tablename": "feedback_suggestions",
+    "n": 2
+   },
+   {
+    "tablename": "hi_account_events",
+    "n": 1
+   },
+   {
+    "tablename": "hi_appointment_coverages",
+    "n": 1
+   },
+   {
+    "tablename": "hi_appointment_extra_items",
+    "n": 1
+   },
+   {
+    "tablename": "hi_authorization_alerts",
+    "n": 1
+   },
+   {
+    "tablename": "hi_authorization_attachments",
+    "n": 1
+   },
+   {
+    "tablename": "hi_authorization_consumptions",
+    "n": 1
+   },
+   {
+    "tablename": "hi_authorization_events",
+    "n": 1
+   },
+   {
+    "tablename": "hi_authorization_items",
+    "n": 1
+   },
+   {
+    "tablename": "hi_authorizations",
+    "n": 1
+   },
+   {
+    "tablename": "hi_batch_events",
+    "n": 1
+   },
+   {
+    "tablename": "hi_batch_guides",
+    "n": 1
+   },
+   {
+    "tablename": "hi_batch_returns",
+    "n": 1
+   },
+   {
+    "tablename": "hi_batches",
+    "n": 1
+   },
+   {
+    "tablename": "hi_billing_gap_events",
+    "n": 1
+   },
+   {
+    "tablename": "hi_billing_gaps",
+    "n": 1
+   },
+   {
+    "tablename": "hi_clinic_settings",
+    "n": 1
+   },
+   {
+    "tablename": "hi_contract_imports",
+    "n": 1
+   },
+   {
+    "tablename": "hi_copayments",
+    "n": 1
+   },
+   {
+    "tablename": "hi_counters",
+    "n": 1
+   },
+   {
+    "tablename": "hi_credentials",
+    "n": 1
+   },
+   {
+    "tablename": "hi_files",
+    "n": 1
+   },
+   {
+    "tablename": "hi_gloss_appeal_items",
+    "n": 1
+   },
+   {
+    "tablename": "hi_gloss_appeals",
+    "n": 1
+   },
+   {
+    "tablename": "hi_glosses",
+    "n": 1
+   },
+   {
+    "tablename": "hi_guide_cancellation_receipts",
+    "n": 1
+   },
+   {
+    "tablename": "hi_guide_cancellations",
+    "n": 1
+   },
+   {
+    "tablename": "hi_guide_events",
+    "n": 1
+   },
+   {
+    "tablename": "hi_guide_items",
+    "n": 1
+   },
+   {
+    "tablename": "hi_guide_snapshots",
+    "n": 1
+   },
+   {
+    "tablename": "hi_guides",
+    "n": 1
+   },
+   {
+    "tablename": "hi_insurer_credentials",
+    "n": 1
+   },
+   {
+    "tablename": "hi_insurers",
+    "n": 1
+   },
+   {
+    "tablename": "hi_ledger_entries",
+    "n": 1
+   },
+   {
+    "tablename": "hi_memberships",
+    "n": 1
+   },
+   {
+    "tablename": "hi_payment_allocations",
+    "n": 1
+   },
+   {
+    "tablename": "hi_payments",
+    "n": 1
+   },
+   {
+    "tablename": "hi_payout_movements",
+    "n": 1
+   },
+   {
+    "tablename": "hi_payout_reviews",
+    "n": 1
+   },
+   {
+    "tablename": "hi_payouts",
+    "n": 1
+   },
+   {
+    "tablename": "hi_plans",
+    "n": 1
+   },
+   {
+    "tablename": "hi_procedure_contracts",
+    "n": 1
+   },
+   {
+    "tablename": "hi_professional_profiles",
+    "n": 1
+   },
+   {
+    "tablename": "hi_sadt_request_events",
+    "n": 1
+   },
+   {
+    "tablename": "hi_sadt_request_items",
+    "n": 1
+   },
+   {
+    "tablename": "hi_sadt_requests",
+    "n": 1
+   },
+   {
+    "tablename": "idempotency_keys",
+    "n": 1
+   },
+   {
+    "tablename": "impersonation_sessions",
+    "n": 1
+   },
+   {
+    "tablename": "inbound_messages_orphaned",
+    "n": 1
+   },
+   {
+    "tablename": "inbound_messages_raw",
+    "n": 1
+   },
+   {
+    "tablename": "invoice_items",
+    "n": 1
+   },
+   {
+    "tablename": "invoices",
+    "n": 1
+   },
+   {
+    "tablename": "lancamentos",
+    "n": 1
+   },
+   {
+    "tablename": "lgpd_request_history",
+    "n": 1
+   },
+   {
+    "tablename": "lgpd_requests",
+    "n": 1
+   },
+   {
+    "tablename": "login_attempts",
+    "n": 1
+   },
+   {
+    "tablename": "medical_documents",
+    "n": 1
+   },
+   {
+    "tablename": "onboarding_progress",
+    "n": 3
+   },
+   {
+    "tablename": "outbound_messages",
+    "n": 1
+   },
+   {
+    "tablename": "outbox",
+    "n": 2
+   },
+   {
+    "tablename": "patient_addresses",
+    "n": 1
+   },
+   {
+    "tablename": "patient_charges",
+    "n": 3
+   },
+   {
+    "tablename": "patient_checkout_generations",
+    "n": 3
+   },
+   {
+    "tablename": "patient_clinical_data",
+    "n": 1
+   },
+   {
+    "tablename": "patient_consent_decisions",
+    "n": 1
+   },
+   {
+    "tablename": "patient_consents",
+    "n": 1
+   },
+   {
+    "tablename": "patient_credit_adjustments",
+    "n": 2
+   },
+   {
+    "tablename": "patient_credits",
+    "n": 3
+   },
+   {
+    "tablename": "patient_emergency_contacts",
+    "n": 1
+   },
+   {
+    "tablename": "patient_external_refunds",
+    "n": 2
+   },
+   {
+    "tablename": "patient_merges",
+    "n": 1
+   },
+   {
+    "tablename": "patient_payment_customers",
+    "n": 2
+   },
+   {
+    "tablename": "patient_refund_intents",
+    "n": 3
+   },
+   {
+    "tablename": "patient_relationships",
+    "n": 1
+   },
+   {
+    "tablename": "patient_webhook_events",
+    "n": 2
+   },
+   {
+    "tablename": "patients",
+    "n": 1
+   },
+   {
+    "tablename": "payment_attempts",
+    "n": 1
+   },
+   {
+    "tablename": "payment_methods",
+    "n": 1
+   },
+   {
+    "tablename": "payment_proofs",
+    "n": 1
+   },
+   {
+    "tablename": "payment_transactions",
+    "n": 1
+   },
+   {
+    "tablename": "permissions",
+    "n": 1
+   },
+   {
+    "tablename": "plan_limits",
+    "n": 1
+   },
+   {
+    "tablename": "plan_seat_limits",
+    "n": 1
+   },
+   {
+    "tablename": "plans",
+    "n": 1
+   },
+   {
+    "tablename": "platform_announcements",
+    "n": 1
+   },
+   {
+    "tablename": "platform_settings",
+    "n": 1
+   },
+   {
+    "tablename": "prescription_templates",
+    "n": 1
+   },
+   {
+    "tablename": "prescriptions",
+    "n": 1
+   },
+   {
+    "tablename": "prices",
+    "n": 1
+   },
+   {
+    "tablename": "procedure_history",
+    "n": 1
+   },
+   {
+    "tablename": "procedure_payment_prices",
+    "n": 3
+   },
+   {
+    "tablename": "procedures",
+    "n": 1
+   },
+   {
+    "tablename": "professional_payout_reviews",
+    "n": 2
+   },
+   {
+    "tablename": "professional_payout_rules",
+    "n": 3
+   },
+   {
+    "tablename": "professional_payouts",
+    "n": 3
+   },
+   {
+    "tablename": "profiles",
+    "n": 3
+   },
+   {
+    "tablename": "prontuario_versions",
+    "n": 1
+   },
+   {
+    "tablename": "prontuarios",
+    "n": 1
+   },
+   {
+    "tablename": "provider_status_events_raw",
+    "n": 1
+   },
+   {
+    "tablename": "recurrence_series",
+    "n": 1
+   },
+   {
+    "tablename": "role_permissions",
+    "n": 1
+   },
+   {
+    "tablename": "schedulable_resources",
+    "n": 1
+   },
+   {
+    "tablename": "setup_fees",
+    "n": 1
+   },
+   {
+    "tablename": "subscription_change_requests",
+    "n": 3
+   },
+   {
+    "tablename": "subscription_history",
+    "n": 1
+   },
+   {
+    "tablename": "subscriptions",
+    "n": 1
+   },
+   {
+    "tablename": "super_admin_actions",
+    "n": 2
+   },
+   {
+    "tablename": "suppliers",
+    "n": 1
+   },
+   {
+    "tablename": "suppression_list",
+    "n": 1
+   },
+   {
+    "tablename": "system_metrics_daily",
+    "n": 1
+   },
+   {
+    "tablename": "tiss_schema_versions",
+    "n": 1
+   },
+   {
+    "tablename": "tiss_terminology_versions",
+    "n": 1
+   },
+   {
+    "tablename": "tiss_terms",
+    "n": 1
+   },
+   {
+    "tablename": "trial_access_policies",
+    "n": 1
+   },
+   {
+    "tablename": "trial_resource_usage",
+    "n": 1
+   },
+   {
+    "tablename": "usage_counter_ledger",
+    "n": 1
+   },
+   {
+    "tablename": "usage_metrics",
+    "n": 1
+   },
+   {
+    "tablename": "user_permission_overrides",
+    "n": 1
+   },
+   {
+    "tablename": "waiting_queue_entries",
+    "n": 1
+   },
+   {
+    "tablename": "waitlist_entries",
+    "n": 1
+   },
+   {
+    "tablename": "whatsapp_business_app_echoes",
+    "n": 2
+   }
+  ],
+  "fns": [],
+  "priv": [
+   {
+    "tbl": "public.audit_events",
+    "rolname": "anon",
+    "privs": null
+   },
+   {
+    "tbl": "public.audit_events",
+    "rolname": "authenticated",
+    "privs": "DELETE,INSERT,SELECT,UPDATE"
+   },
+   {
+    "tbl": "public.audit_events",
+    "rolname": "qoro_runtime",
+    "privs": "DELETE,INSERT,SELECT,UPDATE"
+   },
+   {
+    "tbl": "public.audit_events",
+    "rolname": "service_role",
+    "privs": "DELETE,INSERT,SELECT,TRUNCATE,UPDATE"
+   },
+   {
+    "tbl": "public.hi_account_events",
+    "rolname": "anon",
+    "privs": null
+   },
+   {
+    "tbl": "public.hi_account_events",
+    "rolname": "authenticated",
+    "privs": "SELECT"
+   },
+   {
+    "tbl": "public.hi_account_events",
+    "rolname": "qoro_runtime",
+    "privs": "DELETE,INSERT,SELECT,UPDATE"
+   },
+   {
+    "tbl": "public.hi_account_events",
+    "rolname": "service_role",
+    "privs": "SELECT"
+   },
+   {
+    "tbl": "public.super_admin_actions",
+    "rolname": "anon",
+    "privs": null
+   },
+   {
+    "tbl": "public.super_admin_actions",
+    "rolname": "authenticated",
+    "privs": "DELETE,INSERT,SELECT,UPDATE"
+   },
+   {
+    "tbl": "public.super_admin_actions",
+    "rolname": "qoro_runtime",
+    "privs": "DELETE,INSERT,SELECT,UPDATE"
+   },
+   {
+    "tbl": "public.super_admin_actions",
+    "rolname": "service_role",
+    "privs": "DELETE,INSERT,SELECT,TRUNCATE,UPDATE"
+   }
+  ],
+  "roles": {
+   "runtime_bypass": false,
+   "auth_bypass": false
+  },
+  "rows": {
+   "subscriptions": 6,
+   "invoices": 18,
+   "lancamentos": 59,
+   "profiles": 9,
+   "clinics": 6,
+   "audit_events": 1769,
+   "hi_account_events": 0,
+   "super_admin_actions": 55,
+   "hi_modulo": 0,
+   "hi_guias": 0,
+   "hi_perfis": 0,
+   "hi_recursos": 0,
+   "disponibilidade": 0
+  },
+  "idx": {
+   "invalidos": 0
+  },
+  "sess": {
+   "longas": 0,
+   "idle_tx": 0,
+   "esperando_lock": 0,
+   "migradores": 0
+  },
+  "parts": {
+   "n": 13
+  }
+ },
+ "checks": {
+  "ledger 169 (última 0168)": true,
+  "0169–0174 ausentes": true,
+  "nenhuma transação longa, parada ou esperando lock; nenhum migrador": true,
+  "nenhum índice inválido": true,
+  "TISS sem dado nem módulo": true
+ },
+ "ok": true
+}

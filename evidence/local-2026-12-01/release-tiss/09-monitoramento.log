@@ -1,0 +1,63 @@
+2026-12-01T09:55:08.019Z health 200 ok {"db":"ok","gemini":"ok","meta":"ok","asaas":"ok","redis":"ok","outbox":"ok","signup":"ok","audit_trails":"ok"} - login 200 1120ms
+2026-12-01T09:56:09.266Z health 200 ok {"db":"ok","gemini":"ok","meta":"ok","asaas":"ok","redis":"ok","outbox":"ok","signup":"ok","audit_trails":"ok"} - login 200 1024ms
+2026-12-01T09:57:10.538Z health 200 ok {"db":"ok","gemini":"ok","meta":"ok","asaas":"ok","redis":"ok","outbox":"ok","signup":"ok","audit_trails":"ok"} - login 200 1102ms
+2026-12-01T09:58:12.054Z health 200 ok {"db":"ok","gemini":"ok","meta":"ok","asaas":"ok","redis":"ok","outbox":"ok","signup":"ok","audit_trails":"ok"} - login 200 1200ms
+2026-12-01T09:59:13.246Z health 200 ok {"db":"ok","gemini":"ok","meta":"ok","asaas":"ok","redis":"ok","outbox":"ok","signup":"ok","audit_trails":"ok"} - login 200 934ms
+2026-12-01T10:00:14.617Z health 200 ok {"db":"ok","gemini":"ok","meta":"ok","asaas":"ok","redis":"ok","outbox":"ok","signup":"ok","audit_trails":"ok"} - login 200 1222ms
+2026-12-01T10:01:15.957Z health 200 ok {"db":"ok","gemini":"ok","meta":"ok","asaas":"ok","redis":"ok","outbox":"ok","signup":"ok","audit_trails":"ok"} - login 200 1153ms
+2026-12-01T10:02:17.077Z health 200 ok {"db":"ok","gemini":"ok","meta":"ok","asaas":"ok","redis":"ok","outbox":"ok","signup":"ok","audit_trails":"ok"} - login 200 965ms
+2026-12-01T10:03:19.792Z health 200 ok {"db":"ok","gemini":"ok","meta":"ok","asaas":"ok","redis":"ok","outbox":"ok","signup":"ok","audit_trails":"ok"} - login 200 2544ms
+2026-12-01T10:04:21.082Z health 200 ok {"db":"ok","gemini":"ok","meta":"ok","asaas":"ok","redis":"ok","outbox":"ok","signup":"ok","audit_trails":"ok"} - login 200 1130ms
+{
+ "lido_em": "2026-12-01T10:04:23.699Z",
+ "desde": "2026-12-01T09:51:23Z",
+ "flags": [],
+ "heartbeats_desde": [
+  {
+   "job": "financial-reconcile",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:00:07.881878+00"
+  },
+  {
+   "job": "outbox",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:03:27.809575+00"
+  },
+  {
+   "job": "payments-account-closure",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:00:37.819489+00"
+  },
+  {
+   "job": "payments-deposit",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:00:18.488288+00"
+  },
+  {
+   "job": "signup-sessions-cleanup",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:00:19.735319+00"
+  }
+ ],
+ "heartbeats_com_erro": 0,
+ "tiss": {
+  "modulo": 0,
+  "guias": 0,
+  "lotes": 0,
+  "arquivos": 0,
+  "documentos_usuario": 0,
+  "historico_senha": 0
+ },
+ "fin": {
+  "assinaturas": 6,
+  "invoices": 18,
+  "lancamentos": 59,
+  "perfis": 9
+ },
+ "outbox": {
+  "pendentes_velhos": 0,
+  "falhas_desde": 0,
+  "processados_desde": 0
+ }
+}
+FIM

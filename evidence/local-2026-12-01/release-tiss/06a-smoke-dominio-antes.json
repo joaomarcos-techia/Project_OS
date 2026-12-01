@@ -1,0 +1,89 @@
+{
+ "base": "app…",
+ "at": "2026-12-01T02:46:05.135Z",
+ "results": [
+  {
+   "path": "/login",
+   "status": 200,
+   "ms": 1633,
+   "body": null
+  },
+  {
+   "path": "/cadastro",
+   "status": 200,
+   "ms": 2142,
+   "body": null
+  },
+  {
+   "path": "/dashboard",
+   "status": 307,
+   "ms": 134,
+   "location": "/login",
+   "body": null
+  },
+  {
+   "path": "/convenios",
+   "status": 307,
+   "ms": 170,
+   "location": "/login",
+   "body": null
+  },
+  {
+   "path": "/admin",
+   "status": 307,
+   "ms": 135,
+   "location": "/login",
+   "body": null
+  },
+  {
+   "path": "/api/health",
+   "status": 401,
+   "ms": 245,
+   "body": {
+    "error": "unauthorized"
+   }
+  },
+  {
+   "path": "/api/health",
+   "status": 200,
+   "ms": 322,
+   "body": {
+    "status": "ok",
+    "checks": {
+     "db": "ok",
+     "gemini": "ok",
+     "meta": "ok",
+     "asaas": "ok",
+     "redis": "ok",
+     "outbox": "ok",
+     "signup": "ok"
+    }
+   }
+  },
+  {
+   "path": "/api/health?deep=1",
+   "status": 200,
+   "ms": 444,
+   "body": {
+    "status": "ok",
+    "checks": {
+     "db": "ok",
+     "gemini": "ok",
+     "meta": "ok",
+     "asaas": "ok",
+     "redis": "ok",
+     "outbox": "ok",
+     "signup": "ok"
+    }
+   }
+  },
+  {
+   "path": "/api/health/auth-hook",
+   "status": 200,
+   "ms": 237,
+   "body": {
+    "ok": true
+   }
+  }
+ ]
+}

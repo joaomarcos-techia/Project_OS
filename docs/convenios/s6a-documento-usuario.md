@@ -94,7 +94,7 @@ telemetria. O CPF do paciente não é tocado.
 
 ## 6. Antes de ligar o perfil TISS para usuário real (checklist; nada disto é feito agora)
 
-1. Aplicar 0173 na Production com o release (GO específico).
+1. ~~Aplicar 0173 na Production com o release (GO específico).~~ **Feito em 01/12/2026** (ledger 175).
 2. Aviso ao usuário sobre a coleta do CPF (finalidade: requisito 41, LGPD art. 7º, II), aprovado antes da Production.
 3. Registrar o documento de todos os usuários ativos da clínica piloto: a tela mostra quem falta.
 4. Registrar o CPF do suporte em `/admin/documento`.
