@@ -43,6 +43,9 @@ const copied = [
   'scripts/reset-prod-data.ts',
   // Alvo declarado do db:migrate:prod (src/lib/operations/prod-migration-target.test.ts o importa).
   'scripts/prod-migration-target.ts',
+  // Regras puras do monitor do piloto TISS (P15.8/P15.9): o teste em src/lib/operations as importa. O executor
+  // (scripts/ops/tiss-pilot-monitor.ts, com o driver do banco) NÃO entra na cópia.
+  'scripts/ops/tiss-pilot-monitor-rules.ts',
   // Migrador com limites de sessão (o ensaio scripts/security/migrate-session-limits-db.ts e o teste de
   // src/lib/operations o importam).
   'scripts/migrate-session-limits.ts',

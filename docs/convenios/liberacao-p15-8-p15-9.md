@@ -46,6 +46,13 @@ Reconfirmado só com leitura às 10:11–10:14Z: o domínio continua no `dpl_HQb
 Production novo, `main` em `48a38a94`, ledger 175, RLS em 166/166 tabelas, 0 locks em espera, e 0 linhas 5xx, de erro
 ou de aviso nos logs da Vercel desde a promoção.
 
+**Pós-release (01/12, manhã; GO de estabilização):**
+- estabilidade de 09:51 a 10:44Z sem erro e TISS inerte em 10 cenários: `pos-release-estabilizacao-20261201.md`;
+- procedimento exato da ativação do piloto: `ativacao-piloto-p15-8.md`. **Não executado**; exige o interruptor de
+  disponibilidade publicado, uma clínica interna com assinatura que inclua Convênios e o aviso de CPF;
+- método dos 7 dias, a partir da ativação: `monitoramento-p15-9.md`, com o monitor `scripts/ops/tiss-pilot-monitor.ts`;
+- piloto interno sintético: `piloto-interno-sintetico.md`.
+
 **Atualização da noite de 30/11 (GO mestre de conclusão):**
 - a cadeia do release passa a ser **0169–0174**:
   - **0173**: S6-A, documento do usuário (`s6a-documento-usuario.md`);

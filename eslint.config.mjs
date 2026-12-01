@@ -196,6 +196,9 @@ const config = [
       'scripts/security/audit-anchor.ts',
       // S5: prova operacional do selo diário NO DEV (recusa a Production; banco só leitura conferido).
       'scripts/ops/audit-seal-dev-proof.ts',
+      // P15.8/P15.9: monitor do piloto TISS, operador SÓ LEITURA (cada bloco em transação READ ONLY, sem SET de
+      // sessão; --expected-ref conferido contra a URL). Mesma entrada no scripts/arch-db-check.ts.
+      'scripts/ops/tiss-pilot-monitor.ts',
     ],
     rules: {
       'no-restricted-imports': [
