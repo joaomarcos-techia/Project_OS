@@ -228,12 +228,12 @@ try {
   const advisoryHeld = async () =>
     Number((await sql`select count(*)::int n from pg_locks where locktype = 'advisory' and granted`)[0]!.n);
   const baseLocks = await advisoryHeld();
-  const first = change(ADMIN, true, ref('1'), gate);
+  const firstChange = change(ADMIN, true, ref('1'), gate);
   await waitFor(async () => (await advisoryHeld()) >= baseLocks + 2); // lock do super admin + lock da chave
-  const second = change(ADMIN2, true, ref('2'));
+  const secondChange = change(ADMIN2, true, ref('2'));
   await waitFor(async () => (await advisoryWaiters()) >= 1);
   release();
-  const [r1, r2] = await Promise.all([first, second]);
+  const [r1, r2] = await Promise.all([firstChange, secondChange]);
   assert.deepEqual({ ...r1, clinicsEnabled: 0 }, { available: true, previous: false, changed: true, clinicsEnabled: 0 });
   assert.deepEqual({ ...r2, clinicsEnabled: 0 }, { available: true, previous: true, changed: false, clinicsEnabled: 0 });
   assert.deepEqual({ ...(await flag()) }, { value: true, by: ADMIN });
