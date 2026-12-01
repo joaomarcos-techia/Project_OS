@@ -70,7 +70,56 @@ ao documento. Isso fica registrado como interpretação nossa, não como texto d
 **Proteção do CPF:** cifra AES-256-GCM com chave derivada por clínica (`encryptForTenant`, ADR-012); HMAC de busca com
 o sal de busca existente (nenhum segredo novo, nenhum custo); só os 2 dígitos verificadores em claro; a trilha guarda
 apenas "registrado/substituído" e o tipo; nenhuma mensagem de erro repete o que foi digitado; nada em URL, log ou
-telemetria. O CPF do paciente não é tocado.
+telemetria. O CPF do paciente não é tocado (regra própria no cadastro de pacientes, onde é **obrigatório**; ver a
+correção de 01/12 no §4.1).
+
+### 4.1 Aviso de coleta do CPF (01/12/2026, autorizado pelo fundador; revisão jurídica PENDENTE)
+
+`src/components/shared/cpf-collection-notice.tsx`, mostrado **antes** de qualquer campo de CPF:
+
+| Tela | Variante | Quando aparece |
+| --- | --- | --- |
+| Convênios › Configuração › Documento dos usuários | `member` (quem administra registra o CPF de outra pessoa) | registro instalado, clínica no alcance TISS e ao menos um usuário **ativo** sem conselho; nunca para recepção/financeiro/médica (a situação nem é lida) |
+| `/admin/documento` | `self` (o suporte registra o próprio) | registro instalado; o guard de super admin AAL2 vem antes |
+
+Conteúdo, conferido contra o código: **para quem** (só sem conselho, só no alcance TISS; suporte só o próprio);
+**por que** (requisito 41, só para isso); **o que depende** (com o perfil TISS em vigor, sem documento não opera
+Convênios; agenda e pacientes não dependem); **como é protegido** (cifrado com a chave da clínica/plataforma, busca
+por código próprio de cada clínica, unicidade na clínica, fora de log, trilha, URL, erro e monitoramento, não vai à
+operadora nem vira identificador público); **quem vê** (só a máscara de 2 dígitos; a trilha guarda "registrado",
+nunca o número); **alternativa** (profissional pelo conselho, número e UF; o aviso não trata do CPF de paciente);
+**direitos** (art. 18 da LGPD; clínica controladora e Qoro operador, como diz a Política; correção pela própria tela);
+link para a Política de Privacidade. Na variante `member`, pede que a pessoa seja informada antes do registro.
+
+**Correção factual (01/12/2026, tarde):** textos anteriores (este documento, o pacote de decisões de 30/11, o
+cabeçalho do serviço e um parágrafo da tela de configuração) diziam que o CPF do paciente "continua opcional". No
+Qoro ele é **obrigatório** no cadastro do paciente (`CreatePatientSchema`, formulário rápido da agenda e agente; colunas
+`cpf_encrypted` e `cpf_hash` NOT NULL, únicas por clínica). A S6-A não muda isso. Os textos foram corrigidos; tornar
+o CPF de paciente opcional seria decisão de produto (e DDL), fora desta frente.
+
+**Política de Privacidade:** a seção 3 dizia "CPF (armazenado com hash)" e "CPF" de toda a equipe. Correção preparada
+no repositório da landing (PR #8 de `landing_page`, sem merge): cifra + código de verificação (HMAC) só para
+comparar, CPF da equipe só do titular da cobrança e dos usuários do Padrão TISS sem conselho. A publicação depende do
+fundador (a Política promete aviso de 15 dias para alteração relevante).
+
+Fora do aviso, de propósito:
+
+- **Base legal:** o texto não declara base legal e não tem caixa de consentimento (o tratamento não depende de
+  consentimento). A base legal é decisão jurídica (B6), ainda não tomada; a sugestão técnica antiga (art. 7º, II) não
+  foi validada e não aparece na tela.
+- **Comunicação a terceiros:** nenhum e-mail ou mensagem em massa; quem administra informa a pessoa.
+
+Pontos para a revisão jurídica (B6), sem alteração nesta rodada:
+
+1. A Política de Privacidade publicada descreve o CPF como "armazenado com hash" (seção 3) e "cifrado, com código de
+   busca (HMAC)" (seção 7). O sistema faz o segundo; a seção 3 merece ajuste.
+2. A Política não menciona o Padrão TISS nem o CPF de usuários para o requisito 41.
+3. A Política não nomeia o encarregado; o canal é o WhatsApp oficial.
+4. Base legal do CPF de usuários no alcance TISS e prazo de retenção depois que o usuário sai da clínica.
+
+Testes: `cpf-collection-notice.test.tsx` (itens exigidos, link, sem consentimento, fidelidade ao sistema, variantes),
+`convenios/configuracao/page.test.tsx` (aviso antes do campo; conselho, inativo, fora do alcance, sem 0173 e perfis
+sem configuração não veem campo nem aviso; sem módulo/assinatura nada é lido) e `admin/documento/page.test.tsx`.
 
 ## 5. Testes
 
@@ -95,7 +144,9 @@ telemetria. O CPF do paciente não é tocado.
 ## 6. Antes de ligar o perfil TISS para usuário real (checklist; nada disto é feito agora)
 
 1. ~~Aplicar 0173 na Production com o release (GO específico).~~ **Feito em 01/12/2026** (ledger 175).
-2. Aviso ao usuário sobre a coleta do CPF (finalidade: requisito 41, LGPD art. 7º, II), aprovado antes da Production.
+2. Aviso ao usuário sobre a coleta do CPF: **implementado em 01/12/2026** (§4.1, exibição autorizada pelo fundador);
+   **revisão jurídica pendente** (base legal, retenção e ajustes da Política). Coletar CPF de usuário real só com o
+   aviso publicado na Production e a clínica piloto escolhida.
 3. Registrar o documento de todos os usuários ativos da clínica piloto: a tela mostra quem falta.
 4. Registrar o CPF do suporte em `/admin/documento`.
 5. Só então `TISS_SECURITY_PROFILE_ENFORCE=true`.

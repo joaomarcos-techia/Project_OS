@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 
+import { CpfCollectionNotice } from '@/components/shared/cpf-collection-notice';
 import { Card } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
 import { readOwnPlatformStaffDocument } from '@/contexts/health-insurance';
@@ -27,7 +28,11 @@ export default async function PlatformDocumentPage() {
       />
       <Card className="max-w-xl p-6">
         {installed ? (
-          <PlatformDocumentForm masked={masked} />
+          <div className="flex flex-col gap-4">
+            {/* S6-A: aviso de coleta ANTES do campo. */}
+            <CpfCollectionNotice audience="self" id="cpf-aviso-suporte" headingLevel="h2" />
+            <PlatformDocumentForm masked={masked} />
+          </div>
         ) : (
           <p className="text-sm text-fg-muted">
             O registro de documentos chega com o release TISS (migration 0173) e ainda não está neste ambiente.

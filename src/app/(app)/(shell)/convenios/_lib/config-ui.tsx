@@ -2029,7 +2029,7 @@ export function UserDocumentForm({ member }: { member: { memberId: string; name:
             label={`CPF de ${member.name}`}
             htmlFor={`${id}-cpf`}
             required
-            hint="Guardado cifrado, só para o requisito 41 da ANS. Depois de salvo, aparece só mascarado."
+            hint="Leia o aviso “Antes de registrar um CPF” acima e informe a pessoa. Guardado cifrado, só para o requisito 41 da ANS; depois de salvo, aparece só mascarado."
           >
             <Input
               id={`${id}-cpf`}
