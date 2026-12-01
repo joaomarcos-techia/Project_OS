@@ -8,6 +8,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as ReviewModule from '@/contexts/billing/internal/abacatepay-review';
+
 const m = vi.hoisted(() => ({
   guard: vi.fn(),
   factors: vi.fn(),
@@ -43,7 +45,7 @@ vi.mock('@/lib/impersonation', () => ({
 vi.mock('@/lib/observability/capture', () => ({ captureBackgroundError: vi.fn() }));
 vi.mock('@/contexts/billing/internal/abacatepay-processing', () => ({ reconcileAbacatePayInbox: m.worker }));
 vi.mock('@/contexts/billing/internal/abacatepay-review', async (orig) => ({
-  ...(await orig<typeof import('@/contexts/billing/internal/abacatepay-review')>()),
+  ...(await orig<typeof ReviewModule>()),
   authorizeAbacatePayReplayTx: m.authorize,
 }));
 vi.mock('@/lib/auth/step-up-replay', () => {
