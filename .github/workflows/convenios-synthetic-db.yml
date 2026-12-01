@@ -48,6 +48,9 @@ on:
       - 'src/lib/db/audit-anchor*.ts'
       - 'scripts/security/audit-anchor*.ts'
       - 'src/lib/auth/**'
+  # Disparo manual (01/12/2026): rodar as provas sintéticas sobre a main ou sobre qualquer branch depois do release
+  # técnico, sem precisar de push nas duas branches acima. Mesmos limites: sem segredo, sem banco compartilhado.
+  workflow_dispatch:
 
 permissions:
   contents: read
