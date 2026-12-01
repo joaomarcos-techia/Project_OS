@@ -182,11 +182,15 @@ posterior, depois da 0175.
 
 - **Sentry: PRODUCTION ERROR MONITORING: BLOCKED BY ACCESS** (no painel). As outras fontes estão ativas: logs da
   Vercel, health profundo, heartbeats e banco.
-  - Acesso mínimo para leitura: token de organização ou pessoal com `org:read`, `project:read` e `event:read`. Para
-    criar o alerta da P12.6: `alerts:write`, `project:read` e `org:read` (`scripts/ops/sentry-convenios-alert.ts`).
+  - Acesso mínimo para leitura: token **pessoal** com `org:read`, `project:read` e `event:read`. Para criar o alerta
+    da P12.6: `alerts:write`, `project:read` e `org:read` (`scripts/ops/sentry-convenios-alert.ts`).
+    **Correção (01/12, tarde):** token de organização serve só para CI/source maps e não lê eventos; e o
+    `SENTRY_AUTH_TOKEN` do `.env.local` não é token (`publicacao-pr80-20261201.md` §4.1).
   - O token entra só pela variável do processo, sem commit e sem log.
   - O DSN não é token e não será usado como token.
-- **Resend do DEV (rotação pendente):** procedimento no painel, sem tocar na Production:
+- **Resend do DEV:** rotação feita pelo fundador em 01/12 (12:51–12:59Z); conferência em
+  `publicacao-pr80-20261201.md` §4.2 (chave nova funciona; revogação da antiga não verificável sem ambiguidade).
+  Procedimento original, mantido como referência:
   1. Resend › API Keys: identificar a chave do DEV pelo **nome** e pelo **domínio**, nunca pela posição na lista. Se
      o nome não disser DEV sem ambiguidade, **parar**.
   2. Criar a chave nova com o mesmo escopo (envio, domínio de teste).

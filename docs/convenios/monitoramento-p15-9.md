@@ -8,6 +8,13 @@ Cada leitura é uma execução avulsa e idempotente, que grava um arquivo novo. 
 **não observado**, e a contagem não pula. Não há agendamento autorizado para ler a Production fora da máquina do
 operador; criar um seria infraestrutura nova.
 
+**Mecanismo de agendamento (01/12/2026): nenhum configurado.** Cada leitura diária é pedida numa sessão (fundador ou
+agente) e roda na máquina do operador, que tem a credencial de leitura. Um agendamento na nuvem não alcança o
+`.env.local`. O único segredo da Production no GitHub Actions (`DATABASE_URL_PROD`) é o do backup, que está
+desabilitado desde o incidente de 26/11; não é credencial de leitura restrita, e usá-lo num workflow agendado de um
+repositório **público** não é recomendado nem está autorizado. Enquanto isso, a regra acima vale: dia sem leitura =
+**não observado**.
+
 ## 1. Janela
 
 - D1 = T0 até T0 + 24 h, …, D7 = T0 + 144 h até T0 + 168 h.
@@ -29,8 +36,10 @@ vercel logs -d <deployment do domínio> --since <início do dia> --level error -
 curl -s -H "Authorization: Bearer $CRON_SECRET" https://app.qoro.dev/api/health?deep=1
 ```
 
-O Sentry fica fora até haver token de leitura (`pos-release-estabilizacao-20261201.md` §10). Isso é registrado como
-lacuna, não como zero erro.
+O Sentry fica fora até haver token de leitura (`publicacao-pr80-20261201.md` §4: o `SENTRY_AUTH_TOKEN` do
+`.env.local` guarda a URL de relatórios de segurança do projeto, não um token). Isso é registrado como lacuna, não
+como zero erro. Com o token, a leitura diária acrescenta: issues e eventos de erro do ambiente `production` do
+projeto `qoro` no dia (só contagens e ids curtos).
 
 ## 3. Sinais, limiares e ação
 

@@ -1,0 +1,19 @@
+{
+  "sentryVarNames": [
+    "SENTRY_DSN",
+    "SENTRY_AUTH_TOKEN",
+    "SENTRY_TEST_DSN"
+  ],
+  "token": {
+    "present": true,
+    "length": 120,
+    "whitespace": false,
+    "kind": "parece URL/DSN (não é token)"
+  },
+  "dsn": {
+    "present": true,
+    "host": "o<org>.ingest.us.sentry.io",
+    "projectId": "4511646341726208",
+    "hasKey": true
+  }
+}
