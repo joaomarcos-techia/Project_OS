@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { CpfCollectionNotice } from '@/components/shared/cpf-collection-notice';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -166,6 +167,12 @@ export default async function ConfiguracaoConveniosPage() {
             <Alert variant="info">Esta clínica ainda não trata dados do Padrão TISS: nenhum documento de usuário é pedido.</Alert>
           ) : (
             <>
+              {/* S6-A: o aviso vem ANTES de qualquer campo de CPF (os formulários abrem abaixo dele). */}
+              {documents.members.some((m) => m.active && m.decision.kind === 'cpf') ? (
+                <div className="mb-(--sp-3)">
+                  <CpfCollectionNotice audience="member" id="cpf-aviso" />
+                </div>
+              ) : null}
               {missingDocuments.length > 0 ? (
                 <Alert variant="warning" className="mb-(--sp-3)" data-testid="user-documents-missing">
                   {missingDocuments.length === 1 ? '1 usuário ativo sem documento.' : `${missingDocuments.length} usuários ativos sem documento.`}
