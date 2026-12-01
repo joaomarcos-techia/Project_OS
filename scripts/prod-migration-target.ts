@@ -84,6 +84,11 @@ export function assertPendingWithinTarget(
       throw new Error(`0175 exige ABACATEPAY_RECEIPT_PRODUCTION_DDL_GO=${receiptGoFor(now)}`);
     }
   }
+  if (pending.some((p) => p.idx > RECEIPT_MIGRATION.idx)) {
+    throw new Error(
+      'migration posterior à 0175 exige gate próprio antes de executar em Production',
+    );
+  }
 }
 
 /**

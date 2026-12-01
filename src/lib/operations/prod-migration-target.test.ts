@@ -126,6 +126,20 @@ describe('db:migrate:prod — 0175 com GO e recuperação próprios', () => {
     ).toThrow(/única pendente/u);
   });
 
+  it('recusa migrations futuras sem gate próprio', () => {
+    expect(() =>
+      assertPendingWithinTarget(
+        tail(176, 176),
+        '0176_m176',
+        {
+          TISS_PRODUCTION_DDL_GO: releaseGoFor(NOW),
+          ABACATEPAY_RECEIPT_PRODUCTION_DDL_GO: receiptGoFor(NOW),
+        },
+        NOW,
+      ),
+    ).toThrow(/posterior à 0175/u);
+  });
+
   it('backup gerenciado da 0175 exige backup recente e aceite específico do risco de recuperação', () => {
     const env = {
       PROD_MIGRATION_BACKUP_MODE: RECEIPT_BACKUP_MODE,
