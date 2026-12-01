@@ -1,0 +1,40 @@
+{
+ "lido_em": "2026-12-01T16:04:46.211Z",
+ "desde": "2026-12-01T16:04:25Z",
+ "ledger": {
+  "linhas": 175,
+  "ultima": "1796332973857"
+ },
+ "flags": [],
+ "convenios": {
+  "flag_linhas": 0,
+  "modulo_linhas": 0,
+  "modulo_ligado": 0,
+  "guias": 0,
+  "lotes": 0,
+  "documentos_usuario": 0
+ },
+ "acoes_convenios_desde": [],
+ "acoes_super_admin_desde": 0,
+ "heartbeats_desde": [
+  {
+   "job": "outbox",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 16:04:28.188845+00"
+  }
+ ],
+ "fin": {
+  "assinaturas": 6,
+  "invoices": 18,
+  "lancamentos": 59,
+  "perfis": 9,
+  "assinaturas_alteradas_desde": 0,
+  "invoices_alteradas_desde": 0
+ },
+ "outbox": {
+  "pendentes_velhos": 0,
+  "falhas_desde": 0,
+  "processados_desde": 0
+ },
+ "locks_esperando": 0
+}
