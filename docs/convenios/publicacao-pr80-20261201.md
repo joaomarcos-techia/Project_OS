@@ -124,7 +124,8 @@ Implementado e com CI no PR #82, **sem merge** (entra na próxima promoção aut
 | Monitor do piloto | saída 0 (RLS, trilhas, isolamento, nenhum intercâmbio externo) |
 | Crons | `outbox` e `signup-sessions-cleanup` com `success` no build novo |
 | Financeiro | 6 assinaturas, 18 invoices, 59 lançamentos; nenhuma alterada |
-| Logs do build novo | 0 linhas 5xx, de erro ou de aviso |
+| Logs do build novo | 0 linhas 5xx, de erro ou de aviso (13:49–14:04Z) |
+| Segunda leitura (14:03Z) | 10 crons `success` no build novo; outbox 30 processados, 0 falhas; nada mudou no financeiro nem no TISS |
 | Interruptor na tela | o domínio serve o `d3801139`, que tem o controle; o teste da página renderiza a seção. **Conferência visual com sessão de super admin: checklist do fundador** (abaixo). Nenhuma mudança de estado foi feita na Production |
 
 ### Checklist do fundador (1 minuto, sem mudar nada)
