@@ -26,8 +26,8 @@ Resultado no SHA da Production (`48a38a94`):
 - CI oficial run 46566775159: verde (9.525 testes, harnesses incluídos);
 - Voa run 46626389245, em 01/12 10:25Z: 38/38.
 
-Os itens marcados "WS" rodam no workflow sintético. A última rodada verde foi a 46421101727, em 30/11, com o código
-de Convênios do release. A rodada sobre a `main` fica registrada no §4.
+Os itens marcados "WS" rodam no workflow sintético: rodada 46630513651, em 01/12, sobre o código da Production
+(§4).
 
 | Item | Prova | Onde |
 | --- | --- | --- |
@@ -75,3 +75,4 @@ operadora, demonstrativo real e jornada de uma clínica real. Isso é P15.8/P15.
 | 01/12 03:12–03:25 | CI oficial da `main` (run 46566775159) | `48a38a94` | verde: 886 arquivos, 9.525 testes (3 skips preexistentes), 45 harnesses, E2E público 48/48 |
 | 01/12 10:25 | Corpus TISS na Voa (run 46626389245) | `48a38a94` | 38/38: XSD, hash do epílogo e regras iguais ao gravado |
 | 30/11 12:41 | Workflow sintético (run 46421101727) | `760630a2` (#72) | verde |
+| 01/12 10:50–11:04 | Workflow sintético por disparo manual (run 46630513651) | `45413f7c` (código da Production + monitor) | **verde, 46 etapas**: conector stub 7/7, P8.4 28/28, reemissão 14/14, cancelamento na operadora 10/10, credenciais 6/6, interruptor 4/4 + gatilhos, S6-A 9/9, S4 7/7, S5 11/11, desempenho 7/7, entre outras |
