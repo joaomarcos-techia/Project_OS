@@ -1,10 +1,27 @@
 # P15.8 e P15.9 — pacote de liberação do Convênios/TISS (28/11/2026)
 
-**Estado:** preparado, **não executado**. TISS em Production = **NO-GO**. P15.8 só vira PASS com a autorização de
+**Estado em 01/12/2026:** **release técnico executado**: 0169–0174 aplicadas na Production e código integrado promovido, com o
+TISS inerte (§0, registro de 01/12). **Ativação operacional para clientes: desligada.** Estado anterior, mantido como
+histórico: preparado, **não executado**. TISS em Production = **NO-GO**. P15.8 só vira PASS com a autorização de
 lançamento do fundador; P15.9 só depois da observação real em Production. Nada aqui usa dado sintético como se fosse
 observação de Production.
 
 ## 0. Estado em 30/11/2026 (substitui a tabela de pré-condições de 28/11, mantida abaixo como histórico)
+
+**Registro da execução — 01/12/2026, 09:47–10:05 UTC (GO mestre executivo do fundador, decisão de 30/11):**
+- **Banco:**
+  - Marco Civil ok antes de tudo (cron de 01/12 05:00 UTC rodou e não apagou nada dentro dos 186 dias);
+  - pré-voo só de leitura limpo e guarda de composição ok;
+  - `db:migrate:prod` da `main` `48a38a94` com `--expect-to 0174_hi_gloss_appeal_answer_date`,
+    `TISS_PRODUCTION_DDL_GO=release-tiss-2026-12-01` e backup B2 (backup gerenciado de 30/11 ~09:13 UTC, confirmado
+    pelo fundador);
+  - transação única de **10,7 s**, sem espera por lock e sem retry;
+  - **ledger 169 → 175**; pós-voo 17/17.
+- **Domínio:** promoção manual de `dpl_2x5E9jGY` (`613fa7e6`) para **`dpl_HQbJ9nA3` (`48a38a94`)** às 09:51:23Z; smoke
+  não destrutivo e travas comerciais conferidos.
+- **Evidência:** `evidence/local-2026-12-01/release-tiss/README.md`.
+- **P15.8 continua PARTIAL:** o critério original inclui a "ativação controlada por flag numa clínica piloto", que não
+  foi autorizada. **P15.9 continua PARTIAL:** monitoramento de 7 dias depois da ativação, com dado real.
 
 **Atualização da noite de 30/11 (GO mestre de conclusão):**
 - a cadeia do release passa a ser **0169–0174**:
