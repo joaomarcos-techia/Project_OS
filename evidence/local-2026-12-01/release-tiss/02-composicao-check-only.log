@@ -1,0 +1,37 @@
+[launcher] 2026-12-01T09:49:09.559Z modo --check-composition; variáveis: APPDATA, ComSpec, DATABASE_URL_PROD, HOMEDRIVE, HOMEPATH, LOCALAPPDATA, NODE_OPTIONS, NUMBER_OF_PROCESSORS, OS, PATH, PATHEXT, PROCESSOR_ARCHITECTURE, Path, SUPABASE_PROJECT_ENV, SYSTEMROOT, SystemRoot, TEMP, TMP, USERPROFILE, windir
+[migrate:prod] target (session pooler): postgresql://postgres.shlcbxawrxuaebazuiue:***@aws-1-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require
+[migrate:prod] composition check-only: ok, pending=6 (0169_hi_historical_coverages, 0170_auth_password_history, 0171_audit_trails_append_only, 0172_super_admin_actions_append_only, 0173_user_identity_documents, 0174_hi_gloss_appeal_answer_date)
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0000_schema_version: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0001_tenancy_foundation: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0002_tenancy_hardening: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0003_identity_core: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0004_identity_hardening: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0005_identity_mark_mfa: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0006_identity_postrest_compat: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0007_identity_mark_mfa_revoke_anon: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0008_c4_outbox_core: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0009_c4_audit_partitioned: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0010_c4_hardening: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0011_patient_core: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0012_patient_grants: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0013_export_patient_permission: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0014_outbox_skipped_status: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0015_heavy_red_wolf: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0016_scheduling_permissions: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0017_clinical_core: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0018_consultorio_chamadas: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0019_drop_chamadas: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0020_financial_core: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0021_financial_grants_hardening: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0033_messaging_connection_status: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0037_profiles_invite_and_crm: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0044_fk_and_tenant_indexes: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0045_rls_v2_and_least_privilege: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0046_clinical_content_encrypt_add: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0047_clinical_content_encrypt_drop: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0048_business_pii_encrypt_add: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0049_business_pii_encrypt_drop: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0050_profiles_self_select_initplan: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] warning APPLIED_HASH_MISMATCH 0071_runtime_role_timeouts: hash histórico divergente (antes da 0136): não bloqueia
+[migrate:prod] --check-composition: nothing applied.
+[launcher] 2026-12-01T09:49:19.383Z migrador terminou com código 0 em 9781 ms

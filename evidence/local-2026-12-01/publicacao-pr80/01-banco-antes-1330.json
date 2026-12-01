@@ -1,0 +1,100 @@
+{
+ "lido_em": "2026-12-01T13:30:31.168Z",
+ "desde": "2026-12-01T09:51:23Z",
+ "ledger": {
+  "linhas": 175,
+  "ultima": "1796332973857"
+ },
+ "flags": [],
+ "convenios": {
+  "flag_linhas": 0,
+  "modulo_linhas": 0,
+  "modulo_ligado": 0,
+  "guias": 0,
+  "lotes": 0,
+  "documentos_usuario": 0
+ },
+ "acoes_convenios_desde": [],
+ "acoes_super_admin_desde": 0,
+ "heartbeats_desde": [
+  {
+   "job": "financial-reconcile",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 13:30:07.427862+00"
+  },
+  {
+   "job": "outbox",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 13:30:28.498025+00"
+  },
+  {
+   "job": "payments-account-closure",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:00:37.819489+00"
+  },
+  {
+   "job": "payments-deposit",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 13:30:18.271603+00"
+  },
+  {
+   "job": "proactive-deposit-link",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 13:30:03.287316+00"
+  },
+  {
+   "job": "proactive-dunning",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 13:30:12.563865+00"
+  },
+  {
+   "job": "proactive-followup",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 13:15:32.615156+00"
+  },
+  {
+   "job": "proactive-remainder-link",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 13:15:46.203052+00"
+  },
+  {
+   "job": "proactive-reminders",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 13:30:11.027193+00"
+  },
+  {
+   "job": "proactive-waitlist",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 13:30:17.233327+00"
+  },
+  {
+   "job": "signup-sessions-cleanup",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 13:30:19.417278+00"
+  },
+  {
+   "job": "whatsapp-health",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 12:00:35.859109+00"
+  },
+  {
+   "job": "whatsapp-messaging-health",
+   "last_status": "success",
+   "last_run_at": "2026-12-01 10:30:18.292628+00"
+  }
+ ],
+ "fin": {
+  "assinaturas": 6,
+  "invoices": 18,
+  "lancamentos": 59,
+  "perfis": 9,
+  "assinaturas_alteradas_desde": 0,
+  "invoices_alteradas_desde": 0
+ },
+ "outbox": {
+  "pendentes_velhos": 0,
+  "falhas_desde": 0,
+  "processados_desde": 15
+ },
+ "locks_esperando": 0
+}

@@ -1,0 +1,224 @@
+{
+ "lido_em": "2026-12-01T10:18:36.278Z",
+ "base": "https://app.qoro.dev",
+ "rotas": 27,
+ "sem_bloqueio": [],
+ "rows": [
+  {
+   "grupo": "pagina",
+   "rota": "/convenios",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 1203
+  },
+  {
+   "grupo": "pagina",
+   "rota": "/convenios/atendimentos",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 261
+  },
+  {
+   "grupo": "pagina",
+   "rota": "/convenios/autorizacoes",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 106
+  },
+  {
+   "grupo": "pagina",
+   "rota": "/convenios/autorizacoes/:id",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 113
+  },
+  {
+   "grupo": "pagina",
+   "rota": "/convenios/carteirinhas",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 104
+  },
+  {
+   "grupo": "pagina",
+   "rota": "/convenios/conciliacao",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 112
+  },
+  {
+   "grupo": "pagina",
+   "rota": "/convenios/configuracao",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 97
+  },
+  {
+   "grupo": "pagina",
+   "rota": "/convenios/configuracao/operadoras/:id",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 104
+  },
+  {
+   "grupo": "pagina",
+   "rota": "/convenios/guias",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 105
+  },
+  {
+   "grupo": "pagina",
+   "rota": "/convenios/guias/:id",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 97
+  },
+  {
+   "grupo": "pagina",
+   "rota": "/convenios/lotes",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 110
+  },
+  {
+   "grupo": "pagina",
+   "rota": "/convenios/lotes/:id",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 101
+  },
+  {
+   "grupo": "pagina",
+   "rota": "/convenios/relatorios",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 108
+  },
+  {
+   "grupo": "pagina",
+   "rota": "/convenios/repasses",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 108
+  },
+  {
+   "grupo": "pagina",
+   "rota": "/convenios/solicitacoes",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 110
+  },
+  {
+   "grupo": "pagina",
+   "rota": "/convenios/solicitacoes/:id",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 105
+  },
+  {
+   "grupo": "arquivo",
+   "rota": "/financeiro/convenios/arquivos/:id",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 105
+  },
+  {
+   "grupo": "arquivo",
+   "rota": "/financeiro/convenios/comprovantes/:id",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 103
+  },
+  {
+   "grupo": "arquivo",
+   "rota": "/financeiro/convenios/guias/:id/pdf",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 174
+  },
+  {
+   "grupo": "arquivo",
+   "rota": "/financeiro/convenios/guias/:id/via",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 102
+  },
+  {
+   "grupo": "arquivo",
+   "rota": "/financeiro/convenios/relatorios/csv",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 104
+  },
+  {
+   "grupo": "arquivo",
+   "rota": "/financeiro/convenios/solicitacoes/:id/pdf",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 109
+  },
+  {
+   "grupo": "outro",
+   "rota": "/api/cron/audit-anchor-seal",
+   "status": 401,
+   "destino": null,
+   "bytes": 24,
+   "ms": 227
+  },
+  {
+   "grupo": "outro",
+   "rota": "/api/health/tiss-xsd",
+   "status": 401,
+   "destino": null,
+   "bytes": 24,
+   "ms": 228
+  },
+  {
+   "grupo": "outro",
+   "rota": "/admin/documento",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 111
+  },
+  {
+   "grupo": "outro",
+   "rota": "/configuracoes/assinatura",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 101
+  },
+  {
+   "grupo": "outro",
+   "rota": "/dashboard",
+   "status": 307,
+   "destino": "/login",
+   "bytes": 15,
+   "ms": 102
+  }
+ ]
+}

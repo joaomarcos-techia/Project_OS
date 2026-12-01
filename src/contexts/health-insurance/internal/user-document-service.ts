@@ -17,7 +17,7 @@
  *    banco não associa identidades entre clínicas) e só os 2 dígitos verificadores em claro, para a máscara;
  *  - o CPF nunca vai para log, trilha, telemetria, URL ou mensagem de erro; a trilha registra só "documento
  *    registrado/substituído" e o tipo;
- *  - o CPF do paciente não é tocado por nada aqui (continua opcional).
+ *  - o CPF do paciente não é tocado por nada aqui (ele tem regra própria no cadastro de pacientes, onde é obrigatório).
  *
  * Acesso: a tabela `user_identity_documents` é só do `service_role` (RLS forçada sem política). Este é o comando
  * estreito: a action confere a permissão de quem administra Convênios ANTES; aqui, tudo fica preso a

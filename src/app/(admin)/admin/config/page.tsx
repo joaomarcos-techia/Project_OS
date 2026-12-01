@@ -29,6 +29,7 @@ import { formatDateTime, formatNumber } from '../_lib/format';
 import { jobsHealthRepository } from '../_lib/repositories/jobs-health.repo';
 import { retentionRepository } from '../_lib/repositories/retention.repo';
 import { AnnouncementForm, DeactivateAnnouncementButton } from './announcement-form';
+import { ConveniosAvailabilityForm } from './convenios-availability-form';
 import { FlagToggle } from './operation-controls';
 
 export const metadata: Metadata = { title: 'Configurações da plataforma' };
@@ -162,6 +163,7 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
       ? await getPlatformSettingsMeta([
           PLATFORM_FLAG_KEYS.proactiveEnabled,
           PLATFORM_FLAG_KEYS.aiAgentMode,
+          PLATFORM_FLAG_KEYS.conveniosAvailable,
         ])
       : [];
   const flagByKey = new Map(flagRows.map((r) => [r.key, r]));
@@ -169,6 +171,9 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
   const proactiveEnabled = proactiveRow ? proactiveRow.value === true : true;
   const aiRow = flagByKey.get(PLATFORM_FLAG_KEYS.aiAgentMode);
   const aiMode = typeof aiRow?.value === 'string' ? aiRow.value : 'normal';
+  // Só `true` literal é disponível (mesma regra de isConveniosAvailableOnPlatform); ausência = indisponível.
+  const conveniosRow = flagByKey.get(PLATFORM_FLAG_KEYS.conveniosAvailable);
+  const conveniosAvailable = conveniosRow?.value === true;
 
   const jobs = tab === 'saude' ? await jobsHealthRepository.list() : [];
   const retention = tab === 'saude' ? await retentionRepository.get() : null;
@@ -323,6 +328,28 @@ export default async function ConfigPage({ searchParams }: { searchParams: Promi
                     />
                   </>
                 }
+              />
+            </ConfigList>
+          </ConfigSection>
+
+          <ConfigSection
+            title="Disponibilidade comercial"
+            description="Pede motivo e o código do autenticador a cada mudança"
+          >
+            <ConfigList>
+              <ConfigRow
+                leading={<ConfigIcon icon={Wallet} />}
+                title="Convênios (TISS)"
+                description={
+                  <>
+                    Disponível: o console pode ligar Convênios em uma clínica de cada vez, só com assinatura que
+                    inclua Convênios. Não liga nenhuma clínica sozinho; indisponível não desliga as já ligadas.
+                    {conveniosRow
+                      ? ` · alterado ${formatDateTime(conveniosRow.updatedAt.toISOString())}`
+                      : ' · default'}
+                  </>
+                }
+                trailing={<ConveniosAvailabilityForm available={conveniosAvailable} />}
               />
             </ConfigList>
           </ConfigSection>

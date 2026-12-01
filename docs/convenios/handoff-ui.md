@@ -779,12 +779,15 @@ sincronização dos avisos trava por clínica (execuções sobrepostas do cron).
 | Função | Quem | O que faz |
 | --- | --- | --- |
 | `listConveniosModuleStates({ limit, afterClinicId }, requestContext)` | super admin (AAL2) | `{ available, clinics[] }` com id, nome e situação da clínica, instalado, ligado, data e motivo comercial (D24); paginado por id; registra `health_insurance.module.states_read` |
-| `setConveniosModuleForClinic({ clinicId, enabled, reason }, requestContext)` | super admin (AAL2) | liga ou desliga UMA clínica; ligar exige `convenios.available = true` e assinatura que inclua Convênios; motivo obrigatório; `super_admin_actions` + trilha da própria clínica; repetir não grava nada |
+| `setConveniosModuleForClinic({ clinicId, enabled, reason }, requestContext, { ref })` | super admin (AAL2) + TOTP não reutilizável | liga ou desliga UMA clínica; ligar exige `convenios.available = true` e assinatura que inclua Convênios; motivo obrigatório; `super_admin_actions` (com `before`/`after`/`changed` e `step_up_ref`) + trilha da própria clínica; repetir não grava nada |
 | `isConveniosAvailableOnPlatform()` | servidor | lê a flag global; só `true` literal libera |
+| `setConveniosAvailability({ available, reason }, requestContext, { ref })` | super admin (AAL2) + TOTP na action, não reutilizável | liga ou desliga a disponibilidade comercial (`convenios.available`); motivo obrigatório; `super_admin_actions` com `before`/`after`/`changed` e `step_up_ref`; grava só quando muda; mudanças simultâneas serializadas pelo lock da chave; desligar não desliga clínica nenhuma (01/12/2026, P15.8; painel em `/admin/config` › Operação › Disponibilidade comercial) |
+
+`{ ref }` é a referência do código TOTP já aceito pelo Supabase (`stepUpReference`, HMAC de usuário, fator e código com chave do servidor; o código não é gravado). O serviço a reserva na transação da mudança (`claimStepUpTx`: lock por super admin e recusa se a mesma referência aparece em `super_admin_actions` do mesmo usuário nos últimos 5 min). Sem isso, o mesmo código valeria para uma segunda mudança por ~90 s, porque o Supabase só recusa o reuso do mesmo challenge. As demais ações de step-up do console (impersonate, revisão do AbacatePay) ainda não usam a trava: lacuna anterior registrada, fora deste escopo.
 | `ConveniosPlatformError.code` | tela | `unavailable`, `commercial`, `not_found`, `invalid` (mensagens prontas, sem detalhe interno) |
 
-O que cabe ao #57: (1) acrescentar `convenios.available` (booleano, padrão desligado) à lista de flags do console
-(`FLAG_SCHEMAS` em `src/app/(admin)/admin/actions/platform-settings.ts`); (2) uma tela no console que lista as clínicas e
+O que cabe ao #57: (1) ~~acrescentar `convenios.available` à lista de flags do console~~ feito em 01/12/2026 por um
+interruptor próprio com TOTP e motivo (`admin/actions/convenios-availability.ts`), fora do `FLAG_SCHEMAS` genérico; (2) uma tela no console que lista as clínicas e
 chama as duas funções, com o motivo e a confirmação; (3) o e2e do console (super admin liga uma clínica, outra não muda;
 clínica em avaliação recusada; desligar sempre possível). Sem isso a P1.13 fica PARCIAL no plano. Prova do contrato:
 `scripts/security/health-insurance-platform-db.ts` (6/6) e `platform.test.ts` (7).

@@ -1,0 +1,22 @@
+{
+  "main": {
+    "present": true,
+    "length": 36,
+    "getDomains": {
+      "status": 200,
+      "name": null,
+      "message": null,
+      "domains": [
+        {
+          "name": "qoro.dev",
+          "status": "verified"
+        }
+      ]
+    }
+  },
+  "otherWorktreesSameValue": {
+    "C:/dev/Qoro_abacatepay_pix_release_20261124/.env.local": "sem RESEND_API_KEY",
+    "C:/dev/Qoro_ui_otimizacao_final_20261114/.env.local": "sem RESEND_API_KEY"
+  },
+  "emailFromDomain": "qoro.dev"
+}

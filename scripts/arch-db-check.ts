@@ -78,6 +78,9 @@ const ALLOWED_POSTGRES_IMPORTS = new Set([
   // S5: prova operacional do selo diário NO DEV (recusa a Production pelo ref; banco SÓ LEITURA por
   // transação READ ONLY conferida; URL própria em AUDIT_SEAL_PROOF_DATABASE_URL).
   'scripts/ops/audit-seal-dev-proof.ts',
+  // P15.8/P15.9: monitor do piloto TISS, ferramenta do operador SÓ LEITURA (cada bloco em sql.begin('READ ONLY'), sem
+  // SET de sessão, ref do projeto conferido por --expected-ref, nenhuma escrita no banco).
+  'scripts/ops/tiss-pilot-monitor.ts',
 ]);
 // O migrador guardado do DEV usa o migrador do Drizzle (o mesmo código do `drizzle-kit migrate`).
 const ALLOWED_DRIZZLE_PG_IMPORTS = new Set([

@@ -34,7 +34,8 @@ relatório anterior se referia às seções deste pacote.
 
 **O que a S6 é (e o que não é):** o requisito 41 do Componente de Segurança e Privacidade (202511) fala da **pessoa
 usuária do sistema** (equipe da clínica e suporte), não do paciente. Nada desta proposta muda o cadastro do paciente:
-o CPF do paciente continua opcional, a guia identifica o beneficiário pela carteirinha e pelo nome, e a carteirinha
+o CPF do paciente segue a regra do cadastro de pacientes (obrigatório no Qoro; fora do requisito 41), a guia
+identifica o beneficiário pela carteirinha e pelo nome, e a carteirinha
 segue a minimização já aprovada (B6).
 
 **Alternativa recomendada (b):**
@@ -71,6 +72,10 @@ segue a minimização já aprovada (B6).
 > operou é inativado, nunca excluído; (6) a implementação fica no DEV até o release TISS, e o aviso ao usuário
 > sobre a coleta é aprovado antes da Production.
 
+**Correção factual (01/12/2026):** o item (4) partiu de uma premissa errada. No Qoro o CPF do paciente é obrigatório
+no cadastro desde antes do TISS. O texto aprovado fica como foi aprovado; a leitura correta do item (4) é "a S6-A não
+muda o CPF do paciente" (`s6a-documento-usuario.md` §4.1).
+
 ### 1.1 Análise complementar (30/11, tarde)
 
 **Requisito (texto, Componente de Segurança e Privacidade 202511, requisito 41):** "toda pessoa usuária do sistema
@@ -82,7 +87,7 @@ a associação de um mesmo documento de identificação a dois usuários no sist
 | Vincular cada usuário a um documento unívoco | **sim** (requisito 41) | qual documento: conselho para o profissional e CPF para os demais |
 | Não repetir o documento entre dois usuários | **sim, "no sistema"** | o escopo da unicidade (ver o achado abaixo) |
 | CPF de todos | **não** está escrito; o texto pede "documento unívoco" | descartado: o profissional já tem identidade por lei |
-| CPF do paciente | **fora** do requisito 41 (que trata de quem usa o sistema) | continua opcional |
+| CPF do paciente | **fora** do requisito 41 (que trata de quem usa o sistema) | não muda (regra do cadastro de pacientes, onde é obrigatório) |
 | Coleta fora das clínicas TISS | depende da pergunta 1 à ANS (§2.1) | só no alcance TISS |
 
 **Achado que muda o desenho (precisa da sua escolha):**
@@ -131,6 +136,8 @@ a associação de um mesmo documento de identificação a dois usuários no sist
 > incluída na consulta à ANS; (3) fora do alcance TISS nenhum documento de usuário é coletado; (4) o CPF do
 > paciente continua opcional; (5) usuário que operou é inativado, nunca excluído; (6) a implementação fica no DEV
 > até o release TISS, e o aviso ao usuário sobre a coleta é aprovado antes da Production.
+
+(Item (4): ver a correção factual de 01/12 acima; o CPF do paciente é obrigatório no cadastro e a S6-A não o muda.)
 
 (Para a variante S6-B, troque o item 2 por: "o mesmo documento não pode estar ligado a dois usuários ativos na
 plataforma; o profissional de mais de uma clínica só usa o perfil TISS em uma delas até a decomposição do modelo".)
@@ -617,8 +624,8 @@ operador antes do GO.
 
 | Etapa | O que é | Estado | Depende de |
 | --- | --- | --- | --- |
-| A — código inerte | promover um build da `main` com o código TISS presente e sem efeito | **pronta para decidir.** Conferido no código: perfil TISS desligado (nenhuma `TISS_*` na Production); módulo desligado em todas as clínicas e `convenios.available` desligado; entitlement no banco (`qoro_premium_denial`); selo S5 recusa sem o GO; deploy não roda migration; o código novo **degrada sem a 0173** (a tela avisa, a gravação recusa); a data da resposta ao recurso usa só o que existe em 0168; nada financeiro muda | GO de promoção |
-| B — schema TISS | aplicar **0169–0174** com `--expect-to 0174_hi_gloss_appeal_answer_date` | **preparada, não aplicada** (pré-voo, pós-voo e reversão em `liberacao-p15-8-p15-9.md` §0) | GO escrito da DDL com a data do dia, gate de backup (§7) e CI verde do SHA |
+| A — código inerte | promover um build da `main` com o código TISS presente e sem efeito | **FEITA em 01/12 09:51:23Z** (`dpl_HQbJ9nA3`, `48a38a94`; evidência `evidence/local-2026-12-01/release-tiss/`). Antes: Conferido no código: perfil TISS desligado (nenhuma `TISS_*` na Production); módulo desligado em todas as clínicas e `convenios.available` desligado; entitlement no banco (`qoro_premium_denial`); selo S5 recusa sem o GO; deploy não roda migration; o código novo **degrada sem a 0173** (a tela avisa, a gravação recusa); a data da resposta ao recurso usa só o que existe em 0168; nada financeiro muda | GO de promoção |
+| B — schema TISS | aplicar **0169–0174** com `--expect-to 0174_hi_gloss_appeal_answer_date` | **APLICADA em 01/12** (ledger 169 → 175, 10,7 s, pós-voo 17/17; B2) | GO escrito da DDL com a data do dia, gate de backup (§7) e CI verde do SHA |
 | C — operação controlada | ligar o módulo para a clínica piloto | **bloqueada** | assinatura ativa com o módulo, P12.8 (§1 e §2.4), aviso de coleta do CPF, documentos registrados, perfil TISS ligado, operadora e homologação (B5), observabilidade |
 | D — auditoria S5 | ligar o selo das âncoras | **bloqueada** | `AUDIT_ANCHOR_SEAL_PRODUCTION_GO=release-tiss-AAAA-MM-DD`, **não configurada** |
 
