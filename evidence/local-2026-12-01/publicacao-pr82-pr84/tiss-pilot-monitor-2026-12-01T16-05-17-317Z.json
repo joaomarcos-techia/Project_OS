@@ -1,0 +1,72 @@
+{
+ "lido_em": "2026-12-01T16:05:17.317Z",
+ "desde": "2026-12-01T16:04:25.000Z",
+ "piloto": null,
+ "snapshot": {
+  "ledgerRows": 175,
+  "expectedLedgerRows": 175,
+  "db": {
+   "longTransactions": 0,
+   "lockWaiters": 0,
+   "invalidIndexes": 0,
+   "publicTablesWithoutRls": 0,
+   "runtimeBypassRls": false
+  },
+  "trails": {
+   "status": "ok",
+   "reasons": {}
+  },
+  "platform": {
+   "conveniosAvailable": false,
+   "clinicsEnabled": 0,
+   "clinicsEnabledOtherThanPilot": 0
+  },
+  "pilot": null,
+  "tiss": {
+   "guidesOutsidePilot": 0,
+   "batchesOutsidePilot": 0,
+   "connectorSends": 0,
+   "insurerWebserviceCredentials": 0,
+   "ledgerDriftRows": 0,
+   "guidesSince": 0,
+   "batchesSince": 0
+  },
+  "outbox": {
+   "tissPendingOld": 0,
+   "tissFailedSince": 0,
+   "failedSince": 0,
+   "pendingOld": 0
+  },
+  "crons": {
+   "withError": []
+  }
+ },
+ "periodo": {
+  "trilha_clinica_tiss": 0,
+  "trilha_plataforma_tiss": 0,
+  "arquivos_tiss": 0,
+  "glosas": 0,
+  "pagamentos_operadora": 0,
+  "recursos": 0,
+  "documentos_usuario": 0,
+  "perfis_tiss": 0,
+  "invoices_criadas": 0,
+  "assinaturas": 6,
+  "lancamentos": 59,
+  "heartbeats_no_periodo": [
+   {
+    "job": "outbox",
+    "last_status": "success",
+    "last_run_at": "2026-12-01 16:04:28.188845+00"
+   }
+  ]
+ },
+ "achados": [
+  {
+   "severity": "info",
+   "code": "activity",
+   "detail": "guias no período: 0; lotes no período: 0"
+  }
+ ],
+ "resultado": "ok"
+}
