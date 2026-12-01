@@ -1,0 +1,189 @@
+{
+ "token": {
+  "present": true,
+  "length": 71,
+  "kind": "token pessoal"
+ },
+ "dsnProjectId": "4511646341726208",
+ "auth": {
+  "status": 200,
+  "scopes": [
+   "alerts:read",
+   "event:read",
+   "member:read",
+   "org:read",
+   "project:read",
+   "team:read",
+   "user_preference:read"
+  ],
+  "user": "presente",
+  "detail": null
+ },
+ "organizations": {
+  "status": 200,
+  "slugs": [
+   "qoro-1v"
+  ],
+  "detail": null
+ },
+ "projects": {
+  "status": 200,
+  "list": [
+   {
+    "slug": "qoro",
+    "id": "4511646341726208",
+    "platform": "javascript-nextjs"
+   }
+  ],
+  "detail": null
+ },
+ "dsnProject": "qoro",
+ "environments": {
+  "status": 200,
+  "names": [
+   "development",
+   "p12-6-teste",
+   "preview",
+   "production",
+   "vercel-preview",
+   "vercel-production"
+  ]
+ },
+ "windows": {
+  "desde_promocao_pr80": {
+   "start": "2026-12-01T13:49:10Z",
+   "end": "2026-12-01T14:41:55.112Z",
+   "status": 200,
+   "errorsByEnvironment": {},
+   "detail": null
+  },
+  "desde_release_tiss": {
+   "start": "2026-12-01T09:51:23Z",
+   "end": "2026-12-01T14:41:55.112Z",
+   "status": 200,
+   "errorsByEnvironment": {},
+   "detail": null
+  },
+  "ultimos_7d": {
+   "start": "2026-11-24T14:41:55.115Z",
+   "end": "2026-12-01T14:41:55.112Z",
+   "status": 200,
+   "errorsByEnvironment": {
+    "preview": 3,
+    "production": 7
+   },
+   "detail": null
+  }
+ },
+ "issues": {
+  "development": {
+   "status": 200,
+   "count": 0,
+   "items": [],
+   "detail": null
+  },
+  "p12-6-teste": {
+   "status": 200,
+   "count": 1,
+   "items": [
+    {
+     "shortId": "QORO-3P",
+     "level": "error",
+     "status": "unresolved",
+     "count": "1",
+     "users": 0,
+     "firstSeen": "2026-11-29T15:03:53Z",
+     "lastSeen": "2026-11-29T15:03:53Z",
+     "type": null
+    }
+   ],
+   "detail": null
+  },
+  "preview": {
+   "status": 200,
+   "count": 2,
+   "items": [
+    {
+     "shortId": "QORO-F",
+     "level": "error",
+     "status": "unresolved",
+     "count": "3",
+     "users": 0,
+     "firstSeen": "2026-11-30T03:26:19Z",
+     "lastSeen": "2026-11-30T04:46:30Z",
+     "type": "Error"
+    },
+    {
+     "shortId": "QORO-2Q",
+     "level": "error",
+     "status": "resolved",
+     "count": "15",
+     "users": 0,
+     "firstSeen": "2026-11-18T02:13:47Z",
+     "lastSeen": "2026-11-18T02:13:47Z",
+     "type": "TypeError"
+    }
+   ],
+   "detail": null
+  },
+  "production": {
+   "status": 200,
+   "count": 4,
+   "items": [
+    {
+     "shortId": "QORO-3G",
+     "level": "error",
+     "status": "resolved",
+     "count": "13",
+     "users": 0,
+     "firstSeen": "2026-11-21T13:06:29Z",
+     "lastSeen": "2026-11-26T01:13:28Z",
+     "type": "GatewayReadError"
+    },
+    {
+     "shortId": "QORO-3D",
+     "level": "error",
+     "status": "resolved",
+     "count": "14",
+     "users": 0,
+     "firstSeen": "2026-11-17T18:42:31Z",
+     "lastSeen": "2026-11-26T01:09:30Z",
+     "type": "GatewayReadError"
+    },
+    {
+     "shortId": "QORO-3M",
+     "level": "error",
+     "status": "resolved",
+     "count": "1",
+     "users": 0,
+     "firstSeen": "2026-11-24T03:09:30Z",
+     "lastSeen": "2026-11-24T03:09:30Z",
+     "type": "Error"
+    },
+    {
+     "shortId": "QORO-3J",
+     "level": "error",
+     "status": "resolved",
+     "count": "2",
+     "users": 0,
+     "firstSeen": "2026-11-22T20:29:30Z",
+     "lastSeen": "2026-11-23T18:44:31Z",
+     "type": "Error"
+    }
+   ],
+   "detail": null
+  },
+  "vercel-preview": {
+   "status": 200,
+   "count": 0,
+   "items": [],
+   "detail": null
+  },
+  "vercel-production": {
+   "status": 200,
+   "count": 0,
+   "items": [],
+   "detail": null
+  }
+ }
+}
