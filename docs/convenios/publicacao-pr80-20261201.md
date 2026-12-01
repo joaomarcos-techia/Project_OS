@@ -81,6 +81,9 @@ de trocar a chave Resend do Preview. Ele não tocou o domínio.
 **SENTRY AUTH TOKEN: INVALID** (o valor não é credencial). **SENTRY PRODUCTION MONITORING: BLOCKED** (sem leitura de
 eventos; as outras fontes seguem: logs da Vercel, health, heartbeats, banco).
 
+**Atualização (01/12, tarde):** o fundador criou o `SENTRY_PERSONAL_TOKEN`; leitura **PASS**
+(`rodada-20261201-tarde-pr82-sentry-piloto.md` §4).
+
 O que resolve, com o menor privilégio: um **token pessoal** (Sentry › User Settings › Personal Tokens) só com
 `org:read`, `project:read` e `event:read`, guardado no `.env.local` com um nome próprio (sugestão:
 `SENTRY_READ_TOKEN`), para não confundir com o token de build. Correção do registro anterior: um **token de
@@ -101,7 +104,10 @@ organização** (Settings › Auth Tokens) serve só para CI/source maps e **nã
 | Chave antiga revogada? | **não verificável sem ambiguidade**: além de "qoro dev" e "qoro v2", seguem ativas "TESTE" (último uso 30/11 01:12Z), "teste cadastro" (30/09) e "qoro.dev" (01/10). Nenhuma diz DEV no nome; pela regra do procedimento, sem nome inequívoco nada é apontado nem revogado |
 | Escopo da chave nova | acesso total (lista domínios e chaves). Uma chave de envio restrita ao domínio basta para o DEV |
 
-**RESEND DEV ROTATION: PARTIAL.** A chave nova funciona; falta confirmar a revogação da antiga. O fundador revoga, no
+**RESEND DEV ROTATION: PARTIAL.** A chave nova funciona; falta confirmar a revogação da antiga.
+
+**Atualização (01/12, tarde):** revogação da antiga **confirmada pelo fundador**; às 14:43Z a chave em
+`RESEND_API_KEY_DEV` deixou de autenticar (`rodada-20261201-tarde-pr82-sentry-piloto.md` §5). O fundador revoga, no
 painel, a que era do DEV (provavelmente a de uso mais recente além da Production). Não é pedida rotação nova; quando
 revogar, vale trocar o escopo da nova para "Sending access" no domínio.
 

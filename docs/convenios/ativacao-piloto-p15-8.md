@@ -16,11 +16,11 @@
 
 | # | Condição | Como conferir | Estado em 01/12 |
 | --- | --- | --- | --- |
-| 1 | Clínica piloto **escolhida pelo fundador**, com participação voluntária combinada por ele com a clínica | registro da decisão no §8, **fora deste repositório público** (nome e id ficam na evidência privada; aqui só a data e a referência) | **pendente** (o fundador conversa com a clínica) |
+| 1 | Clínica piloto **escolhida pelo fundador**, com participação voluntária combinada por ele com a clínica | registro da decisão no §8, **fora deste repositório público** (nome e id ficam na evidência privada; aqui só a data e a referência) | **pendente: aguardando o aceite do único cliente real** (as outras duas clínicas que passam no portão são de teste do fundador e não servem como piloto real). Checklist em `piloto-cliente-real.md` |
 | 2 | Assinatura paga e ativa num plano que **inclui Convênios** | `public.qoro_premium_denial_for(<clínica>, 'health_insurance')` = nulo (monitor com `--clinic`, campo `pilot.premiumDenial`) | a escolhida precisa passar **sem atalho**: o banco recusa o módulo sem isso (gatilho `hi_aa_premium_settings`). Se não passar, a ativação não acontece; **não** se altera plano, assinatura ou cobrança para isso |
 | 3 | Disponibilidade comercial `convenios.available` com caminho auditado | `/admin/config` › Operação › Disponibilidade comercial (AAL2, TOTP não reutilizável, motivo, `super_admin_actions` com estado anterior e posterior) | **PR #80 mesclado e publicado** (§0). Estado inicial: desligada (linha ausente). **Nunca gravar a flag direto no banco** |
 | 4 | Perfil profissional TISS (conselho, número, UF) e permissões pela matriz I.2 | Convênios › Configuração da clínica piloto | a fazer no dia, pela clínica |
-| 5 | Aviso de coleta do CPF publicado | `s6a-documento-usuario.md` §4.1 | **implementado no PR #82** (exibição autorizada pelo fundador em 01/12; revisão jurídica pendente), **ainda não publicado**. Sem ele na Production: não registrar CPF de usuário real, e o perfil de segurança (item 9) fica desligado |
+| 5 | Aviso de coleta do CPF publicado **e** Política corrigida | `s6a-documento-usuario.md` §4.1; landing_page #8 | aviso **mesclado** (#82, `3badb85f`), **não publicado**; Política corrigida preparada (landing_page #8, sem merge; aviso de 15 dias a decidir). Sem os dois na Production: não registrar CPF de usuário real, e o perfil de segurança (item 9) fica desligado |
 | 6 | S6-A | unicidade por clínica na Production (0173); a pergunta 4 à ANS segue aberta | vigente: **uma clínica só**, sem declarar conformidade |
 | 7 | S9 | E1 e E4 aprovadas internamente; E5 condicional | vigente: limites de expansão; a ativação não libera as condições |
 | 8 | Contenção do intercâmbio externo | `PRODUCTION_HOMOLOGATIONS` vazio no código publicado; 0 credenciais de webservice (monitor) | ok: envio **só manual**, feito pela própria clínica no portal da operadora |
@@ -29,7 +29,7 @@
 | 11 | Reversão ensaiada | §6 (desligar é sempre permitido e preserva os registros) | provada no sintético (`platform-db` 11/11, inclusive reversão depois de falha; `module-switch-db`) |
 | 12 | Usuários autorizados da piloto | lista de quem opera Convênios, com o papel da matriz I.2 (owner, gestor, recepção, financeiro, profissional) | a combinar com a clínica |
 | 13 | Operadora em modo de envio **manual** e dados de ensaio | operadora cadastrada sem credencial; primeira rodada com paciente e guia de ensaio marcados como teste pela clínica, sem envio | a fazer no dia. **Faturamento real e envio de guia exigem autorização própria** |
-| 14 | Observabilidade | monitor (§2), logs da Vercel, health profundo; Sentry só com token de leitura (`publicacao-pr80-20261201.md` §4) | monitor e logs prontos; Sentry pendente de token |
+| 14 | Observabilidade | monitor (§2), logs da Vercel, health profundo, Sentry (`scripts/ops/sentry-production-read.ts`, token pessoal só de leitura) | prontos; Sentry lido em 01/12 com 0 erro de Production desde o release |
 
 ## 0. Publicação do interruptor (01/12/2026)
 
