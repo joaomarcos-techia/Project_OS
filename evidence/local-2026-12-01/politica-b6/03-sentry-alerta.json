@@ -1,0 +1,92 @@
+{
+ "scopes": [
+  "alerts:read",
+  "event:read",
+  "member:read",
+  "org:read",
+  "project:read",
+  "team:read",
+  "user_preference:read"
+ ],
+ "workflowsHttp": 200,
+ "all": [
+  {
+   "id": "3655850",
+   "name": "Novo erro em produção → e-mail",
+   "enabled": true,
+   "environment": null
+  },
+  {
+   "id": "5755988",
+   "name": "Send a notification when pull requests are ready",
+   "enabled": true,
+   "environment": null
+  },
+  {
+   "id": "6424502",
+   "name": "Convênios — falha da manutenção TISS",
+   "enabled": true,
+   "environment": null
+  }
+ ],
+ "alvo": {
+  "id": "3655850",
+  "name": "Novo erro em produção → e-mail",
+  "type": "alert",
+  "dateCreated": "2026-07-02T04:12:28.800179Z",
+  "dateUpdated": "2026-11-11T17:55:18.536121Z",
+  "triggers": {
+   "id": "8605523",
+   "logicType": "any-short",
+   "conditions": [
+    {
+     "id": "23225115",
+     "type": "first_seen_event",
+     "comparison": true,
+     "conditionResult": true
+    }
+   ],
+   "actions": []
+  },
+  "actionFilters": [
+   {
+    "id": "15978761",
+    "logicType": "any-short",
+    "conditions": [],
+    "actions": [
+     {
+      "id": "17806108",
+      "type": "email",
+      "integrationId": null,
+      "data": {},
+      "config": {
+       "targetType": "user",
+       "targetDisplay": null,
+       "targetIdentifier": "<id>"
+      },
+      "status": "active"
+     }
+    ]
+   }
+  ],
+  "environment": null,
+  "config": {
+   "frequency": 0
+  },
+  "detectorIds": [
+   "7677689",
+   "7705698"
+  ],
+  "enabled": true,
+  "lastTriggered": "2026-11-29T15:04:13.954691Z",
+  "owner": null
+ },
+ "environments": [
+  "development",
+  "p12-6-teste",
+  "preview",
+  "production",
+  "vercel-preview",
+  "vercel-production"
+ ]
+}

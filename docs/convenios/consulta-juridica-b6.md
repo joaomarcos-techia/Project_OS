@@ -78,3 +78,31 @@ Implementado: catálogo das 16 categorias (`src/lib/compliance/retention-catalog
 escrita, trava de descarte com termo humano e inventário por paciente (`retention-inventory.ts`, harness
 `health-insurance-retention-db.ts`). **Nenhum descarte automático de documento.** Pendem só duas decisões do fundador:
 eliminar a carteirinha sem guia de paciente anonimizado e aceitar o prazo interpretado dos documentos de cobrança.
+
+## 7. Decisão do fundador (01/12/2026)
+
+Decisão empresarial conservadora, tomada sem assessoria jurídica contratada. **Não é parecer jurídico** e não declara
+conformidade integral. Registro da rodada: `rodada-20261201-noite-politica-b6.md` §5.
+
+1. **Prazo dos documentos de cobrança (P12.3).** Cinco anos a partir do exercício seguinte ao último evento financeiro
+   são a **referência mínima de planejamento**, nunca autorização automática de descarte. Prevalece prazo maior exigido
+   por lei, regulamentação, contrato com a operadora, fisco, obrigação clínica, auditoria, litígio, investigação,
+   contestação ou suspensão formal de descarte. O prontuário segue com 20 anos do último registro e eliminação só com
+   termo; os cinco anos não se aplicam a ele.
+2. **Carteirinha (P12.13).** A falta de guia, sozinha, **não basta** para eliminar. A carteirinha só pode sair por
+   procedimento humano, autorizado e auditado, que comprove: nenhuma guia, autorização, cobertura relevante, lote,
+   protocolo, glosa, recurso, demonstrativo ou cobrança ligada; nenhuma obrigação legal, fiscal ou contratual de
+   guarda; nenhum litígio ou suspensão de descarte; nenhuma dependência clínica ou financeira. Até esse procedimento
+   existir, ela fica cifrada, como hoje. Com vínculo, nada é anonimizado de forma irreversível enquanto a obrigação
+   durar, e a anonimização futura não pode quebrar integridade referencial, autenticidade do documento nem trilhas
+   imutáveis.
+3. **Respostas da pesquisa (§6).** As respostas 1 a 4 ficam adotadas como estão (destino com termo humano; acesso pela
+   permissão de faturamento com leitura auditada; texto ao titular com o art. 16, I). A resposta 5 (eliminar a
+   carteirinha sem guia) fica **substituída** pela regra do item 2, mais restrita.
+4. **Controles de qualquer eliminação ou anonimização futura:** decisão humana autorizada, verificação de dependências,
+   bloqueio de cascata indevida, auditoria, limite de lote, proteção contra concorrência, tratamento de registros
+   históricos, suspensão de descarte e nenhum dado pessoal no log.
+5. **O que esta decisão não autoriza:** exclusão, purga ou anonimização real na Production. Nada foi executado.
+
+Revisão jurídica externa: recomendada, sem bloquear tarefa. Entram nela a base legal do CPF de usuário TISS e o texto
+da Política de Privacidade.

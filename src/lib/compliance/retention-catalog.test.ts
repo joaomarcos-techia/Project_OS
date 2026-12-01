@@ -93,6 +93,21 @@ describe('catálogo de retenção (B6)', () => {
     ).toBe('2032-01-01');
     expect(eligibleForReviewOn(categoriaOf('backup'), new Date('2026-11-25T00:00:00Z'))).toBeNull();
   });
+
+  it('decisões B6 do fundador (01/12/2026) registradas sem virar descarte automático', () => {
+    for (const id of ['guia_tiss', 'autorizacao', 'demonstrativo', 'recurso_glosa'] as const) {
+      const c = categoriaOf(id);
+      expect(c.pendencia, id).toContain(
+        'referência mínima de planejamento, não autorização de descarte',
+      );
+      expect(c.certeza, id).not.toBe('expressa');
+      expect(c.destino, id).not.toBe('purga_automatica');
+    }
+    const carteirinha = categoriaOf('carteirinha');
+    expect(carteirinha.pendencia).toContain('a ausência de guia, sozinha, não basta');
+    expect(carteirinha.certeza).not.toBe('expressa');
+    expect(carteirinha.destino).not.toBe('purga_automatica');
+  });
 });
 
 describe('simulação de vencimento: só classifica, nunca autoriza descarte', () => {

@@ -1,0 +1,31 @@
+{
+ "at": "2026-12-01T18:15:04.366Z",
+ "ledger": 176,
+ "platformSettings": [],
+ "convenios": {
+  "ligadas": 0,
+  "guias": 0,
+  "docs_usuario": 0
+ },
+ "clinicas": {
+  "total": 6,
+  "porStatus": {
+   "active": 3,
+   "cancelled": 1,
+   "suspended_readonly": 1,
+   "trial": 1
+  },
+  "comUsuarioAtivo": 5
+ },
+ "usuarios": {
+  "total": 8,
+  "ativos": 7,
+  "papeisAtivos": {
+   "owner": 5,
+   "doctor": 1,
+   "financial": 1
+  }
+ },
+ "comunicadosNoApp": 0,
+ "nota": "agregado: sem nome, id, data ou volume por clínica (repositório público)"
+}

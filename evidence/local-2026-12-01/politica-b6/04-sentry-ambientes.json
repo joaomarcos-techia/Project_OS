@@ -1,0 +1,32 @@
+{
+ "production": {
+  "http": 200,
+  "issues": 10,
+  "ultimoEvento": "2026-11-26T01:13:28Z",
+  "nivelErro": 10
+ },
+ "vercel-production": {
+  "http": 200,
+  "issues": 0,
+  "ultimoEvento": null,
+  "nivelErro": 0
+ },
+ "preview": {
+  "http": 200,
+  "issues": 7,
+  "ultimoEvento": "2026-11-30T04:46:30Z",
+  "nivelErro": 7
+ },
+ "vercel-preview": {
+  "http": 200,
+  "issues": 0,
+  "ultimoEvento": null,
+  "nivelErro": 0
+ },
+ "development": {
+  "http": 200,
+  "issues": 3,
+  "ultimoEvento": "2026-11-14T22:46:42Z",
+  "nivelErro": 3
+ }
+}
