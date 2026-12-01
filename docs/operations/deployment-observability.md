@@ -31,6 +31,8 @@ Em 2026-08-18, os três endpoints operacionais do deploy responderam 200 com aut
 
 Isso não prova notificação: a API Sentry não pôde ser lida com os tokens locais e não há credencial Better Stack. Regra, canal e teste de disparo continuam `REQUIRES_MANUAL_VALIDATION`.
 
+Em 2026-12-01 a API do Sentry passou a ser lida com um token pessoal só de leitura (`SENTRY_PERSONAL_TOKEN`, no `.env.local` do operador; `org:read`, `project:read`, `event:read`): organização `qoro-1v`, projeto `qoro`; 0 erro de Production de 09:51Z a 15:12Z; 3 alertas ligados, por e-mail ("Novo erro em produção", sem filtro de ambiente; "Convênios — falha da manutenção TISS"; avisos de PR), com último disparo no teste sintético da P12.6 (29/11). A entrega do e-mail continua sem prova lida pela API. Leitura recorrente: `scripts/ops/sentry-production-read.ts`. O `SENTRY_AUTH_TOKEN` local não é credencial (guarda a URL de relatórios de segurança); o da Vercel é o de build.
+
 Buscas operacionais: [log-search](../runbooks/log-search.md). SLOs: [c16/slo](../c16/slo.md).
 
 ## Retenção implementada

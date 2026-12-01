@@ -1,0 +1,50 @@
+{
+ "status": 200,
+ "count": 3,
+ "workflows": [
+  {
+   "name": "Novo erro em produção → e-mail",
+   "enabled": true,
+   "environment": null,
+   "lastTriggered": "2026-11-29T15:04:13.954691Z",
+   "dateCreated": "2026-07-02T04:12:28.800179Z",
+   "triggers": [
+    "first_seen_event"
+   ],
+   "actions": [
+    "email"
+   ],
+   "filters": []
+  },
+  {
+   "name": "Send a notification when pull requests are ready",
+   "enabled": true,
+   "environment": null,
+   "lastTriggered": null,
+   "dateCreated": "2026-09-18T14:06:29.019804Z",
+   "triggers": [
+    "seer_activity_trigger"
+   ],
+   "actions": [
+    "email"
+   ],
+   "filters": []
+  },
+  {
+   "name": "Convênios — falha da manutenção TISS",
+   "enabled": true,
+   "environment": null,
+   "lastTriggered": "2026-11-29T15:04:13.954742Z",
+   "dateCreated": "2026-11-29T15:03:53.721242Z",
+   "triggers": [
+    "first_seen_event"
+   ],
+   "actions": [
+    "email"
+   ],
+   "filters": [
+    "tagged_event"
+   ]
+  }
+ ]
+}

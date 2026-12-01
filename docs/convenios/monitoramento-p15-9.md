@@ -8,6 +8,15 @@ Cada leitura é uma execução avulsa e idempotente, que grava um arquivo novo. 
 **não observado**, e a contagem não pula. Não há agendamento autorizado para ler a Production fora da máquina do
 operador; criar um seria infraestrutura nova.
 
+**Avaliação de agendador (01/12/2026, tarde):**
+
+| Opção | Já existe? | Custo | Segurança | Decisão |
+| --- | --- | --- | --- | --- |
+| Cron da própria aplicação na Vercel (como os 13 crons atuais) | sim | nenhum serviço novo | roda com as credenciais que a Production já tem; leitura `READ ONLY`; resultado em `cron_heartbeats` e no Sentry | **recomendado**, mas exige código (rota `/api/cron/tiss-pilot-health` com as regras de `tiss-pilot-monitor-rules.ts`) e uma promoção: preparar quando houver GO da ativação, não antes |
+| GitHub Actions agendado | sim | sem custo (repositório público) | exigiria segredo da Production no Actions de um repositório público | não recomendado |
+| Agendamento na nuvem do Claude | sim | — | não alcança o `.env.local` | não serve para ler a Production |
+| Processo local de longa duração | — | — | depende da sessão aberta | proibido pela ordem |
+
 **Mecanismo de agendamento (01/12/2026): nenhum configurado.** Cada leitura diária é pedida numa sessão (fundador ou
 agente) e roda na máquina do operador, que tem a credencial de leitura. Um agendamento na nuvem não alcança o
 `.env.local`. O único segredo da Production no GitHub Actions (`DATABASE_URL_PROD`) é o do backup, que está
@@ -36,10 +45,14 @@ vercel logs -d <deployment do domínio> --since <início do dia> --level error -
 curl -s -H "Authorization: Bearer $CRON_SECRET" https://app.qoro.dev/api/health?deep=1
 ```
 
-O Sentry fica fora até haver token de leitura (`publicacao-pr80-20261201.md` §4: o `SENTRY_AUTH_TOKEN` do
-`.env.local` guarda a URL de relatórios de segurança do projeto, não um token). Isso é registrado como lacuna, não
-como zero erro. Com o token, a leitura diária acrescenta: issues e eventos de erro do ambiente `production` do
-projeto `qoro` no dia (só contagens e ids curtos).
+```bash
+# 4) Sentry (token pessoal só de leitura, na variável do processo; nunca impresso): saída 0 = nenhum erro de
+#    Production na janela; 2 = há erro (ler os issues); 3 = leitura falhou (janela não observada)
+SENTRY_PERSONAL_TOKEN=... npx tsx scripts/ops/sentry-production-read.ts --since <início do dia> --until <fim>
+```
+
+Sentry lido desde 01/12/2026 com o `SENTRY_PERSONAL_TOKEN` (`rodada-20261201-tarde-pr82-sentry-piloto.md` §4). Um
+dia em que a leitura falha fica **não observado** no Sentry, nunca "zero erro".
 
 ## 3. Sinais, limiares e ação
 
