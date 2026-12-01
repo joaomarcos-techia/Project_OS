@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- cópia do script executado no release; só esta linha foi acrescentada para o lint */
 // Pré-voo final e pós-voo do release TISS 0169–0174 na PRODUCTION. SÓ LEITURA: toda consulta numa transação
 // `READ ONLY`, sem SET de sessão e sem DML (nem revertida). Só números e metadados: nada de linha, nome, e-mail ou id.
 //   npx tsx prod-prepost.mts pre|post

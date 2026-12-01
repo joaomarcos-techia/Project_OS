@@ -24,6 +24,11 @@
 Leituras todas `READ ONLY`. Na Production, a única escrita foi o migrador oficial (0169–0174) e a promoção do domínio. Os
 arquivos não contêm segredo, linha, nome, e-mail ou id: só contagens, metadados, status e a URL redigida pelo migrador.
 
+Os scripts (`*.mjs`, `prod-prepost.mts`) são cópias dos que rodaram. Eles leem o `.env.local` da máquina do agente,
+cujos caminhos estão fixos no código e não foram publicados. No `prod-prepost.mts`, a única diferença é a primeira linha
+(`eslint-disable` da regra `no-explicit-any`), acrescentada depois da execução para o lint do CI. Ela não muda a
+execução.
+
 | # | Passo | Resultado | Arquivo |
 | --- | --- | --- | --- |
 | 0 | Marco Civil depois do cron de 01/12 | `data-retention` às 05:00:24 UTC, `success`, 0 registros de acesso removidos; mais antigo 10/08/2026; lote 10/08–30/08 inteiro (125). Servido pelo `dpl_2x5E9jGY` (`613fa7e6`) | `00-marco-civil-pos.json` |

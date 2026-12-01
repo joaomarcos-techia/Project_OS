@@ -23,6 +23,29 @@ observação de Production.
 - **P15.8 continua PARTIAL:** o critério original inclui a "ativação controlada por flag numa clínica piloto", que não
   foi autorizada. **P15.9 continua PARTIAL:** monitoramento de 7 dias depois da ativação, com dado real.
 
+**Encerramento formal do release técnico (GO de estabilização do fundador, 01/12/2026):**
+
+| Item | Registro |
+| --- | --- |
+| GO | "GO mestre executivo — liberação técnica em Production", decisão do fundador de 30/11/2026; GO da data efetiva `release-tiss-2026-12-01` |
+| Código | `main` `48a38a94` (PR #77 sobre o #75); domínio `dpl_2x5E9jGYsyiiJ3CoCUqaXX31B4pZ` (`613fa7e6`) → `dpl_HQbJ9nA3VyD2JrKdQZjaj8aPimX8` (`48a38a94`) às 09:51:23Z, promoção manual, `autoAssignCustomDomains=false` |
+| Banco | ledger **169 → 175**; 0169 `522a4b5b`, 0170 `f1f127fc`, 0171 `db0aaf0c`, 0172 `76ae66a4`, 0173 `e09eddcb`, 0174 `0a565853` (sha-256 dos arquivos = hash no ledger) |
+| Execução | uma transação, 10.677 ms; 0 sessões esperando lock (34 amostras); `lock_timeout` 3 s, `statement_timeout` 1 min, `idle_in_transaction_session_timeout` 30 s, `transaction_timeout` 2 min; sem retry |
+| Verificação | pré-voo limpo e 5/5; pós-voo **17/17** (hashes, objetos, RLS, privilégios, verificador único das duas trilhas, contagens financeiras e de identidade iguais, TISS sem dado) |
+| Operação | smoke não destrutivo, travas comerciais, 10 min de monitoramento; Marco Civil conferido antes da DDL (cron de 05:00:24 UTC, 0 removidos, lote 10/08–30/08 inteiro) |
+| TISS | inerte: `convenios.available` ausente, 0 módulos por clínica, 0 perfis, 0 guias; nenhuma `TISS_*`; S5 sem `AUDIT_ANCHOR_SEAL_PRODUCTION_GO` |
+| Reversão | código: promover de volta o `dpl_2x5E9jGY…` (convive com o schema 0174, conferido); DDL: nenhuma reversão destrutiva sem outro GO |
+| **BACKUP DECISION** | **B2 — ACCEPTED FOR 0169–0174** (só esta sequência; não vale para a 0175 nem para migration futura) |
+| **MANAGED BACKUP CONFIRMATION** | **VERIFIED pelo fundador no painel da Supabase** (backup físico COMPLETED de 30/11 ~09:13 UTC, informado pelo fundador antes da DDL). O agente não conseguiu ler pela API (401) |
+| **PHYSICAL RESTORE** | **NOT VERIFIED** (nenhuma restauração foi feita) |
+| **STORAGE INDEPENDENT BACKUP** | **NOT VERIFIED** |
+| Resultado | **TISS TECHNICAL RELEASE: PASS.** Ativação operacional para clientes: **desligada** |
+| Pendências | P15.8 e P15.9 (ativação do piloto, não autorizada); B5 externo; B6 jurídico; aviso de coleta do CPF; Sentry (sem token); rotação do Resend do DEV |
+
+Reconfirmado só com leitura às 10:11–10:14Z: o domínio continua no `dpl_HQbJ9nA3` desde 09:51:23Z, nenhum build de
+Production novo, `main` em `48a38a94`, ledger 175, RLS em 166/166 tabelas, 0 locks em espera, e 0 linhas 5xx, de erro
+ou de aviso nos logs da Vercel desde a promoção.
+
 **Atualização da noite de 30/11 (GO mestre de conclusão):**
 - a cadeia do release passa a ser **0169–0174**:
   - **0173**: S6-A, documento do usuário (`s6a-documento-usuario.md`);
@@ -198,9 +221,9 @@ migration. Não há caminho por `service_role` que pule a trava.
 | trava das specs de Production e do destino de banco dos E2E | engenharia | implementada no #72 |
 | firewall de login contando só tentativas reais (POST `/login` e `/login/mfa`, 20/min por IP) | engenharia, com GO de 30/11 | aplicada em 30/11 14:20Z (versão 6), verificada |
 | segredo de bypass dos Previews rotacionado | engenharia, com GO de 30/11 | feito em 30/11 13:58Z; o antigo revogado e conferido |
-| pré-voo §0.3 verde no dia | engenharia, só leitura | a executar no dia |
-| backup restaurado e conferido | frente comercial e engenharia | pendente |
-| GO escrito para a DDL (data do dia) e para a promoção do build | **fundador** | não dado |
+| pré-voo §0.3 verde no dia | engenharia, só leitura | **feito em 01/12** (limpo, 5/5) |
+| backup restaurado e conferido | frente comercial e engenharia | **substituído pela B2** (30/11, só 0169–0174): restauração física não verificada, risco aceito pelo fundador |
+| GO escrito para a DDL (data do dia) e para a promoção do build | **fundador** | **dado em 30/11; executado em 01/12** |
 | P12.8 (S6 e exceções da S9) aprovada, para ligar o perfil TISS a usuários reais | **fundador** | `pacote-decisoes-externas-20261130.md` §1–§2 |
 | revisão jurídica B6, para habilitar qualquer descarte (o release não depende dela, porque o portão segue desligado) | jurídico | pendente |
 | clínica piloto e operadora (B5), para envio eletrônico; o piloto manual pelo portal pode vir antes | fundador e clínica | pendente |
