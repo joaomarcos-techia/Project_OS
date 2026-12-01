@@ -101,8 +101,10 @@ function totp(secret: string, now = Date.now()): string {
  * Código de uma janela AINDA NÃO usada.
  *
  * O impersonate exige step-up de TOTP a cada uso, então esta jornada precisa de
- * DOIS códigos: um no login e outro no impersonate. Reenviar o mesmo é recusado
- * pelo Supabase — a espera pela próxima janela de 30 s não é folga, é requisito.
+ * DOIS códigos: um no login e outro no impersonate. Quem recusa o mesmo código é a
+ * APLICAÇÃO (`claimStepUpTx`, por ação do console): o Supabase aceita o mesmo
+ * código num challenge novo enquanto ele vale (reproduzido no DEV em 01/12/2026).
+ * A espera pela próxima janela de 30 s não é folga, é requisito.
  */
 async function proximoCodigoInedito(secret: string, jaUsados: Set<string>): Promise<string> {
   for (let tentativa = 0; tentativa < 40; tentativa += 1) {

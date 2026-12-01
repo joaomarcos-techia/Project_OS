@@ -1,0 +1,3 @@
+vitest, código da main 7fb10e7d (antes da correção), provedor simulado aceitando o mesmo código como o GoTrue:
+[repro] impersonate: sessões criadas com o mesmo código = 2
+[repro] abacatepay: autorizações com o mesmo código = 2

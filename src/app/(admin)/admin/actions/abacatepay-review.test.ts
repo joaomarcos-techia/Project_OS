@@ -17,6 +17,13 @@ vi.mock('../_lib/guard', () => ({ guardAdminAccess: m.guard }));
 vi.mock('@/lib/auth/supabase-server', () => ({ createServerClient: m.client }));
 vi.mock('@/lib/auth/mfa', () => ({ listFactors: m.factors, challengeAndVerify: m.verify }));
 vi.mock('@/lib/auth/tenant-context', () => ({ requireUser: m.user }));
+// A trava contra reuso do código tem teste próprio (step-up-reuse.test.ts); aqui ela só deixa passar.
+vi.mock('@/lib/auth/step-up-replay', () => ({
+  STEP_UP_REF_FIELD: 'step_up_ref',
+  StepUpReplayError: class extends Error {},
+  stepUpReference: () => 'ref_synthetic',
+  claimStepUpTx: async () => undefined,
+}));
 vi.mock('@/lib/audit/super-admin', () => ({ superAdminAction: m.audit }));
 vi.mock('@/lib/audit/request-context', () => ({
   buildRequestContext: () => ({ requestId: 'synthetic' }),
