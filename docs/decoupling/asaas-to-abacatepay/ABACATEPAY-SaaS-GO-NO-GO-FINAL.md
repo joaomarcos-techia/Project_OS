@@ -1,5 +1,19 @@
 # AbacatePay SaaS — decisão final de release e piloto
 
+## Comprovantes PR #76 — publicação controlada em 02/12/2026
+
+**DEPLOYED:** o deployment Production `dpl_ExNTyrWWwxP5CDFvF3ebZ81yCbT6`, SHA `f9fc689c4205cb8c26e2804ce5a95ad8049213c8`, foi promovido manualmente; a API Vercel confirmou `app.qoro.dev` nesse mesmo ID/SHA. A CI da main `46690532576` passou no SHA publicado. A 0175 já estava aplicada uma vez e o pós-voo manteve coluna, CHECK, trigger, RLS, contagens financeiras e contratos Asaas. O cadastro e novos checkouts permanecem fechados; TISS segue sem disponibilidade global e sem clínica habilitada. Login público 200, outbox sem pendência ou falha e heartbeat `success`. A amostra de logs de 15 minutos teve zero erros de runtime e zero HTTP 5xx, sem lacuna de paginação.
+
+**Evidência autenticada do titular:** a tela exibiu a mensalidade de R$ 197,00 como Paga, vencimento em 24/11/2026, e a mensagem “Comprovante não disponível para este pagamento”. O histórico está acessível; o recibo dessa cobrança anterior à 0175 não foi demonstrado. O primeiro `receiptUrl` de uma cobrança futura legítima continua pendente; zero eventos atuais possuem `receipt_url`. Não criar cobrança real de teste. Restore físico do backup e recuperação do Storage continuam não comprovados, com aceite de risco restrito à 0175. A seção seguinte é um checkpoint anterior à promoção.
+
+## Comprovantes PR #76 — estado de 02/12/2026
+
+**Implementado e integrado:** PR #76 no commit `f9fc689c4205cb8c26e2804ce5a95ad8049213c8`; CI da main `46690532576` aprovada. O código registra `receiptUrl` apenas de eventos autenticados, associa o link a uma invoice paga e à clínica correta, e não altera direitos pelo link. A 0175 foi aplicada uma vez em Production, com journal sem pendências e pós-voo de coluna, CHECK, trigger, RLS e contagens financeiras aprovado. O aceite de risco de recuperação do fundador vale somente para a 0175; restore físico e Storage não foram verificados.
+
+**Ainda falta:** confirmar o alias atual da Vercel e promover manualmente o deployment Production `dpl_ExNTyrWWwxP5CDFvF3ebZ81yCbT6` somente se continuar `READY`, no SHA `f9fc689c4205cb8c26e2804ce5a95ad8049213c8`, com flags e TISS desligados. A sessão administrativa retornou `invalidToken` em 02/12; duas tentativas anteriores da CLI falharam e o alias permaneceu no SHA anterior na leitura posterior. Fazer pós-voo HTTP, Auth, outbox, assinatura e histórico após promoção. Não há comprovante externo novo para homologar sem uma renovação legítima; não criar pagamento de teste em Production.
+
+As seções seguintes são checkpoints históricos e não substituem este estado.
+
 ## Comprovantes PR #76 — preflight de 01/12/2026
 
 O PR #76 tinha CI `46567789828` aprovada no SHA `4112c5dfb77e39f2b360ccc26d8e34a45b0f2158` (9.537 testes e 48 E2E), além de Preview e Semgrep aprovados. O novo ajuste do operador de migration exige CI própria no SHA final. O check integrado Snyk anterior passou com a mensagem de que não houve mudança de manifesto; isso não representa um novo scan completo de Snyk Code. Não há revisão registrada no PR. O diff foi conferido e não introduz novas dependências nem segredos; o comprovante continua sendo um link de evento autenticado correlacionado a invoice paga, sem conceder direitos.
