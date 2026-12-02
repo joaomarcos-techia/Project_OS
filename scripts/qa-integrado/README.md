@@ -22,7 +22,7 @@ Requer Node com suporte nativo à leitura de TypeScript, para reutilizar a class
 
 # QA-2 · contenção local
 
-`prova-rede-desktop.py` roda o QA-1 e prova a contenção no Docker Desktop Linux do Windows. Usa o contexto `desktop-linux` com uma configuração vazia da CLI e somente a imagem local fixada por digest, com o entrypoint `node`, sem pull. Não executa o serviço da imagem. O script `qa2-probe.cjs` faz o papel de serviço HTTP sintético.
+`prova-rede-desktop.py` roda o QA-1 e prova a contenção no Docker Desktop Linux do Windows. Usa o contexto `desktop-linux` com uma configuração vazia da CLI e somente a imagem local fixada por digest, com o entrypoint `node`, sem pull. Não executa o serviço da imagem. O módulo `qa2-probe.mjs` faz o papel de serviço HTTP sintético e roda com `node --input-type=module -e`.
 
 Cada execução cria somente recursos marcados com `io.qoro.qa.run=<identidade>`. São duas redes `--internal` com gateway isolado e sem IPv6, dois volumes e containers sem capacidades, com raiz somente leitura, limites de memória, CPU e processos e sem portas publicadas. Serviços e sonda rodam como usuário 65534. Os dois carimbadores rodam como root, sem rede, só para gravar o volume antes da partida dos serviços. A prova cobre:
 

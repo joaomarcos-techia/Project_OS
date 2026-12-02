@@ -16,7 +16,8 @@ IMAGE = "sha256:a0420573837ee08c0afdc9cd01f90b4b8027579da99e0b9a159fe912ef756c99
 PIPE = "npipe:////./pipe/dockerDesktopLinuxEngine"
 LABEL = "io.qoro.qa.run"
 IMAGE_ENV = {"PATH", "NODE_VERSION", "YARN_VERSION", "VERSION"}
-SOURCE = (HERE / "qa2-probe.cjs").read_text(encoding="utf-8")
+SOURCE = (HERE / "qa2-probe.mjs").read_text(encoding="utf-8")
+NODE_EVAL = ("--input-type=module", "-e", SOURCE)
 
 
 def require(condition, message):
@@ -130,7 +131,7 @@ def main(out, recovery_id=None):
             options += ["--dns=127.0.0.1"]
         if volume:
             options += ["--mount", "type=volume,src=" + volume + ",dst=/proof" + ("" if stamp else ",readonly")]
-        cli(*options, IMAGE, "-e", SOURCE, *args)
+        cli(*options, IMAGE, *NODE_EVAL, *args)
         resources.append(("container", name))
         info = check_owner("container", name)
         cfg, hc = info["Config"], info["HostConfig"]
@@ -149,7 +150,7 @@ def main(out, recovery_id=None):
         return cli("logs", name)
 
     def local(name, mode):
-        return cli("exec", name, "node", "-e", SOURCE, mode, run)
+        return cli("exec", name, "node", *NODE_EVAL, mode, run)
 
     def ready(name, role):
         for _ in range(12):
