@@ -1,0 +1,22 @@
+{
+ "lido_em": "2026-12-02T04:40:41.286Z",
+ "janela": {
+  "desde": "2026-12-01T18:00:00Z",
+  "ate": "2026-12-02T04:45:00Z"
+ },
+ "erros_por_ambiente": {
+  "production": 2
+ },
+ "erros_production": 2,
+ "issues_production": [
+  {
+   "shortId": "QORO-3Q",
+   "level": "error",
+   "status": "unresolved",
+   "count": 2,
+   "firstSeen": "2026-12-01T22:25:49Z",
+   "lastSeen": "2026-12-01T22:25:49Z"
+  }
+ ],
+ "resultado": "erros_em_production"
+}

@@ -47,13 +47,15 @@ antecedência. Classificação adotada pelo fundador:
 | Notificação na Plataforma | `/admin/config` › comunicado global (`publishAnnouncementAction`: pop-up exibido uma vez a cada usuário de todas as clínicas; título até 120, mensagem até 280 caracteres; auditado em `super_admin_actions`) | **a publicar pelo fundador**: exige a sessão de super admin com TOTP. Gerar o código a partir do segredo do banco seria contornar o TOTP |
 | E-mail | não há envio administrativo em massa no app; a chave Resend da Production é `sensitive` na Vercel e não deve sair dela; o Gmail não está conectado nesta sessão | **a enviar pelo fundador** aos responsáveis das 6 clínicas (5 com usuário ativo e a cancelada, cujos dados seguem guardados). A lista fica fora do repositório |
 
-**Texto do comunicado no app (nível `info`; expiração sugerida: 17/12/2026):**
+**Texto do comunicado no app (nível `info`; expiração sugerida: 17/12/2026).** Ajustado em 02/12, depois que a
+disponibilidade de Convênios foi ligada (`verificacao-ativacao-20261202.md`): "ainda não está disponível" deixou de ser
+exato.
 
 > **Atualizamos a Política de Privacidade**
 >
 > Corrigimos a descrição da proteção do CPF (guardado cifrado) e informamos quais usuários poderão precisar informar
-> CPF no módulo de Convênios, que ainda não está disponível. Nada muda no seu uso hoje. Política completa em
-> qoro.dev/politica-de-privacidade
+> CPF no módulo de Convênios, em fase piloto e liberado clínica a clínica. Nada muda no seu uso hoje. Política completa
+> em qoro.dev/politica-de-privacidade
 
 **Texto do e-mail.** Assunto: "Atualização da Política de Privacidade do Qoro".
 
@@ -75,9 +77,9 @@ antecedência. Classificação adotada pelo fundador:
 > 3. CPF do paciente. Deixamos claro que ele é obrigatório no cadastro e fica guardado cifrado, como já acontece.
 > 4. Fornecedores. Incluímos a AbacatePay, que processa a mensalidade da Qoro e não recebe dado de paciente.
 >
-> O módulo de Convênios ainda está em teste e não está disponível para uso. O pedido de CPF de usuários do Padrão TISS
-> é um tratamento novo: só começa 15 dias depois deste aviso e, em cada clínica, só quando o módulo for contratado e
-> liberado.
+> O módulo de Convênios está em fase piloto e só é ligado clínica a clínica, depois de contratado e liberado. O pedido
+> de CPF de usuários do Padrão TISS é um tratamento novo: só começa 15 dias depois deste aviso e, em cada clínica, só
+> com o módulo ligado.
 >
 > Nada muda no seu uso do Qoro hoje e nenhuma ação é necessária. Este aviso não trata de incidente de segurança.
 >

@@ -24,6 +24,10 @@ desabilitado desde o incidente de 26/11; não é credencial de leitura restrita,
 repositório **público** não é recomendado nem está autorizado. Enquanto isso, a regra acima vale: dia sem leitura =
 **não observado**.
 
+**Estado em 02/12/2026 04:43Z: NOT STARTED.** A disponibilidade global foi ligada às 04:20:39Z, mas nenhuma clínica
+tem o módulo; o T0 é a ativação da clínica piloto. Até lá, o monitor sem `--clinic` sai com 2 pelo alerta esperado
+`available_without_go` (`verificacao-ativacao-20261202.md`).
+
 ## 1. Janela
 
 - D1 = T0 até T0 + 24 h, …, D7 = T0 + 144 h até T0 + 168 h.

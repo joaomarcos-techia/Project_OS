@@ -1,0 +1,81 @@
+{
+ "at": "2026-12-02T04:43:00.281Z",
+ "T": "2026-12-02T04:20:39Z",
+ "ledger": {
+  "n": 176,
+  "ultimo": 176
+ },
+ "flags": [
+  {
+   "key": "convenios.available",
+   "v": "true",
+   "updated_at": "2026-12-02 04:20:39.061333+00",
+   "com_autor": true
+  }
+ ],
+ "acoes": [
+  {
+   "action": "health_insurance.module.state_read",
+   "at": "2026-12-02 04:19:22.432438+00",
+   "comClinica": true,
+   "autorSuperAdminDoEnv": true,
+   "chavesPayload": [
+    "clinicId"
+   ],
+   "before": null,
+   "after": null,
+   "changed": null,
+   "motivoChars": null,
+   "stepUpRef": false
+  },
+  {
+   "action": "health_insurance.availability.enable",
+   "at": "2026-12-02 04:20:39.061333+00",
+   "comClinica": false,
+   "autorSuperAdminDoEnv": true,
+   "chavesPayload": [
+    "after",
+    "available",
+    "before",
+    "changed",
+    "key",
+    "reason",
+    "step_up_ref"
+   ],
+   "before": false,
+   "after": true,
+   "changed": true,
+   "motivoChars": 19,
+   "stepUpRef": true
+  }
+ ],
+ "reusoStepUp": 0,
+ "flagMesmoAutorEMesmaTx": true,
+ "clinicas": {
+  "total": 6,
+  "porStatus": {
+   "active": 3,
+   "suspended_readonly": 1,
+   "cancelled": 1,
+   "trial": 1
+  },
+  "negativaConvenios": {
+   "nenhuma (elegível)": 3,
+   "clinic_suspended": 1,
+   "subscription_cancelled": 1,
+   "trial_expired": 1
+  },
+  "linhasModulo": 0,
+  "moduloLigado": 0,
+  "comUsuarioAtivo": 5
+ },
+ "tabelasConvenio": {},
+ "tabelasConvenioVazias": 46,
+ "tabelasConvenioTotal": 46,
+ "documentosUsuario": 0,
+ "mudancasDepoisDeT": {
+  "public.cron_heartbeats": 4,
+  "public.platform_settings": 1,
+  "public.super_admin_actions": 1
+ }
+}

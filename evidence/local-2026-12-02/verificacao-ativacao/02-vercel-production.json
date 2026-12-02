@@ -1,0 +1,27 @@
+{
+ "at": "2026-12-02T04:44:01.043Z",
+ "alias": {
+  "deployment": "dpl_ExNTyrWWwxP5CDFvF3ebZ81yCbT6",
+  "atualizadoEm": "2026-12-02T04:02:50.243Z"
+ },
+ "sha": "f9fc689c",
+ "ref": "main",
+ "buildPronto": "2026-12-01T16:26:28.492Z",
+ "varsTissS5Production": [
+  {
+   "key": "AUDIT_ANCHOR_SEAL_ENABLED",
+   "target": [
+    "production"
+   ],
+   "updated": "2026-11-29T14:24:59.416Z"
+  },
+  {
+   "key": "AUDIT_SEAL_COPY_TO",
+   "target": [
+    "production"
+   ],
+   "updated": "2026-11-29T14:24:32.243Z"
+  }
+ ],
+ "observacao": "nenhuma TISS_* na Production; AUDIT_* são do selo da S5, cujo cron segue skipped"
+}
