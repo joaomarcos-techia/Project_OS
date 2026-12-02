@@ -4,7 +4,7 @@
 
 **DEPLOYED:** o deployment Production `dpl_ExNTyrWWwxP5CDFvF3ebZ81yCbT6`, SHA `f9fc689c4205cb8c26e2804ce5a95ad8049213c8`, foi promovido manualmente; a API Vercel confirmou `app.qoro.dev` nesse mesmo ID/SHA. A CI da main `46690532576` passou no SHA publicado. A 0175 já estava aplicada uma vez e o pós-voo manteve coluna, CHECK, trigger, RLS, contagens financeiras e contratos Asaas. O cadastro e novos checkouts permanecem fechados; TISS segue sem disponibilidade global e sem clínica habilitada. Login público 200, outbox sem pendência ou falha e heartbeat `success`. A amostra de logs de 15 minutos teve zero erros de runtime e zero HTTP 5xx, sem lacuna de paginação.
 
-**Pendente de evidência externa:** conferência autenticada do histórico pelo titular e primeiro `receiptUrl` de uma cobrança futura legítima. Zero eventos atuais possuem `receipt_url`; não criar cobrança real de teste. Restore físico do backup e recuperação do Storage continuam não comprovados, com aceite de risco restrito à 0175. A seção seguinte é um checkpoint anterior à promoção.
+**Evidência autenticada do titular:** a tela exibiu a mensalidade de R$ 197,00 como Paga, vencimento em 24/11/2026, e a mensagem “Comprovante não disponível para este pagamento”. O histórico está acessível; o recibo dessa cobrança anterior à 0175 não foi demonstrado. O primeiro `receiptUrl` de uma cobrança futura legítima continua pendente; zero eventos atuais possuem `receipt_url`. Não criar cobrança real de teste. Restore físico do backup e recuperação do Storage continuam não comprovados, com aceite de risco restrito à 0175. A seção seguinte é um checkpoint anterior à promoção.
 
 ## Comprovantes PR #76 — estado de 02/12/2026
 
