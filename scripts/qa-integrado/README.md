@@ -19,3 +19,22 @@ python -I -S scripts/qa-integrado/test_preflight.py (Get-Command node.exe).Sourc
 ```
 
 Requer Node com suporte nativo à leitura de TypeScript, para reutilizar a classificação de bancos do projeto. O lançador usa exclusivamente a biblioteca padrão do Python. A inicialização de Auth, a atestação dos containers e a execução de migrations dependem da fase autorizada seguinte.
+
+# QA-2 · contenção local
+
+`prova-rede-desktop.py` roda o QA-1 e prova a contenção no Docker Desktop Linux do Windows. Usa o contexto `desktop-linux` com uma configuração vazia da CLI e somente a imagem local fixada por digest, com o entrypoint `node`, sem pull. Não executa o serviço da imagem. O script `qa2-probe.cjs` faz o papel de serviço HTTP sintético.
+
+Cada execução cria somente recursos marcados com `io.qoro.qa.run=<identidade>`. São duas redes `--internal` com gateway isolado e sem IPv6, dois volumes e containers sem capacidades, com raiz somente leitura, limites de memória, CPU e processos e sem portas publicadas. Serviços e sonda rodam como usuário 65534. Os dois carimbadores rodam como root, sem rede, só para gravar o volume antes da partida dos serviços. A prova cobre:
+
+- tráfego permitido para o simulador interno, com uma linha SQLite e um objeto privado lidos de volume somente leitura;
+- recusa (`ENETUNREACH`) dos sete efeitos simulados (cobrança, estorno, WhatsApp, e-mail, IA, TISS e webhook) e de um redirecionamento para a rede da sentinela, além da ausência de rota IPv4 padrão;
+- contagem zero na sentinela depois do controle positivo;
+- parada e reinício com o mesmo volume;
+- inventário final vazio, redescoberto pela etiqueta.
+
+```powershell
+python -I -B scripts/qa-integrado/prova-rede-desktop.py <diretório-de-evidências>
+python -I -B scripts/qa-integrado/prova-rede-desktop.py <diretório-de-evidências> --recover <identidade>
+```
+
+O segundo comando remove apenas os recursos de uma execução interrompida. A prova não sobe PostgreSQL da aplicação, Auth, RLS, migrations nem o produto Storage. Essas etapas dependem da autorização `QORO-1202-02-QA`.
