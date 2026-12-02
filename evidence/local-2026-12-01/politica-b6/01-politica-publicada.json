@@ -1,0 +1,96 @@
+{
+ "at": "2026-12-01T18:14:58.207Z",
+ "alias": {
+  "dpl": "dpl_FtQvNCKraVqiASoykSgxvPHoY34M",
+  "sha": "1fc8d560",
+  "ready": "2026-12-01T18:04:10.410Z"
+ },
+ "recent": [
+  {
+   "uid": "dpl_FtQvNCKraVqiASoykSgxvPHoY34M",
+   "sha": "1fc8d560",
+   "ref": "main",
+   "state": "READY",
+   "target": "production",
+   "created": "2026-12-01T18:04:03.762Z"
+  },
+  {
+   "uid": "dpl_7WNVxtrk3brYWczrfRpam4UB6N4Y",
+   "sha": "7263c370",
+   "ref": "fix/politica-cpf-cifrado-20261201",
+   "state": "READY",
+   "target": null,
+   "created": "2026-12-01T17:59:52.537Z"
+  },
+  {
+   "uid": "dpl_3YY2ZtBhR4DuETmddd4pkX3ZApUy",
+   "sha": "c32af16e",
+   "ref": "fix/politica-cpf-cifrado-20261201",
+   "state": "READY",
+   "target": null,
+   "created": "2026-12-01T14:47:48.867Z"
+  }
+ ],
+ "pages": {
+  "https://qoro.dev/politica-de-privacidade": {
+   "http": 200,
+   "final": "https://qoro.dev/politica-de-privacidade",
+   "cache": "HIT",
+   "age": "554",
+   "data": true,
+   "iso": true,
+   "hashAntigo": false,
+   "cifrado": true,
+   "hmac": true,
+   "abacate": true,
+   "cpfEquipe": true,
+   "conselho": true,
+   "secao12": true
+  },
+  "https://www.qoro.dev/politica-de-privacidade": {
+   "http": 200,
+   "final": "https://qoro.dev/politica-de-privacidade",
+   "cache": "HIT",
+   "age": "555",
+   "data": true,
+   "iso": true,
+   "hashAntigo": false,
+   "cifrado": true,
+   "hmac": true,
+   "abacate": true,
+   "cpfEquipe": true,
+   "conselho": true,
+   "secao12": true
+  },
+  "https://qoro.dev/seguranca": {
+   "http": 200,
+   "final": "https://qoro.dev/seguranca",
+   "cache": "HIT",
+   "age": "553",
+   "data": false,
+   "iso": false,
+   "hashAntigo": false,
+   "cifrado": false,
+   "hmac": false,
+   "abacate": true,
+   "cpfEquipe": false,
+   "conselho": false,
+   "secao12": false
+  },
+  "https://qoro.dev/sitemap.xml": {
+   "http": 200,
+   "final": "https://qoro.dev/sitemap.xml",
+   "cache": "HIT",
+   "age": "552",
+   "data": false,
+   "iso": true,
+   "hashAntigo": false,
+   "cifrado": false,
+   "hmac": false,
+   "abacate": false,
+   "cpfEquipe": false,
+   "conselho": false,
+   "secao12": false
+  }
+ }
+}

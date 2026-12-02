@@ -119,8 +119,13 @@ const COBRANCA_FUND: readonly Fundamento[] = [
     url: RN501,
   },
 ];
+/**
+ * Decisão empresarial do fundador (01/12/2026, P12.3): 5 anos a partir do exercício seguinte é a referência MÍNIMA de
+ * planejamento, nunca autorização de descarte. Não é parecer jurídico; a `certeza` continua `interpretacao`, então a
+ * trava segue recusando descarte automático (regra 1).
+ */
 const COBRANCA_PENDENCIA =
-  'Não há prazo expresso para documentos TISS; o mínimo vem da prescrição civil e tributária. O contrato com cada operadora pode exigir prazo maior (cláusula a conferir na B5).';
+  'Não há prazo expresso para documentos TISS; o mínimo vem da prescrição civil e tributária. Decisão do fundador (01/12/2026): 5 anos a partir do exercício seguinte é a referência mínima de planejamento, não autorização de descarte; prevalece prazo maior exigido por lei, regulamentação, contrato com a operadora (cláusula a conferir na B5), fisco, auditoria, litígio, investigação, contestação ou suspensão formal de descarte.';
 
 export const RETENTION_CATALOG: readonly CategoriaRetencao[] = [
   {
@@ -461,7 +466,7 @@ export const RETENTION_CATALOG: readonly CategoriaRetencao[] = [
     fundamentos: COBRANCA_FUND,
     certeza: 'interpretacao',
     pendencia:
-      'Ligada a guia: segue a guia. Sem guia e com o paciente anonimizado, não resta finalidade (LGPD art. 6º, III): eliminar é a leitura sustentada, aguardando o OK do fundador.',
+      'Ligada a guia, autorização, cobertura, lote, protocolo, glosa, recurso, demonstrativo ou cobrança: segue o documento. Decisão do fundador (01/12/2026, P12.13): sem nenhum vínculo, sem obrigação legal, fiscal ou contratual e sem suspensão de descarte, pode ser eliminada só por procedimento humano autorizado e auditado que comprove cada condição; a ausência de guia, sozinha, não basta. Até esse procedimento existir, fica cifrada.',
     destino: 'anonimizar_com_termo',
     onde: ['hi_memberships (número cifrado, hash e 4 últimos dígitos)'],
     backup: 'rotação do provedor',

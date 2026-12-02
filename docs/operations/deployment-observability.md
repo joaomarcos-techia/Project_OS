@@ -71,3 +71,5 @@ Não use mock, bypass ou teste desabilitado para liberar uma borda externa. Matr
 ## Incidentes
 
 Triagem e cenários de Meta, Gemini, Asaas, Redis, LGPD e super-admin estão em [incident-response](../runbooks/incident-response.md). Desastre/restore em [disaster-recovery](../runbooks/disaster-recovery.md).
+
+Em 2026-12-01 (noite) o alerta "Novo erro em produção → e-mail" (workflow `3655850`) foi lido com `environment: null`: dispara também com Preview, DEV e o ambiente de teste da P12.6. Os erros reais de Production só chegam em `production` (10 issues em 90 dias; 0 em `vercel-production`). O token pessoal só tem escopos de leitura (`alerts:read`), então o filtro fica para o painel: Alerts › o alerta › Edit › Environment = `production` › Save. Nenhum erro artificial na Production para testar.

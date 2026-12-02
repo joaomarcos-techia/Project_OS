@@ -4,6 +4,9 @@ Atualizado em 11/11/2026 (noite). Estado técnico verificado no código e provad
 migrations reais (`scripts/security/health-insurance-coverage-db.ts`, prova 13; `health-insurance-billing-reconcile-db.ts`, prova 19). **A política final de retenção depende
 de orientação jurídica (bloqueio B6); nenhum prazo foi definido por inferência.**
 
+**Atualização (01/12/2026):** o fundador decidiu as pendências da B6 como política interna conservadora, sem parecer
+jurídico (`consulta-juridica-b6.md` §7). Continua sem descarte automático.
+
 ## O que o Qoro faz hoje (técnico, independente da decisão jurídica)
 
 | Situação na exclusão definitiva | Resultado | Por quê |
@@ -55,8 +58,10 @@ os bytes no armazenamento privado e os backups, não só as linhas do banco.
    auditada; a orientação pode exigir um perfil mais restrito.
 4. **Justificativa ao titular**: o texto da resposta ao pedido de exclusão quando há guia (exceção do art. 16, I, da LGPD,
    cumprimento de obrigação legal ou regulatória), a validar.
-5. **Carteirinhas sem guia de pacientes anonimizados**: hoje continuam cifradas junto com a anonimização; a orientação
-   define se devem sair (minimização) quando nenhuma guia as referenciar.
+5. **Carteirinhas sem guia de pacientes anonimizados**: continuam cifradas junto com a anonimização. **Decidido em
+   01/12/2026:** a falta de guia não basta; só saem por procedimento humano, autorizado e auditado, que comprove a falta
+   de todo vínculo e de toda obrigação de guarda (`consulta-juridica-b6.md` §7, item 2). Esse procedimento ainda não
+   existe; até lá, ficam guardadas.
 
 ## Próximas proteções técnicas (não dependem da decisão)
 

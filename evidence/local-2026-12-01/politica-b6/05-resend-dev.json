@@ -1,0 +1,7 @@
+{
+ "at": "2026-12-01T18:15:16.696Z",
+ "variavel": "RESEND_API_KEY_DEV",
+ "http": 400,
+ "erro": "validation_error",
+ "mensagem": "API key is invalid"
+}
