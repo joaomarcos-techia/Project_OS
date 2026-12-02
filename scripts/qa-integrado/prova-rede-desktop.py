@@ -143,10 +143,16 @@ def main(out, recovery_id=None):
                 and len(info["Mounts"]) == int(bool(volume)), "Composição divergente antes da partida.")
         return name
 
+    def all_logs(name):
+        # Diagnóstico de falha: a saída de erro do contêiner chega no stderr da CLI.
+        result = subprocess.run([*base, "logs", name], capture_output=True, text=True, encoding="utf-8",
+                                errors="replace", timeout=55, env=clean, cwd=work)
+        return ((result.stdout or "") + (result.stderr or "")).strip()[:450] or "sem mensagem"
+
     def finished(name):
         cli("start", name)
         if cli("wait", name) != "0":
-            raise RuntimeError("Falha do controle: " + cli("logs", name))
+            raise RuntimeError("Falha do controle: " + all_logs(name))
         return cli("logs", name)
 
     def local(name, mode):

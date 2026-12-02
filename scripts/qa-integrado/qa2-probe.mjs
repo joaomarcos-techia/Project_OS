@@ -18,9 +18,10 @@ function url(ip, path) {
 }
 
 async function openDatabase(options) {
-  // Carregado só nos modos que usam o banco sintético.
+  // Carregado só nos modos que usam o banco sintético. O Node recusa `options`
+  // explicitamente indefinido, então o argumento só é passado quando existe.
   const { DatabaseSync } = await import('node:sqlite');
-  return new DatabaseSync(database, options);
+  return options ? new DatabaseSync(database, options) : new DatabaseSync(database);
 }
 
 function read(href) {
