@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { MODULES, visibleModuleIds } from '@/components/painel/modules';
 import { PERMISSIONS } from '@/lib/auth/permissions';
 
 import {
@@ -47,8 +48,64 @@ describe('navegação das configurações', () => {
   });
 
   it('permite o bypass somente na sessão super-admin AAL2 já validada pelo layout', () => {
-    expect(items([], true)).toHaveLength(13);
+    expect(items([], true).map((item) => item.href)).toEqual([
+      '/configuracoes/horarios',
+      '/configuracoes/procedimentos',
+      '/configuracoes/recursos',
+      '/configuracoes/whatsapp',
+      '/configuracoes/agente',
+      '/configuracoes/pagamentos',
+      '/configuracoes/assinatura',
+      '/configuracoes/lgpd',
+      '/configuracoes/auditoria',
+      '/account/security',
+      '/configuracoes/sugestoes',
+    ]);
   });
+
+  it.each([
+    { perfil: 'sem as duas permissões', permissions: [], bypass: false, expected: [] },
+    {
+      perfil: 'gestão de equipe',
+      permissions: [PERMISSIONS.MANAGE_EMPLOYEES],
+      bypass: false,
+      expected: ['/equipe'],
+    },
+    {
+      perfil: 'leitura financeira',
+      permissions: [PERMISSIONS.VIEW_FINANCIAL],
+      bypass: false,
+      expected: ['/financeiro'],
+    },
+    {
+      perfil: 'gestão de equipe e leitura financeira',
+      permissions: [PERMISSIONS.MANAGE_EMPLOYEES, PERMISSIONS.VIEW_FINANCIAL],
+      bypass: false,
+      expected: ['/equipe', '/financeiro'],
+    },
+    {
+      perfil: 'super-admin AAL2',
+      permissions: [],
+      bypass: true,
+      expected: ['/equipe', '/financeiro'],
+    },
+  ])(
+    'oferece Equipe e Financeiro pelo menu conforme o perfil: $perfil',
+    ({ permissions, bypass, expected }) => {
+      const ids = visibleModuleIds(permissions, bypass);
+      const destinations = MODULES.filter((module) => ids.includes(module.id))
+        .map((module) => module.href)
+        .filter((href) => href === '/equipe' || href === '/financeiro');
+      expect(destinations.sort()).toEqual(expected);
+
+      const groups = visibleSettingsNavigation(permissions, bypass);
+      const hrefs = groups.flatMap((group) => group.items.map((item) => item.href));
+      expect(hrefs).not.toContain('/equipe');
+      expect(hrefs).not.toContain('/financeiro');
+      expect(hrefs).toContain('/configuracoes/sugestoes');
+      for (const group of groups) expect(group.items.length, group.id).toBeGreaterThan(0);
+    },
+  );
 
   /**
    * O Perfil da clínica saiu da barra e vive no menu do rodapé da sidebar: é
