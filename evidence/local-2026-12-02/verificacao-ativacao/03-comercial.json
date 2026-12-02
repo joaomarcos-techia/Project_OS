@@ -1,0 +1,32 @@
+{
+ "at": "2026-12-02T04:42:15.320Z",
+ "eventInbox48h": [],
+ "eventInboxDesdePromocao": 0,
+ "cronsComErro": [
+  {
+   "job": "audit-anchor-seal",
+   "last_status": "skipped",
+   "last_run_at": "2026-12-02 03:30:33.119203+00"
+  }
+ ],
+ "cronsUltimaHora": 4,
+ "outboxFalhas48h": 0,
+ "clinicasPorStatus": [
+  {
+   "status": "active",
+   "n": 3
+  },
+  {
+   "status": "cancelled",
+   "n": 1
+  },
+  {
+   "status": "suspended_readonly",
+   "n": 1
+  },
+  {
+   "status": "trial",
+   "n": 1
+  }
+ ]
+}

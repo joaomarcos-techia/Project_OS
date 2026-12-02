@@ -1,0 +1,1 @@
+{"issue":"QORO-3Q","ambiente":"production","release":"37fa6dbf","eventos":2,"usuarios":0,"quando":"2026-12-01T22:25:49Z","natureza":"Next.js: router state header enviado mas não interpretável (cabeçalho malformado do cliente)","rotas":["/equipe","/configuracoes"],"relacao_com_convenios":"nenhuma; anterior à promoção (04:02:50Z) e à ativação (04:20:39Z)"}

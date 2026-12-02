@@ -1,0 +1,2 @@
+definicoes RESEND_API_KEY_DEV: 1
+{"at":"2026-12-02T04:42:29.643Z","http":400,"erro":"validation_error"}
