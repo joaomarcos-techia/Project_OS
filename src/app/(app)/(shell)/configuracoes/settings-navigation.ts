@@ -28,7 +28,7 @@ export interface SettingsNavItem {
 }
 
 export interface SettingsNavGroup {
-  /** Slug da rota da categoria: `/configuracoes/{id}`. */
+  /** Identificador da seção no índice de configurações. */
   id: string;
   label: string;
   description: string;
@@ -37,18 +37,9 @@ export interface SettingsNavGroup {
 }
 
 /**
- * Mapa único das configurações.
- *
- * Cada categoria é uma aba no topo e uma página de cards; cada item é um card
- * que leva para a rota que JÁ existe. Três destinos (`/equipe`, `/financeiro`,
- * `/account/security`) vivem fora do namespace de propósito: é onde a
- * funcionalidade mora, e duplicá-las sob `/configuracoes` criaria duas rotas
- * para a mesma coisa.
- *
- * `Perfil da clínica` NÃO está aqui: administrar a identidade da clínica exige
- * `manage:settings`, e uma aba que só o gestor enxerga desequilibra a barra que
- * todo mundo vê. O destino existe e é o mesmo (`/configuracoes/perfil`) — quem
- * pode abri-lo chega por `Perfil da clínica` no menu do rodapé da sidebar.
+ * O índice de configurações reúne os destinos em seções na mesma página.
+ * Equipe e Financeiro ficam no menu principal. Perfil da clínica fica no menu
+ * do rodapé da barra lateral para quem pode administrar a clínica.
  */
 export const SETTINGS_NAVIGATION: SettingsNavGroup[] = [
   {
@@ -107,25 +98,9 @@ export const SETTINGS_NAVIGATION: SettingsNavGroup[] = [
   {
     id: 'gestao',
     label: 'Gestão',
-    description: 'Pessoas, permissões, finanças e assinatura.',
+    description: 'Recebimento de pagamentos dos pacientes e assinatura da Qoro pela clínica.',
     icon: Users,
     items: [
-      {
-        label: 'Equipe e permissões',
-        description: 'Membros da equipe e o que cada nível de acesso pode fazer.',
-        href: '/equipe',
-        icon: Users,
-        cta: 'Abrir',
-        permission: PERMISSIONS.MANAGE_EMPLOYEES,
-      },
-      {
-        label: 'Financeiro',
-        description: 'Lançamentos, recebimentos e a gestão financeira da clínica.',
-        href: '/financeiro',
-        icon: Wallet,
-        cta: 'Abrir',
-        permission: PERMISSIONS.VIEW_FINANCIAL,
-      },
       {
         label: 'Pagamentos',
         description: 'Conta que recebe o dinheiro do paciente. O valor vai direto para a clínica.',
@@ -204,8 +179,7 @@ export function visibleSettingsNavigation(
 }
 
 /**
- * Destino de `/configuracoes`: a primeira categoria que a pessoa realmente pode
- * abrir. A rota nunca entrega uma negativa de permissão como tela inicial.
+ * Primeiro destino visível, com segurança da conta como alternativa.
  */
 export function firstSettingsHref(groups: readonly SettingsNavGroup[]): string {
   // DESTINO, não categoria: as rotas de categoria deixaram de existir quando o
