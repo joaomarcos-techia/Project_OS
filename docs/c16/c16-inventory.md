@@ -4,7 +4,7 @@
 
 Reference — inventário verificado por `pnpm check:observability`.
 
-## Crons (22)
+## Crons (23)
 
 | Rota | Owner funcional |
 | --- | --- |
@@ -22,6 +22,7 @@ Reference — inventário verificado por `pnpm check:observability`.
 | `/api/cron/signup-sessions-cleanup` | onboarding |
 | `/api/cron/billing-dunning` | billing |
 | `/api/cron/billing-reconcile` | billing |
+| `/api/cron/tiss-pilot-monitor` | health-insurance (monitor do piloto TISS, P15.9) |
 | `/api/cron/whatsapp-health` | messaging |
 | `/api/cron/whatsapp-messaging-health` | messaging |
 | `/api/cron/proactive-reminders` | AI/messaging |

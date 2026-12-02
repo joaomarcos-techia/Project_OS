@@ -91,6 +91,10 @@
     {
       "path": "/api/cron/payments-account-closure",
       "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/cron/tiss-pilot-monitor",
+      "schedule": "17 * * * *"
     }
   ],
   "outputDirectory": ".next"

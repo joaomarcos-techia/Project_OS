@@ -222,6 +222,9 @@ const ALLOWED_DB_VALUE_IMPORTS: Record<string, Set<string>> = {
     // C16 — metrics-rollup: agrega system_metrics_daily cross-tenant (UPSERT por
     // clínica/dia). Mesma justificativa do cash-flow-rollup.
     'src/app/api/cron/metrics-rollup/route.ts',
+    // P15.9 — monitor do piloto TISS: contagens cross-tenant (o piloto não pode vazar para outra clínica) em
+    // transações READ ONLY; a única escrita é o registro do dia em system_metrics_daily (mesmo padrão do rollup).
+    'src/app/api/cron/tiss-pilot-monitor/route.ts',
     // F-09 — retenção: purge de outbox terminal (processed/skipped) e
     // login_attempts exige BYPASSRLS (outbox é UPDATE/DELETE-blocked p/ tenant).
     'src/app/api/cron/data-retention/route.ts',

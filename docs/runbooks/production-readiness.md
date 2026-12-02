@@ -26,7 +26,7 @@ Use somente `PASS`, `FAIL`, `BLOCKED` ou `NOT TESTED`, com data, commit, ambient
 | Backup | execução recente e restore isolado comprovado |
 | Browser E2E | roles, billing, agenda, clínico, financeiro e admin no candidato |
 
-## Crons agendados (21)
+## Crons agendados (23)
 
 O gate `check:observability` exige que esta lista acompanhe `vercel.json`:
 
@@ -44,6 +44,7 @@ O gate `check:observability` exige que esta lista acompanhe `vercel.json`:
 - `/api/cron/signup-sessions-cleanup`
 - `/api/cron/billing-dunning`
 - `/api/cron/billing-reconcile`
+- `/api/cron/tiss-pilot-monitor` (P15.9: monitor do piloto TISS, só leitura; com a clínica piloto ligada, registra o dia em `system_metrics_daily` e alerta pelo Sentry)
 - `/api/cron/whatsapp-health`
 - `/api/cron/whatsapp-messaging-health`
 - `/api/cron/proactive-reminders`
