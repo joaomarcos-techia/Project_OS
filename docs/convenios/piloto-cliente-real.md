@@ -31,6 +31,19 @@ identificação fica na evidência privada do fundador; aqui só a data e a refe
 | 12 | Monitoramento | `monitoramento-p15-9.md`: monitor do banco, logs da Vercel, Sentry (token pessoal, só leitura) | D1–D7 a partir de T0 |
 | 13 | Reversão | desligar a clínica e, se for a única, a disponibilidade; nada é apagado | `ativacao-piloto-p15-8.md` §6 |
 
+## 2.1 Elegibilidade comercial, sem atalho (02/12/2026)
+
+A clínica piloto só é ligada se passar no portão comercial **por conta própria**: conta `active`, plano com
+Convênios e `qoro_premium_denial_for(<clínica>, 'health_insurance')` nulo. Se não passar:
+
+1. o fundador combina com o cliente a regularização pelo caminho normal de cobrança da plataforma;
+2. a conta volta a `active` pelo fluxo normal (pagamento confirmado pelo provedor); nada é alterado à mão;
+3. o agente relê o portão, só leitura, antes do GO de ativação;
+4. se a recusa passar a ser de plano, a troca é decisão do fundador com o cliente.
+
+Nunca: alterar assinatura, simular pagamento, forçar o direito ao módulo ou usar clínica de teste como piloto real.
+A situação de cada clínica fica fora deste repositório público.
+
 ## 3. Quando houver GO (os 15 passos do fundador)
 
 | # | Passo | Onde |
@@ -43,7 +56,7 @@ identificação fica na evidência privada do fundador; aqui só a data e a refe
 | 6 | Confirmar o bloqueio do intercâmbio externo | §2 item 8 |
 | 7 | TOTP: código novo a cada mudança (o mesmo código é recusado) | `ativacao-piloto-p15-8.md` §0 |
 | 8 | Justificativa com a referência da autorização | §3 do procedimento |
-| 9 | Alterar só o autorizado: disponibilidade e a clínica indicada | `/admin/config` e console › clínica › Convênios |
+| 9 | Ligar só a clínica indicada (a disponibilidade global está ligada desde 02/12 04:20:39Z) | console › clínica › Convênios |
 | 10 | Confirmar a auditoria | §2 item 11 |
 | 11 | Confirmar o acesso na piloto (por papel) | procedimento §4 |
 | 12 | Confirmar o isolamento (nenhuma outra clínica ligada) | monitor `clinicsEnabledOtherThanPilot = 0` |
@@ -51,8 +64,9 @@ identificação fica na evidência privada do fundador; aqui só a data e a refe
 | 14 | Registrar o início do piloto (T0) | `ativacao-piloto-p15-8.md` §8 e evidência privada |
 | 15 | Registrar o procedimento de reversão | `ativacao-piloto-p15-8.md` §6 |
 
-**P15.8: PARTIAL — PILOT NOT ACTIVATED.** **P15.9: PARTIAL** (os 7 dias começam em T0, não no convite, no merge nem
-na configuração do Sentry).
+**P15.8: PARTIAL — PILOT NOT ACTIVATED.** **P15.9: NOT STARTED** (os 7 dias começam no T0, o `enabled_at` da clínica
+piloto, não no convite nem na disponibilidade global; com o cron do PR #90 publicado, cada dia fica registrado em
+`system_metrics_daily`). Faturamento pelo portal: `guia-operacional-piloto-portal.md`.
 
 ## 4. Demonstração da interface antes do aceite
 

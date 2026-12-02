@@ -17,6 +17,14 @@ operador; criar um seria infraestrutura nova.
 | Agendamento na nuvem do Claude | sim | — | não alcança o `.env.local` | não serve para ler a Production |
 | Processo local de longa duração | — | — | depende da sessão aberta | proibido pela ordem |
 
+**Mecanismo de agendamento (02/12/2026): cron `/api/cron/tiss-pilot-monitor` pronto no PR #90, à espera do GO de
+deploy.** De hora em hora; as mesmas leituras e regras do executor manual, em transações `READ ONLY`; o piloto é a
+clínica com o módulo ligado e o T0 é o `enabled_at` dela; cada dia fica em `system_metrics_daily`
+(`tiss_pilot_monitor.runs`, `.worst`, `.criticals`, `.alerts`, `.day`, `.guides_since_t0`, `.batches_since_t0`);
+alerta ou crítico vai ao Sentry pelo fluxo `cron.insurance-maintenance.pilot-monitor` (e-mail pelo alerta de
+Convênios). Sem clínica ligada, só registra o heartbeat como `skipped`. Custo: nenhum serviço novo. Até ele estar
+publicado, vale o parágrafo abaixo.
+
 **Mecanismo de agendamento (01/12/2026): nenhum configurado.** Cada leitura diária é pedida numa sessão (fundador ou
 agente) e roda na máquina do operador, que tem a credencial de leitura. Um agendamento na nuvem não alcança o
 `.env.local`. O único segredo da Production no GitHub Actions (`DATABASE_URL_PROD`) é o do backup, que está
