@@ -1,0 +1,14 @@
+{
+ "candidato": {
+  "sha": "ffc75d9c",
+  "state": "READY",
+  "target": "production",
+  "url": "project-hbpg9owpk-clinic-os-v2-s-projects.vercel.app",
+  "crons": 23,
+  "cronMonitor": true
+ },
+ "dominioAtual": "dpl_ExNTyrWWwxP5CDFvF3ebZ81yCbT6",
+ "varsProductionAlteradasDesde0112": [],
+ "tissProduction": [],
+ "autoAssign": false
+}

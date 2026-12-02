@@ -1,0 +1,16 @@
+{
+ "at": "2026-12-02T06:12:36.961Z",
+ "http": 200,
+ "ms": 8380,
+ "body": {
+  "ok": true,
+  "mode": "aguardando_ativacao",
+  "day": null,
+  "windowComplete": false,
+  "result": "ok",
+  "codes": [],
+  "guidesSinceT0": 0,
+  "batchesSinceT0": 0
+ },
+ "semCredencial": 401
+}

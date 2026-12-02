@@ -1,0 +1,91 @@
+{
+ "base": "project-hbpg9owpk-clinic-os-v2-s-projects…",
+ "at": "2026-12-02T06:12:17.621Z",
+ "results": [
+  {
+   "path": "/login",
+   "status": 200,
+   "ms": 2405,
+   "body": null
+  },
+  {
+   "path": "/cadastro",
+   "status": 200,
+   "ms": 2181,
+   "body": null
+  },
+  {
+   "path": "/dashboard",
+   "status": 307,
+   "ms": 536,
+   "location": "/login",
+   "body": null
+  },
+  {
+   "path": "/convenios",
+   "status": 307,
+   "ms": 107,
+   "location": "/login",
+   "body": null
+  },
+  {
+   "path": "/admin",
+   "status": 307,
+   "ms": 306,
+   "location": "/login",
+   "body": null
+  },
+  {
+   "path": "/api/health",
+   "status": 401,
+   "ms": 1894,
+   "body": {
+    "error": "unauthorized"
+   }
+  },
+  {
+   "path": "/api/health",
+   "status": 200,
+   "ms": 635,
+   "body": {
+    "status": "ok",
+    "checks": {
+     "db": "ok",
+     "gemini": "ok",
+     "meta": "ok",
+     "asaas": "ok",
+     "redis": "ok",
+     "outbox": "ok",
+     "signup": "ok",
+     "audit_trails": "ok"
+    }
+   }
+  },
+  {
+   "path": "/api/health?deep=1",
+   "status": 200,
+   "ms": 603,
+   "body": {
+    "status": "ok",
+    "checks": {
+     "db": "ok",
+     "gemini": "ok",
+     "meta": "ok",
+     "asaas": "ok",
+     "redis": "ok",
+     "outbox": "ok",
+     "signup": "ok",
+     "audit_trails": "ok"
+    }
+   }
+  },
+  {
+   "path": "/api/health/auth-hook",
+   "status": 200,
+   "ms": 261,
+   "body": {
+    "ok": true
+   }
+  }
+ ]
+}

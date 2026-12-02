@@ -1,0 +1,11 @@
+{
+ "lido_em": "2026-12-02T06:15:06.327Z",
+ "janela": {
+  "desde": "2026-12-02T04:45:00Z",
+  "ate": "2026-12-02T06:15:02.790Z"
+ },
+ "erros_por_ambiente": {},
+ "erros_production": 0,
+ "issues_production": [],
+ "resultado": "ok"
+}
