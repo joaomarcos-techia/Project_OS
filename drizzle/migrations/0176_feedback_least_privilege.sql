@@ -21,10 +21,15 @@
 --
 -- A triagem administrativa usa a conexão administrativa (dono/BYPASSRLS) e não muda.
 --
--- DEPENDÊNCIAS. Quem aplica precisa de CREATEROLE e de poder transferir a função para o papel
--- novo (no PostgreSQL 16, ser membro dele; abaixo o vínculo é dado e retirado). Pré-voo do Orion
--- antes de DEV: provar que o login do gateway público não assume `feedback_command` e não grava
--- `app.current_*`. Esta migration não foi aplicada em DEV nem em produção.
+-- DEPENDÊNCIAS. Quem aplica, sem superusuário: CREATEROLE (sem BYPASSRLS nem CREATEDB), dono das
+-- tabelas de Feedback e poder de conceder USAGE/CREATE no schema public (dono do banco ou do
+-- schema). Nenhum ALTER ROLE. O vínculo com `feedback_command` (SET) e o CREATE no schema para o
+-- papel novo existem só durante a troca de dono e saem na mesma transação; a conferência final no
+-- catálogo aborta tudo se sobrar CREATE, execução para PUBLIC/anon ou alguém capaz de assumir o
+-- papel. Se PUBLIC tiver CREATE no schema public do alvo, a migration aborta de propósito.
+-- Pré-voo do Orion antes de DEV: provar que o login do gateway público não assume
+-- `feedback_command` e não grava `app.current_*`, e conferir no alvo os pré-requisitos acima.
+-- Esta migration não foi aplicada em DEV nem em produção.
 --
 -- RECUO. Preferido: manter a 0176 e voltar só a aplicação; o envio fica indisponível e a leitura
 -- segura continua. Voltar à 0072 reabre a exposição e só com decisão explícita:
@@ -40,12 +45,28 @@
 --   REVOKE USAGE ON SCHEMA public FROM feedback_command; DROP ROLE feedback_command;
 -- Nenhum dado é alterado: relatos, eventos e protocolos existentes ficam como estão.
 
-DO $$ BEGIN
-  CREATE ROLE feedback_command NOLOGIN NOBYPASSRLS NOINHERIT;
-EXCEPTION WHEN duplicate_object THEN null;
+-- ── Papel do comando ────────────────────────────────────────────────────────
+-- Sem ALTER ROLE: no PostgreSQL 16/17 ele exige BYPASSRLS (e CREATEDB) de quem aplica mesmo para
+-- valores falsos já vigentes. O papel nasce com os atributos seguros; um papel já existente só é
+-- conferido no catálogo, e a migration aborta se ele não cumprir o contrato.
+DO $$
+DECLARE
+  v_role record;
+BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
+     AND NOT has_schema_privilege(current_user, 'public', 'CREATE WITH GRANT OPTION') THEN
+    RAISE EXCEPTION '0176: quem aplica precisa poder conceder USAGE/CREATE no schema public (dono do banco ou do schema).'
+      USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v_role FROM pg_roles WHERE rolname = 'feedback_command';
+  IF NOT FOUND THEN
+    CREATE ROLE feedback_command NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+  ELSIF v_role.rolcanlogin OR v_role.rolsuper OR v_role.rolcreatedb OR v_role.rolcreaterole
+        OR v_role.rolinherit OR v_role.rolreplication OR v_role.rolbypassrls THEN
+    RAISE EXCEPTION '0176: o papel feedback_command já existe com atributos fora do contrato (login, superusuário, createdb, createrole, inherit, replication ou bypassrls).'
+      USING ERRCODE = '42501';
+  END IF;
 END $$;
---> statement-breakpoint
-ALTER ROLE feedback_command NOLOGIN NOBYPASSRLS NOINHERIT NOCREATEDB NOCREATEROLE;
 --> statement-breakpoint
 GRANT USAGE ON SCHEMA public TO feedback_command;
 --> statement-breakpoint
@@ -286,24 +307,8 @@ END;
 $$;
 --> statement-breakpoint
 
--- ── Donos e execução ───────────────────────────────────────────────────────
-DO $$
-DECLARE
-  v_super boolean := (SELECT rolsuper FROM pg_roles WHERE rolname = current_user);
-BEGIN
-  -- Transferir a função exige poder assumir o novo dono; o vínculo sai logo depois.
-  IF NOT v_super THEN
-    EXECUTE 'GRANT feedback_command TO ' || quote_ident(current_user);
-  END IF;
-  ALTER FUNCTION public.feedback_submission_state(uuid, text, text, feedback_category, feedback_priority)
-    OWNER TO feedback_command;
-  ALTER FUNCTION public.feedback_submit(uuid, text, text, feedback_category, feedback_priority, text, text, text)
-    OWNER TO feedback_command;
-  IF NOT v_super THEN
-    EXECUTE 'REVOKE feedback_command FROM ' || quote_ident(current_user);
-  END IF;
-END $$;
---> statement-breakpoint
+-- ── Execução: fixada ANTES da troca de dono, enquanto quem aplica ainda é o dono ──
+-- A troca de dono reescreve as entradas do dono antigo para o novo e preserva as demais.
 REVOKE ALL ON FUNCTION public.feedback_rate_limit() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.feedback_protocol(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.feedback_submission_state(uuid, text, text, feedback_category, feedback_priority)
@@ -317,6 +322,90 @@ GRANT EXECUTE ON FUNCTION public.feedback_submission_state(uuid, text, text, fee
   TO authenticated;
 GRANT EXECUTE ON FUNCTION public.feedback_submit(uuid, text, text, feedback_category, feedback_priority, text, text, text)
   TO authenticated;
+--> statement-breakpoint
+
+-- ── Donos ──────────────────────────────────────────────────────────────────
+-- Sem superusuário, o PostgreSQL exige que quem transfere possa assumir o novo dono (SET) e que o
+-- novo dono tenha CREATE no schema. As duas autoridades são temporárias: concedidas aqui, retiradas
+-- logo depois, na mesma transação. O vínculo administrativo automático que o PostgreSQL 16/17 dá ao
+-- criador do papel (ADMIN, sem SET e sem INHERIT, concedido pelo superusuário de bootstrap) não pode
+-- ser retirado por quem aplica e é aceito pela conferência final.
+DO $$
+DECLARE
+  v_super boolean := (SELECT rolsuper FROM pg_roles WHERE rolname = current_user);
+  v_temp_create boolean := false;
+BEGIN
+  IF NOT v_super THEN
+    IF NOT has_schema_privilege('feedback_command', 'public', 'CREATE') THEN
+      GRANT CREATE ON SCHEMA public TO feedback_command;
+      v_temp_create := true;
+    END IF;
+    IF current_setting('server_version_num')::integer >= 160000 THEN
+      EXECUTE format('GRANT feedback_command TO %I WITH INHERIT FALSE, SET TRUE', current_user);
+    ELSE
+      EXECUTE format('GRANT feedback_command TO %I', current_user);
+    END IF;
+  END IF;
+  ALTER FUNCTION public.feedback_submission_state(uuid, text, text, feedback_category, feedback_priority)
+    OWNER TO feedback_command;
+  ALTER FUNCTION public.feedback_submit(uuid, text, text, feedback_category, feedback_priority, text, text, text)
+    OWNER TO feedback_command;
+  IF NOT v_super THEN
+    EXECUTE format('REVOKE feedback_command FROM %I', current_user);
+    IF v_temp_create THEN
+      REVOKE CREATE ON SCHEMA public FROM feedback_command;
+    END IF;
+  END IF;
+END $$;
+--> statement-breakpoint
+
+-- ── Conferência final no catálogo: qualquer desvio aborta a migration inteira ──
+DO $$
+DECLARE
+  v_state regprocedure := 'public.feedback_submission_state(uuid, text, text, feedback_category, feedback_priority)';
+  v_submit regprocedure := 'public.feedback_submit(uuid, text, text, feedback_category, feedback_priority, text, text, text)';
+  v_protocol regprocedure := 'public.feedback_protocol(uuid, uuid, uuid)';
+  v_limit regprocedure := 'public.feedback_rate_limit()';
+  v_bad text;
+BEGIN
+  IF (SELECT count(*) FROM pg_proc WHERE oid IN (v_state, v_submit)
+        AND proowner = 'feedback_command'::regrole AND prosecdef) <> 2 THEN
+    RAISE EXCEPTION '0176: comando sem o dono feedback_command ou sem SECURITY DEFINER.' USING ERRCODE = '42501';
+  END IF;
+  IF has_schema_privilege('feedback_command', 'public', 'CREATE')
+     OR NOT has_schema_privilege('feedback_command', 'public', 'USAGE') THEN
+    RAISE EXCEPTION '0176: feedback_command precisa de USAGE e não pode ter CREATE no schema public.' USING ERRCODE = '42501';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_auth_members WHERE member = 'feedback_command'::regrole) THEN
+    RAISE EXCEPTION '0176: feedback_command não pode ser membro de outro papel.' USING ERRCODE = '42501';
+  END IF;
+  -- Ninguém assume nem herda o papel do comando.
+  IF current_setting('server_version_num')::integer >= 160000 THEN
+    EXECUTE 'SELECT string_agg(member::regrole::text, '', '') FROM pg_auth_members
+      WHERE roleid = ''feedback_command''::regrole AND (set_option OR inherit_option)' INTO v_bad;
+  ELSE
+    SELECT string_agg(member::regrole::text, ', ') INTO v_bad
+      FROM pg_auth_members WHERE roleid = 'feedback_command'::regrole;
+  END IF;
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION '0176: papéis podem assumir feedback_command: %', v_bad USING ERRCODE = '42501';
+  END IF;
+  -- Nenhuma execução para PUBLIC nem anon; authenticated só no envio e na repetição.
+  IF EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+             WHERE p.oid IN (v_state, v_submit, v_protocol, v_limit) AND a.grantee = 0) THEN
+    RAISE EXCEPTION '0176: PUBLIC ainda executa uma função de Feedback.' USING ERRCODE = '42501';
+  END IF;
+  IF has_function_privilege('anon', v_state, 'EXECUTE') OR has_function_privilege('anon', v_submit, 'EXECUTE')
+     OR has_function_privilege('anon', v_protocol, 'EXECUTE') OR has_function_privilege('anon', v_limit, 'EXECUTE')
+     OR has_function_privilege('authenticated', v_protocol, 'EXECUTE')
+     OR has_function_privilege('authenticated', v_limit, 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', v_state, 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', v_submit, 'EXECUTE')
+     OR NOT has_function_privilege('feedback_command', v_protocol, 'EXECUTE')
+     OR NOT has_function_privilege('feedback_command', v_limit, 'EXECUTE') THEN
+    RAISE EXCEPTION '0176: execução das funções de Feedback fora do contrato.' USING ERRCODE = '42501';
+  END IF;
+END $$;
 --> statement-breakpoint
 
 INSERT INTO public._schema_version (version) VALUES ('0176-feedback-least-privilege')
