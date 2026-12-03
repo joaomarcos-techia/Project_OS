@@ -78,6 +78,19 @@ const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 // Microssegundos do Postgres: com a data em milissegundos do JS, dois envios próximos pulariam linha.
 const CURSOR = new RegExp(`^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z)_(${UUID})$`, 'u');
 
+/**
+ * `null` também para data fora do calendário, que o Postgres recusaria. A ida e volta confere só até
+ * os segundos: o texto original, com os microssegundos, segue intacto para a consulta.
+ */
+function parseCursor(cursor: string | undefined): { at: string; id: string } | null {
+  const [, at, id] = CURSOR.exec(cursor ?? '') ?? [];
+  if (!at || !id || at.startsWith('0000')) return null;
+  const seconds = at.slice(0, 19);
+  const date = new Date(`${seconds}Z`);
+  const real = !Number.isNaN(date.getTime()) && date.toISOString().startsWith(seconds);
+  return real ? { at, id } : null;
+}
+
 const OWN_COLUMNS = {
   id: feedbackSuggestions.id,
   title: feedbackSuggestions.title,
@@ -103,7 +116,7 @@ export async function listOwnFeedbackSuggestions(
   cursor?: string,
 ): Promise<{ items: OwnFeedbackSuggestion[]; nextCursor: string | null }> {
   // Cursor adulterado ou antigo volta ao começo da lista: não é erro para a pessoa.
-  const after = CURSOR.exec(cursor ?? '');
+  const after = parseCursor(cursor);
   return withTenant(
     clinicId,
     async (tx) => {
@@ -119,7 +132,7 @@ export async function listOwnFeedbackSuggestions(
             ownVisible(clinicId, userId),
             after
               ? sql`(${feedbackSuggestions.createdAt}, ${feedbackSuggestions.id})
-                  < (${after[1]}::timestamptz, ${after[2]}::uuid)`
+                  < (${after.at}::timestamptz, ${after.id}::uuid)`
               : undefined,
           ),
         )

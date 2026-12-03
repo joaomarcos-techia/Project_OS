@@ -212,7 +212,62 @@ try {
   assert.equal(new Set(seen).size, seen.length);
   const restarted = await listOwnFeedbackSuggestions(beta.clinicId, davi, "'; drop table x");
   assert.equal(restarted.items[0]!.id, seen[0]);
+  for (const at of ['2026-02-31T12:00:00', '2026-13-03T12:00:00', '2026-01-01T25:61:00']) {
+    const impossible = `${at}.123456Z`;
+    await assert.rejects(sql`select ${impossible}::text::timestamptz`); // Controle: o banco recusa.
+    const page = await listOwnFeedbackSuggestions(beta.clinicId, davi, `${impossible}_${seen[0]}`);
+    assert.equal(page.items[0]!.id, seen[0]);
+  }
   pass('o histórico pagina sem pular nem repetir, e cursor inválido volta ao início');
+
+  // 6. Envio da versão anterior: protocolo do banco e chave sem autor. Mesma composição de 2e95536c.
+  const old = attempt(beta.clinicId, davi);
+  const legacyKey = `feedback:submit:${old.clientKey.replace(/-/g, '')}`;
+  const legacyId = randomUUID();
+  await idempotentMutation(
+    {
+      actor: { clinicId: beta.clinicId, userId: davi },
+      idempotency: { key: legacyKey, payload: old.content },
+      audit: {
+        action: 'feedback.submitted',
+        resourceType: 'feedback_suggestion',
+        resourceId: null,
+        before: null,
+        requestContext: { ip: null, userAgent: 'harness', requestId: randomUUID() },
+      },
+    },
+    (tx) =>
+      createFeedbackSuggestion(tx, {
+        id: legacyId,
+        clinicId: beta.clinicId,
+        userId: davi,
+        ...old.content,
+        browser: null,
+        platform: null,
+        appVersion: null,
+      }),
+  );
+  await sql`update idempotency_keys set created_at = now() - interval '3 days',
+    expires_at = now() - interval '2 days' where key = ${legacyKey}`;
+  assert.deepEqual(await findPreviousSubmission(old), { kind: 'same', protocol: legacyId });
+  pass('envio legado com a entrada vencida, ainda presente, recupera o protocolo antigo');
+
+  // Limite conhecido (D3): a entrada removida era o único vínculo entre a chave e o protocolo.
+  await sql`delete from idempotency_keys where key = ${legacyKey}`;
+  const hex = old.clientKey.replace(/-/g, '');
+  const [traces] = await sql`select
+    (select count(*)::int from audit_events a
+      where replace(a::text, '-', '') like ${`%${hex}%`}) audit,
+    (select count(*)::int from feedback_suggestions f
+      where replace(f::text, '-', '') like ${`%${hex}%`}) suggestions,
+    (select count(*)::int from feedback_history h
+      where replace(h::text, '-', '') like ${`%${hex}%`}) history,
+    (select count(*)::int from outbox o
+      where replace(o::text, '-', '') like ${`%${hex}%`}) outbox,
+    (select count(*)::int from audit_events where after->>'id' = ${legacyId}) control`;
+  assert.deepEqual({ ...traces }, { audit: 0, suggestions: 0, history: 0, outbox: 0, control: 1 });
+  assert.deepEqual(await findPreviousSubmission(old), { kind: 'none' });
+  pass('LIMITE: removida a entrada legada, nenhum dado restante liga a chave ao protocolo');
 
   await sql`update feedback_suggestions set deleted_at = now() where id = ${protocol}::uuid`;
   assert.equal(await getOwnFeedbackProgress(alfa.clinicId, ana, protocol), null);
