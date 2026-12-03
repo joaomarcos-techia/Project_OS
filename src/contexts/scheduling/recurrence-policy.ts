@@ -28,12 +28,17 @@ import { zonedWallToUtc } from './slot-resolver';
  * No salto de primavera, uma hora local NÃO EXISTE (02:30 em Nova York no dia
  * da virada); no outono, uma hora local acontece DUAS VEZES.
  *
- * `zonedWallToUtc` já resolve os dois de forma determinística — dois passes de
- * offset — e a política aqui é aceitar esse resultado explicitamente:
+ * `zonedWallToUtc` resolve os dois de forma determinística: procura os instantes
+ * UTC cuja hora local é a pedida e, quando não há nenhum, aplica o offset de
+ * antes da virada. A política aqui é aceitar esse resultado explicitamente:
  *
- *   - inexistente → cai no instante logo após a virada (o relógio "pula" com o
- *     paciente; ninguém é agendado para um horário que o país não viveu);
+ *   - inexistente → deslocado pelo tamanho do salto, para depois da virada
+ *     (02:30 no dia do salto em Nova York vira 03:30; ninguém é agendado para um
+ *     horário que o país não viveu);
  *   - ambíguo     → resolve na PRIMEIRA ocorrência (o offset antes da virada).
+ *
+ * Vale para as ocorrências seguintes da série. A criação direta, inclusive a da
+ * primeira ocorrência, recusa a hora inexistente antes de gravar.
  *
  * A alternativa — recusar a série inteira — puniria o operador por uma regra
  * de fuso que ele não controla, num horário que existe em 51 das 52 semanas.
