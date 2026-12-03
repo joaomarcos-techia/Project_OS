@@ -47,7 +47,7 @@ import { requireCachedPermission, requireClinicId, requireUser } from '@/lib/aut
 import { metrics } from '@/lib/observability/metrics';
 import { premiumAccessErrorFrom, premiumDenialMessage } from '@/lib/premium-access';
 
-import { isCalendarYmd } from './range';
+import { isCalendarYmd, rangeFor } from './range';
 
 export type CriarAtendimentoInput = {
   patientId: string;
@@ -134,11 +134,9 @@ async function scheduledAtIso(clinicId: string, date: string, time: string): Pro
   return zonedWallToUtc(+d[1]!, +d[2]!, +d[3]!, +t[1]!, +t[2]!, tz).toISOString();
 }
 
-/** Janela [00:00, 24:00) do dia-alvo no fuso da clínica, em UTC. */
+/** Janela do dia-alvo no fuso da clínica, em UTC: da meia-noite dele à do dia seguinte. */
 function dayBoundsFor(tz: string, ymd: string): { from: Date; to: Date } {
-  const [y, m, d] = ymd.split('-').map(Number) as [number, number, number];
-  const from = zonedWallToUtc(y, m, d, 0, 0, tz);
-  return { from, to: new Date(from.getTime() + 86_400_000) };
+  return rangeFor('day', ymd, tz);
 }
 
 function todayYmd(tz: string): string {

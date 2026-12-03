@@ -33,10 +33,19 @@ function tzOffsetMs(date: Date, tz: string): number {
   return asUtc - date.getTime();
 }
 
-/** Instante UTC da meia-noite local (fuso da clínica) de um dia calendário. */
+/**
+ * Primeiro instante do dia calendário no fuso da clínica. Tenta os offsets de antes e de depois de
+ * uma virada próxima e fica com o menor candidato que já cai no dia: com a meia-noite existente é
+ * ela; se a virada pula a meia-noite (o horário de verão brasileiro até 2019), é a 01:00.
+ */
 function clinicMidnightUtc(y: number, m: number, d: number, tz: string): Date {
   const guess = Date.UTC(y, m - 1, d, 0, 0, 0);
-  return new Date(guess - tzOffsetMs(new Date(guess), tz));
+  const target = ymdOfUtc(new Date(guess));
+  const candidates = [guess - DAY_MS, guess, guess + DAY_MS]
+    .map((at) => guess - tzOffsetMs(new Date(at), tz))
+    .filter((at) => todayYmd(tz, new Date(at)) === target)
+    .sort((a, b) => a - b);
+  return new Date(candidates[0] ?? guess - tzOffsetMs(new Date(guess), tz));
 }
 
 /** 'YYYY-MM-DD' de uma Date pelos componentes UTC (dias calendário puros). */
@@ -99,8 +108,12 @@ export interface DateRange {
 export function rangeFor(view: AgendaView, ymd: string, tz: string): DateRange {
   const { y, m, d } = parseYmd(ymd);
   if (view === 'day') {
-    const from = clinicMidnightUtc(y, m, d, tz);
-    return { from, to: new Date(from.getTime() + DAY_MS) };
+    // As duas meias-noites do calendário: o dia tem 23 ou 25 horas na virada do horário de verão.
+    const next = new Date(Date.UTC(y, m - 1, d + 1));
+    return {
+      from: clinicMidnightUtc(y, m, d, tz),
+      to: clinicMidnightUtc(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), tz),
+    };
   }
   if (view === 'week') {
     // Segunda-feira da semana que contém y-m-d.

@@ -7,6 +7,7 @@ import {
   rangeFor,
   shift,
   weekDays,
+  todayYmd,
   ymdInTz,
 } from './range';
 
@@ -35,6 +36,116 @@ describe('rangeFor (fuso da clínica)', () => {
   it('vira o ano em dezembro', () => {
     const { to } = rangeFor('month', '2026-12-10', SP);
     expect(to.toISOString()).toBe('2027-01-01T03:00:00.000Z');
+  });
+});
+
+describe('rangeFor na virada do horário de verão', () => {
+  const NY = 'America/New_York';
+  const hours = ({ from, to }: { from: Date; to: Date }) => (to.getTime() - from.getTime()) / 3.6e6;
+
+  it.each([
+    [
+      'NY · dia curto (23 h)',
+      NY,
+      '2027-03-14',
+      '2027-03-14T05:00:00.000Z',
+      '2027-03-15T04:00:00.000Z',
+      23,
+    ],
+    [
+      'NY · dia longo (25 h)',
+      NY,
+      '2027-11-07',
+      '2027-11-07T04:00:00.000Z',
+      '2027-11-08T05:00:00.000Z',
+      25,
+    ],
+    [
+      'NY · dia comum',
+      NY,
+      '2027-03-13',
+      '2027-03-13T05:00:00.000Z',
+      '2027-03-14T05:00:00.000Z',
+      24,
+    ],
+    [
+      'SP 2018 · meia-noite pulada (23 h)',
+      SP,
+      '2018-11-04',
+      '2018-11-04T03:00:00.000Z',
+      '2018-11-05T02:00:00.000Z',
+      23,
+    ],
+    [
+      'SP 2019 · fim do horário de verão (25 h)',
+      SP,
+      '2019-02-16',
+      '2019-02-16T02:00:00.000Z',
+      '2019-02-17T03:00:00.000Z',
+      25,
+    ],
+    [
+      'SP · dia comum atual',
+      SP,
+      '2026-12-03',
+      '2026-12-03T03:00:00.000Z',
+      '2026-12-04T03:00:00.000Z',
+      24,
+    ],
+    [
+      'SP · virada do ano',
+      SP,
+      '2026-12-31',
+      '2026-12-31T03:00:00.000Z',
+      '2027-01-01T03:00:00.000Z',
+      24,
+    ],
+    [
+      'Manaus · virada do ano',
+      'America/Manaus',
+      '2026-12-31',
+      '2026-12-31T04:00:00.000Z',
+      '2027-01-01T04:00:00.000Z',
+      24,
+    ],
+    [
+      'Noronha · bissexto',
+      'America/Noronha',
+      '2028-02-29',
+      '2028-02-29T02:00:00.000Z',
+      '2028-03-01T02:00:00.000Z',
+      24,
+    ],
+  ])('%s', (_case, tz, ymd, from, to, length) => {
+    const range = rangeFor('day', ymd, tz);
+    expect([range.from.toISOString(), range.to.toISOString()]).toEqual([from, to]);
+    expect(hours(range)).toBe(length);
+  });
+
+  it.each([
+    [NY, 2027],
+    [SP, 2018],
+    [SP, 2019],
+    [SP, 2026],
+  ])('%s %s: dias encadeados, sem buraco nem sobreposição, todos dentro do dia', (tz, year) => {
+    let ymd = `${year}-01-01`;
+    while (ymd.startsWith(String(year))) {
+      const { from, to } = rangeFor('day', ymd, tz);
+      expect(todayYmd(tz, from)).toBe(ymd);
+      expect(todayYmd(tz, new Date(to.getTime() - 1))).toBe(ymd);
+      expect(todayYmd(tz, new Date(from.getTime() - 1))).not.toBe(ymd);
+      const next = shift('day', ymd, 1);
+      expect(rangeFor('day', next, tz).from.getTime()).toBe(to.getTime());
+      ymd = next;
+    }
+  });
+
+  it('controle: Mês já ia de meia-noite a meia-noite e não muda', () => {
+    const { from, to } = rangeFor('month', '2027-03-10', NY);
+    expect([from.toISOString(), to.toISOString()]).toEqual([
+      '2027-03-01T05:00:00.000Z',
+      '2027-04-01T04:00:00.000Z',
+    ]);
   });
 });
 

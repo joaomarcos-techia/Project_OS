@@ -121,3 +121,34 @@ describe('criarAtendimento recusa dia ou hora inexistente antes de gravar', () =
     expect(createWalkInAppointment).toHaveBeenCalledOnce();
   });
 });
+
+describe('checagem de duplicidade usa o dia de calendário da clínica', () => {
+  it.each([
+    [
+      'NY · dia de 23 h',
+      'America/New_York',
+      '2027-03-14',
+      '2027-03-14T05:00:00.000Z',
+      '2027-03-15T04:00:00.000Z',
+    ],
+    [
+      'NY · dia de 25 h',
+      'America/New_York',
+      '2027-11-07',
+      '2027-11-07T04:00:00.000Z',
+      '2027-11-08T05:00:00.000Z',
+    ],
+    [
+      'SP · dia comum',
+      'America/Sao_Paulo',
+      '2026-12-03',
+      '2026-12-03T03:00:00.000Z',
+      '2026-12-04T03:00:00.000Z',
+    ],
+  ])('%s', async (_case, tz, date, from, to) => {
+    vi.mocked(getClinicTimezone).mockResolvedValue(tz);
+    await agendar(date, '10:00');
+    const [, filter] = vi.mocked(listAppointments).mock.calls[0]!;
+    expect([filter.from?.toISOString(), filter.to?.toISOString()]).toEqual([from, to]);
+  });
+});
