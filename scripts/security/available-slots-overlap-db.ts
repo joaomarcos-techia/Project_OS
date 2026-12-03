@@ -132,7 +132,10 @@ try {
   await occupy(alfa, d3, '2026-12-07T08:45:00-03:00', 45); // caso 3
   await occupy(alfa, d1, '2026-12-06T23:45:00-03:00', 30); // casos 4 e 5
   await occupy(alfa, d4, '2026-12-07T08:45:00-03:00', 30, 'cancelado'); // caso 6
-  await occupy(beta, b1, '2026-12-07T08:45:00-03:00', 30); // caso 6, outra clínica
+  await occupy(beta, b1, '2026-12-07T08:45:00-03:00', 30); // caso 6, controle positivo na Beta
+  // Caso 6, outra clínica (QA3 B1): ocupação REAL gravada na Beta com o profissional D4 da Alfa, sobrepondo 09h.
+  // 08h50 e não 08h45: o paciente fictício da Beta já ocupa 08h45 (índice único por paciente e instante).
+  await occupy(beta, d4, '2026-12-07T08:50:00-03:00', 30);
   await occupy(gama, spring, '2027-09-05T03:30:00Z', 120); // sáb 04/09 23h30 (GMT-4) → dom 02h30 (GMT-3)
   await occupy(gama, fall, '2027-04-04T02:30:00Z', 120); // sáb 03/04 23h30 (GMT-3) → dom 00h30 (GMT-4)
 
@@ -229,6 +232,15 @@ try {
       alfaAll.filter((s) => s.doctorId === d4).map((s) => s.startAt),
       [z('2026-12-07T09:00:00-03:00'), z('2026-12-07T09:30:00-03:00')],
     );
+    // D4 segue livre às 09h na Alfa apesar da ocupação dele gravada na Beta (08h50–09h20): o filtro de clínica
+    // e o RLS de withTenant atuam juntos; esta prova não separa um do outro.
+    const [crossClinic] = await sql`select count(*)::int n from public.appointments
+      where doctor_id = ${d4}::uuid and clinic_id = ${beta.clinicId}::uuid and slot_occupies_instant`;
+    assert.equal(crossClinic!.n, 1, 'a ocupação de D4 na Beta precisa existir para o caso valer');
+    assert.deepEqual(starts(await offered(alfa.clinicId, ...window, { doctorId: d4 })), [
+      z('2026-12-07T09:00:00-03:00'),
+      z('2026-12-07T09:30:00-03:00'),
+    ]);
     assert.ok(alfaAll.every((s) => s.doctorId !== b1));
     assert.deepEqual(starts(await offered(beta.clinicId, ...window, { doctorId: b1 })), [
       z('2026-12-07T09:30:00-03:00'),
