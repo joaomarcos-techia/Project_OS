@@ -1,6 +1,10 @@
 import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 
+import { assertTestEnvironment } from '../../src/lib/test/vitest-environment';
+
+assertTestEnvironment(process.env);
+
 export default defineConfig({
   test: {
     include: [

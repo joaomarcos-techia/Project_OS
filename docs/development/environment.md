@@ -36,6 +36,12 @@ Canonical — mapa sem valores. `src/lib/env.ts` é o contrato executável.
 
 O loader aceita somente os aliases DEV declarados em `src/lib/env.ts` e os normaliza para o nome runtime. Sufixos arbitrários, como `META_APP_ID1`, não são aliases e são ignorados pela aplicação. Não use alias DEV em produção nem credencial PROD em smoke local.
 
+## Build e testes em processos separados
+
+Cada etapa recebe o próprio ambiente. O build usa `NODE_ENV=production`; o Vitest exige `NODE_ENV` ausente ou `test` e `VERCEL_ENV` ausente. `src/lib/test/vitest-environment.ts` confere isso em todas as configurações do Vitest e encerra a execução antes do primeiro teste. Se aparecer "Ambiente de teste recusado", não troque a variável dentro do mesmo shell do build: abra outro processo, porque as demais variáveis do build também vieram junto.
+
+Para repetir um workflow neste computador, use `scripts/ci/run-workflow-local.mjs`. Ele descarta `NODE_ENV` e `VERCEL_ENV` do shell, aplica só o ambiente do YAML a cada passo e grava o `NODE_ENV` de cada um no resumo. As outras variáveis do shell ainda passam.
+
 ## Requisitos condicionais
 
 - `DATABASE_URL`, URL/chave pública Supabase são exigidas no carregamento comum.

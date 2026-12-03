@@ -1,6 +1,11 @@
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
 
+import { assertTestEnvironment } from './src/lib/test/vitest-environment';
+
+// Antes de qualquer teste: ambiente de build ou deploy herdado encerra a execução aqui.
+assertTestEnvironment(process.env);
+
 export default defineConfig({
   // C7: os renderers de PDF (.tsx) usam o automatic JSX runtime (igual ao Next /
   // tsconfig). Sem isto, o Oxc do vitest cai no classic runtime e quebra com

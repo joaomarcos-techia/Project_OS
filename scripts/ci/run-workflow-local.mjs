@@ -9,6 +9,8 @@
  *   - `pnpm exec X` vira `npx X` e `pnpm <script>` vira o comando do package.json (rodar `pnpm <script>` numa
  *     worktree tenta purgar o node_modules compartilhado);
  *   - o env do workflow, do job e do passo é aplicado; `if:` é ignorado (todo passo roda, como `!cancelled()`);
+ *   - `NODE_ENV` e `VERCEL_ENV` do shell (em qualquer caixa, no Windows) não chegam aos passos: no runner do
+ *     GitHub elas não existem, e só o YAML as define. O resumo mostra o `NODE_ENV` de cada passo;
  *   - cada passo tem o próprio código de saída e log (nunca encadeado por pipe).
  *
  * Saída: um log por passo e `resumo.json` + `resumo.md` (comando, código, duração) no diretório de evidência.
@@ -63,6 +65,16 @@ function translate(cmd) {
 mkdirSync(out, { recursive: true });
 const results = [];
 const started = Date.now();
+
+/** No Windows, `Node_Env` e `NODE_ENV` são a MESMA variável; nos outros sistemas, são duas. */
+const envKey = (name) => (process.platform === 'win32' ? name.toUpperCase() : name);
+/** Junta camadas de ambiente: a última vence, também quando só a caixa do nome difere no Windows. */
+function mergeEnv(...layers) {
+  const merged = new Map();
+  for (const layer of layers) for (const [name, value] of Object.entries(layer ?? {})) merged.set(envKey(name), [name, String(value)]);
+  return { env: Object.fromEntries(merged.values()), nodeEnv: merged.get('NODE_ENV')?.[1] ?? null };
+}
+const shellEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !['NODE_ENV', 'VERCEL_ENV'].includes(envKey(name))));
 for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
   let n = 0;
   for (const step of job.steps ?? []) {
@@ -79,8 +91,7 @@ for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
       results.push({ job: jobId, step: name, status: 'SKIPPED (--skip)', code: null, seconds: 0 });
       continue;
     }
-    const env = { ...process.env, ...(doc.env ?? {}), ...(job.env ?? {}), ...(step.env ?? {}), CI: '' };
-    for (const [k, v] of Object.entries(env)) if (typeof v !== 'string') env[k] = String(v);
+    const { env, nodeEnv } = mergeEnv(shellEnv, doc.env, job.env, step.env, { CI: '' });
     const cmd = translate(step.run);
     const t0 = Date.now();
     const r = spawnSync('bash', ['-e', '-c', cmd], { cwd: root, env, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
@@ -88,7 +99,7 @@ for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
     const file = `${String(results.length + 1).padStart(2, '0')}-${name.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 60)}.log`;
     writeFileSync(path.join(out, file), `$ ${cmd}\n\n${r.stdout ?? ''}\n${r.stderr ?? ''}\n`);
     const status = r.status === 0 ? 'PASS' : 'FAIL';
-    results.push({ job: jobId, step: name, status, code: r.status, seconds, log: file });
+    results.push({ job: jobId, step: name, status, code: r.status, seconds, nodeEnv, log: file });
     console.log(`${status.padEnd(4)} ${String(seconds).padStart(5)}s  ${name}`);
   }
 }
@@ -97,8 +108,8 @@ const summary = { workflow: wf, sha, startedAt: new Date(started).toISOString(),
 writeFileSync(path.join(out, 'resumo.json'), JSON.stringify(summary, null, 1));
 writeFileSync(
   path.join(out, 'resumo.md'),
-  [`# ${wf} — execução LOCAL (sem GitHub Actions)`, '', `SHA \`${sha}\` · ${summary.startedAt} · ${summary.totalSeconds}s`, '', '| Passo | Resultado | Código | Duração | Log |', '| --- | --- | --- | --- | --- |',
-    ...results.map((r) => `| ${r.step} | ${r.status} | ${r.code ?? '-'} | ${r.seconds}s | ${r.log ?? '-'} |`)].join('\n') + '\n',
+  [`# ${wf} — execução LOCAL (sem GitHub Actions)`, '', `SHA \`${sha}\` · ${summary.startedAt} · ${summary.totalSeconds}s`, '', '| Passo | Resultado | Código | Duração | NODE_ENV | Log |', '| --- | --- | --- | --- | --- | --- |',
+    ...results.map((r) => `| ${r.step} | ${r.status} | ${r.code ?? '-'} | ${r.seconds}s | ${r.nodeEnv ?? (r.log ? 'ausente' : '-')} | ${r.log ?? '-'} |`)].join('\n') + '\n',
 );
 const failed = results.filter((r) => r.status === 'FAIL');
 console.log(`\n${results.filter((r) => r.status === 'PASS').length} PASS, ${failed.length} FAIL, ${results.filter((r) => r.status.startsWith('SKIPPED')).length} SKIPPED em ${summary.totalSeconds}s → ${path.relative(root, out)}`);

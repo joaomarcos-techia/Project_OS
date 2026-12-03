@@ -6,7 +6,7 @@ Escopo: AST de arquivos JS/TS de runtime sob `src` (test/spec excluídos); leitu
 
 **Limite da evidência:** `session` significa caminho de chamadas resolvido até `requireUser`, não prova de que esse guard precede todo efeito em todo ramo. Exceções públicas listam a chamada revisada; presença não substitui teste de rejeição. Props indiretas por estado/spread, dispatch dinâmico e chamadas por reflexão exigem teste de runtime. `REVIEW_REQUIRED` bloqueia o check; não equivale automaticamente a vulnerabilidade.
 
-Contagem: 301 actions (0 inline); 78 métodos em 74 handlers; 97 props com referência de action; 1284 acessos diretos a process.env; 10 nomes NEXT_PUBLIC.
+Contagem: 301 actions (0 inline); 78 métodos em 74 handlers; 97 props com referência de action; 1288 acessos diretos a process.env; 10 nomes NEXT_PUBLIC.
 
 O snapshot `inventory-before.json` registra o estado bruto inicial desta subfase. Não é regravado por `--write`. Correções de outras subfases podem preceder essa captura; não é apresentado como snapshot do HEAD original.
 
@@ -693,7 +693,7 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `scripts/audit-partition-maintenance.ts:31`                                             | `AUDIT_MONTHS_AHEAD`                   | `process.env.AUDIT_MONTHS_AHEAD`                                            |
 | `scripts/auth-local-recovery-drill.ts:39`                                               | `AUTH_RECOVERY_LOCAL`                  | `process.env.AUTH_RECOVERY_LOCAL`                                           |
 | `scripts/check-handler-registry.ts:40`                                                  | `NODE_ENV`                             | `process.env.NODE_ENV`                                                      |
-| `scripts/ci/run-workflow-local.mjs:82`                                                  | `<object>`                             | `process.env`                                                               |
+| `scripts/ci/run-workflow-local.mjs:77`                                                  | `<object>`                             | `process.env`                                                               |
 | `scripts/db-migrate-dev-limited.ts:48`                                                  | `MIGRATE_LOCK_TIMEOUT`                 | `process.env.MIGRATE_LOCK_TIMEOUT`                                          |
 | `scripts/db-migrate-dev-limited.ts:49`                                                  | `MIGRATE_STATEMENT_TIMEOUT`            | `process.env.MIGRATE_STATEMENT_TIMEOUT`                                     |
 | `scripts/db-migrate-dev.ts:35`                                                          | `<object>`                             | `process.env`                                                               |
@@ -820,6 +820,7 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `scripts/prod-encrypted-backup.ts:30`                                                   | `<object>`                             | `process.env`                                                               |
 | `scripts/prod-encrypted-backup.ts:88`                                                   | `BACKUP_PASSPHRASE`                    | `process.env.BACKUP_PASSPHRASE`                                             |
 | `scripts/prod-storage-authorization-check.ts:92`                                        | `SUPABASE_SECRET_KEY_PROD`             | `process.env.SUPABASE_SECRET_KEY_PROD`                                      |
+| `scripts/qa-integrado/preflight.mjs:11`                                                 | `<object>`                             | `process.env`                                                               |
 | `scripts/recovery-b2-backup.ts:154`                                                     | `RECOVERY_EXPORT_PASSPHRASE`           | `process.env.RECOVERY_EXPORT_PASSPHRASE`                                    |
 | `scripts/recovery-b2-backup.ts:155`                                                     | `BACKUP_PASSPHRASE`                    | `process.env.BACKUP_PASSPHRASE`                                             |
 | `scripts/recovery-backup-alert.ts:57`                                                   | `CREDENTIALS_DIRECTORY`                | `process.env.CREDENTIALS_DIRECTORY`                                         |
@@ -831,6 +832,7 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `scripts/recovery-scheduled-backup.ts:98`                                               | `<object>`                             | `process.env`                                                               |
 | `scripts/recovery-scheduled-backup.ts:283`                                              | `STATE_DIRECTORY`                      | `process.env.STATE_DIRECTORY`                                               |
 | `scripts/recovery-scheduled-backup.ts:290`                                              | `CREDENTIALS_DIRECTORY`                | `process.env.CREDENTIALS_DIRECTORY`                                         |
+| `scripts/release-archive.ts:11`                                                         | `SystemRoot`                           | `process.env.SystemRoot`                                                    |
 | `scripts/resend-inbox-check.ts:21`                                                      | `SUPABASE_PROJECT_ENV`                 | `process.env.SUPABASE_PROJECT_ENV`                                          |
 | `scripts/resend-inbox-check.ts:24`                                                      | `E2E_RESEND_INBOX_ADDRESS`             | `process.env.E2E_RESEND_INBOX_ADDRESS`                                      |
 | `scripts/resend-live-check.ts:17`                                                       | `SUPABASE_PROJECT_ENV`                 | `process.env.SUPABASE_PROJECT_ENV`                                          |
@@ -1609,9 +1611,10 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `scripts/security/signup-local-backend.ts:87`                                           | `<dynamic>`                            | `process.env[key]`                                                          |
 | `scripts/security/signup-local-backend.ts:87`                                           | `<dynamic>`                            | `process.env[key]`                                                          |
 | `scripts/security/signup-local-backend.ts:112`                                          | `GITHUB_ACTIONS`                       | `process.env.GITHUB_ACTIONS`                                                |
-| `scripts/security/signup-local.config.ts:7`                                             | `SIGNUP_LOCAL_PILOT`                   | `process.env.SIGNUP_LOCAL_PILOT`                                            |
-| `scripts/security/signup-local.config.ts:9`                                             | `SIGNUP_LOCAL_MAIL`                    | `process.env.SIGNUP_LOCAL_MAIL`                                             |
-| `scripts/security/signup-local.config.ts:11`                                            | `SIGNUP_LOCAL_BROWSER`                 | `process.env.SIGNUP_LOCAL_BROWSER`                                          |
+| `scripts/security/signup-local.config.ts:6`                                             | `<object>`                             | `process.env`                                                               |
+| `scripts/security/signup-local.config.ts:11`                                            | `SIGNUP_LOCAL_PILOT`                   | `process.env.SIGNUP_LOCAL_PILOT`                                            |
+| `scripts/security/signup-local.config.ts:13`                                            | `SIGNUP_LOCAL_MAIL`                    | `process.env.SIGNUP_LOCAL_MAIL`                                             |
+| `scripts/security/signup-local.config.ts:15`                                            | `SIGNUP_LOCAL_BROWSER`                 | `process.env.SIGNUP_LOCAL_BROWSER`                                          |
 | `scripts/security/signup-local.integration.ts:15`                                       | `NEXT_PUBLIC_SUPABASE_URL`             | `process.env.NEXT_PUBLIC_SUPABASE_URL`                                      |
 | `scripts/security/signup-local.integration.ts:16`                                       | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`                          |
 | `scripts/security/signup-local.integration.ts:53`                                       | `DATABASE_URL`                         | `process.env.DATABASE_URL`                                                  |
@@ -1810,3 +1813,4 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `sentry.server.config.ts:11`                                                            | `SENTRY_DSN`                           | `process.env.SENTRY_DSN`                                                    |
 | `sentry.server.config.ts:17`                                                            | `VERCEL_ENV`                           | `process.env.VERCEL_ENV`                                                    |
 | `sentry.server.config.ts:17`                                                            | `NODE_ENV`                             | `process.env.NODE_ENV`                                                      |
+| `vitest.config.ts:7`                                                                    | `<object>`                             | `process.env`                                                               |
