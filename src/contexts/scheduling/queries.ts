@@ -18,6 +18,7 @@ import { withTenant } from '@/lib/db/tenant';
 
 import { AppointmentNotFoundError } from './errors';
 import {
+  APPOINTMENT_MAX_DURATION_MIN,
   appointments,
   appointmentStateLog,
   clinicHolidays,
@@ -56,8 +57,6 @@ import { waitlistOfferExpiresAt } from './waitlist-policy';
 
 const DEFAULT_TZ = 'America/Sao_Paulo';
 const DEFAULT_SLOT_MINUTES = 30;
-/** Teto do CHECK de `appointments.duration_min` (schema.ts): nenhum atendimento dura mais. */
-const MAX_APPOINTMENT_MINUTES = 480;
 
 const toIso = (v: Date | string | null | undefined): string | null =>
   v == null ? null : v instanceof Date ? v.toISOString() : v;
@@ -1066,9 +1065,15 @@ export async function getAvailableSlots(opts: GetAvailableSlotsOpts): Promise<Sl
     // `appointments.duration_min`) só mantém a consulta no índice; quem decide é a sobreposição.
     const busyConds: SQL[] = [
       eq(appointments.clinicId, clinicId),
-      gte(appointments.scheduledAt, new Date(from.getTime() - MAX_APPOINTMENT_MINUTES * 60_000)),
+      gte(
+        appointments.scheduledAt,
+        new Date(from.getTime() - APPOINTMENT_MAX_DURATION_MIN * 60_000),
+      ),
       lt(appointments.scheduledAt, to),
-      sql`${appointments.scheduledAt} + ${appointments.durationMin} * interval '1 minute' > ${from}`,
+      // Instante como texto ISO + cast: num `sql` cru o Drizzle não aplica o mapeamento da coluna, e o
+      // driver postgres-js (serializador de timestamptz trocado por identidade em drizzle-orm/postgres-js)
+      // não serializa um `Date` cru no Bind. Mesmo padrão de admin/_lib/repositories/audit.repo.ts.
+      sql`${appointments.scheduledAt} + ${appointments.durationMin} * interval '1 minute' > ${from.toISOString()}::timestamptz`,
       eq(appointments.slotOccupiesInstant, true),
     ];
     if (opts.doctorId) busyConds.push(eq(appointments.doctorId, opts.doctorId));

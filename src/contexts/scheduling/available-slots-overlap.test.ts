@@ -11,7 +11,7 @@
  * O que NÃO prova: o plano e a execução no PostgreSQL real (prova de banco em janela própria).
  */
 import type { SQL } from 'drizzle-orm';
-import { PgDialect } from 'drizzle-orm/pg-core';
+import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { withTenant } = vi.hoisted(() => ({ withTenant: vi.fn() }));
@@ -19,7 +19,12 @@ const { withTenant } = vi.hoisted(() => ({ withTenant: vi.fn() }));
 vi.mock('@/lib/db/tenant', () => ({ withTenant }));
 
 import { getAvailableSlots } from './queries';
-import { appointments, clinicHolidays, doctorAvailability } from './schema';
+import {
+  APPOINTMENT_MAX_DURATION_MIN,
+  appointments,
+  clinicHolidays,
+  doctorAvailability,
+} from './schema';
 
 const dialect = new PgDialect();
 const TZ = 'America/Sao_Paulo'; // UTC-3, sem horário de verão desde 2019
@@ -89,7 +94,7 @@ function applyWhere(clause: SQL, rows: BusyRow[]): BusyRow[] {
       return (r) => r.scheduledAt.getTime() < v;
     }
     m = c.match(
-      /^"appointments"\."scheduled_at" \+ "appointments"\."duration_min" \* interval '1 minute' > \$(\d+)$/u,
+      /^"appointments"\."scheduled_at" \+ "appointments"\."duration_min" \* interval '1 minute' > \$(\d+)::timestamptz$/u,
     );
     if (m) {
       const v = instant(m[1]!);
@@ -249,12 +254,46 @@ describe('getAvailableSlots — A1: ocupação sobreposta à busca', () => {
     const to = sp(MONDAY, '10:00');
     await getAvailableSlots({ clinicId: CLINIC, from, to, doctorId: DOCTOR });
     const { sql: text, params } = dialect.sqlToQuery(captured.busyWhere!);
-    expect(text).toContain(
-      `"appointments"."scheduled_at" + "appointments"."duration_min" * interval '1 minute' > $`,
+    expect(text).toMatch(
+      /"appointments"\."scheduled_at" \+ "appointments"\."duration_min" \* interval '1 minute' > \$\d+::timestamptz/u,
     );
     expect(text).toContain('"appointments"."scheduled_at" < $');
-    expect(params).toEqual(expect.arrayContaining([CLINIC, DOCTOR, true, to.toISOString(), from]));
-    // Piso só de índice: o início mais antigo que ainda pode sobrepor (8 h, CHECK do schema).
-    expect(params).toContain(new Date(from.getTime() - 480 * 60_000).toISOString());
+    expect(params).toEqual(
+      expect.arrayContaining([CLINIC, DOCTOR, true, to.toISOString(), from.toISOString()]),
+    );
+    // Piso só de índice: o início mais antigo que ainda pode sobrepor (teto do CHECK do schema).
+    expect(params).toContain(
+      new Date(from.getTime() - APPOINTMENT_MAX_DURATION_MIN * 60_000).toISOString(),
+    );
+  });
+
+  it('nenhum parâmetro do filtro chega ao driver como Date cru (QA1 D1)', async () => {
+    // drizzle-orm/postgres-js troca o serializador de timestamptz por identidade; um Date cru num
+    // `sql` sem coluna chegaria ao Bind do postgres-js e quebraria em Buffer.byteLength.
+    const captured = fakeTx([availability(1, '08:00', '12:00')], []);
+    await getAvailableSlots({
+      clinicId: CLINIC,
+      from: sp(MONDAY, '09:00'),
+      to: sp(MONDAY, '10:00'),
+      doctorId: DOCTOR,
+    });
+    const { params } = dialect.sqlToQuery(captured.busyWhere!);
+    expect(
+      params.filter((p) => p instanceof Date || (typeof p === 'object' && p !== null)),
+    ).toEqual([]);
+    expect(params.every((p) => ['string', 'boolean', 'number'].includes(typeof p))).toBe(true);
+  });
+});
+
+describe('APPOINTMENT_MAX_DURATION_MIN — coincide com o CHECK do schema (QA1 D2)', () => {
+  it('o CHECK appointments_duration_chk usa exatamente o teto da constante', () => {
+    const check = getTableConfig(appointments).checks.find(
+      (c) => c.name === 'appointments_duration_chk',
+    );
+    expect(check).toBeDefined();
+    const rendered = dialect.sqlToQuery(check!.value).sql;
+    expect(rendered).toBe(
+      `"appointments"."duration_min" > 0 AND "appointments"."duration_min" <= ${APPOINTMENT_MAX_DURATION_MIN}`,
+    );
   });
 });
