@@ -2,10 +2,10 @@ import type { Metadata } from 'next';
 import {
   Banknote,
   CalendarDays,
-  CircleAlert,
   Clock3,
   House,
   MessageCircle,
+  ReceiptText,
   TriangleAlert,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -18,8 +18,8 @@ import { MetricStrip } from '@/components/ui/metric-strip';
 import { PageHeader } from '@/components/ui/page-header';
 import { PanelCard } from '@/components/ui/panel-card';
 import { StatCard } from '@/components/ui/stat-card';
-import { AppointmentStatusBadge } from '@/components/ui/status-badge';
 import { cn } from '@/lib/ui/cn';
+import { getCurrentPractitioner } from '@/contexts/identity/internal/practitioner';
 import { getProfileNames } from '@/contexts/identity/queries';
 import { clinicDayBounds } from '@/contexts/financial/logic';
 import { getCashFlowToday, listCashFlowDaily } from '@/contexts/financial/queries';
@@ -27,7 +27,7 @@ import type { CashFlowDTO } from '@/contexts/financial/types';
 import { getClinicTimezone } from '@/contexts/tenancy/queries';
 import { countOpenHandoffs, type HandoffPulse } from '@/contexts/ai-agent/queries';
 import { getRecentActivity, type AuditActivity } from '@/lib/audit/recent';
-import { PERMISSIONS } from '@/lib/auth/permissions';
+import { PERMISSIONS, type Permission } from '@/lib/auth/permissions';
 import { AuthError, getCurrentUser } from '@/lib/auth/tenant-context';
 import { env } from '@/lib/env';
 import { formatBRL } from '@/lib/format';
@@ -37,13 +37,19 @@ import { currentOnboardingProgress } from '../_painel/onboarding-progress';
 
 import { ActivationChecklist } from './_components/activation-checklist';
 import { ActivityFeed } from './_components/activity-feed';
+import { BlockUnavailable } from './_components/block-unavailable';
+import { FinanceSummary } from './_components/finance-summary';
+import { NextPatient } from './_components/next-patient';
 import { PendingItem } from './_components/pending-item';
 import { RefreshButton } from './_components/refresh-button';
 import { RevenueChart, RevenueTodayLegend } from './_components/revenue-chart';
+import { UpcomingRow } from './_components/upcoming-row';
 import { WhatsappSendAlert, type WhatsappSendAlertData } from './_components/whatsapp-send-alert';
 import { getActivationChecklist, getDashboard, getWhatsappSendAlert } from './data';
 import { dashboardDemoData } from './demo-data';
 import styles from './dashboard.module.css';
+import { plural } from './format';
+import type { DashboardViewer } from './next-action';
 
 export const metadata: Metadata = { title: 'Dashboard' };
 
@@ -77,25 +83,10 @@ const NO_CASH_FLOW: CashFlowDTO = {
   contagens: { receber: 0, receberVencidos: 0, pagar: 0, recebimentos: 0, pagamentos: 0 },
 };
 
-/** No fuso da clínica: o servidor roda em UTC e a recepção lê o relógio dela. */
-function hora(iso: string, tz: string): string {
-  return new Date(iso).toLocaleTimeString('pt-BR', {
-    timeZone: tz,
-    hourCycle: 'h23',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
 /** Sem minutos completos e com gente na fila, a pessoa acabou de chegar. */
 function seloEspera(minutos: number | null, aguardando: number): string {
   if (minutos !== null) return `${minutos} min de espera`;
   return aguardando > 0 ? 'Menos de 1 min' : 'Sem espera';
-}
-
-/** "1 cobrança" / "3 cobranças" — o número sempre acompanha a palavra certa. */
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
 }
 
 type BlockRead<T> = { ok: true; value: T } | { ok: false };
@@ -129,20 +120,6 @@ async function readBlock<T>(
   }
 }
 
-/**
- * O que um bloco mostra quando a leitura falhou. Nunca zero nem bloco ausente:
- * "R$ 0,00" diria que não entrou dinheiro, e sumir diria que não há pendência.
- */
-function BlockUnavailable() {
-  return (
-    <EmptyState
-      variant="compact"
-      icon={<CircleAlert />}
-      title="Não foi possível carregar este bloco."
-    />
-  );
-}
-
 export default async function DashboardPage() {
   // Uma sessão expirada, revogada ou desativada é um estado esperado de
   // navegação. O layout também é um backstop, mas segmentos podem renderizar
@@ -162,21 +139,45 @@ export default async function DashboardPage() {
   }
 
   const clinicId = user.clinicId;
-  const tz = await getClinicTimezone(clinicId);
-  const { from, to } = clinicDayBounds(tz);
-  const dias = Array.from({ length: 7 }, (_, i) => ymd(tz, i - 6));
+  // A pessoa abre a tela de destino? Mesma regra do menu: o que o painel não
+  // consegue levar a lugar nenhum ele não oferece como link.
+  const superAdminBypass = user.isSuperAdmin && user.aal === 'aal2';
+  const can = (permission: Permission) => superAdminBypass || user.permissions.includes(permission);
+  const canConsultorio = can(PERMISSIONS.VIEW_CONSULTORIO);
+  const canAgenda = can(PERMISSIONS.VIEW_AGENDA);
+  const canViewPatient = can(PERMISSIONS.VIEW_PATIENT);
+
   const demoMode = Boolean(
     env.DASHBOARD_DEMO_USER_ID === user.userId && env.DASHBOARD_DEMO_CLINIC_ID === clinicId,
   );
+
+  const [tz, viewerRead] = await Promise.all([
+    getClinicTimezone(clinicId),
+    // A prévia não aponta paciente: as pessoas dela são inventadas.
+    canConsultorio && !demoMode
+      ? readBlock(
+          'viewer',
+          clinicId,
+          async (): Promise<DashboardViewer> =>
+            (await getCurrentPractitioner())
+              ? { kind: 'professional', userId: user.userId }
+              : { kind: 'reception' },
+        )
+      : blockOk<DashboardViewer>({ kind: 'none' }),
+  ]);
+  // Sem saber de quem é a fila, não se aponta paciente nenhum.
+  const viewer: DashboardViewer = viewerRead.ok ? viewerRead.value : { kind: 'none' };
+  // A action exige a permissão em si, sem o atalho do super_admin.
+  const canCheckIn = user.permissions.includes(PERMISSIONS.EDIT_AGENDA);
+  const { from, to } = clinicDayBounds(tz);
+  const dias = Array.from({ length: 7 }, (_, i) => ymd(tz, i - 6));
   const demoData = demoMode ? dashboardDemoData(user.userId, dias) : null;
   const canAudit = user.permissions.includes(PERMISSIONS.VIEW_AUDIT);
   // AUTHZ-005 — o Dashboard era a única tela que lia caixa sem gate: os cards
   // "A receber"/"Faturado hoje" e a série de 7 dias iam para o RSC de qualquer
   // role. Esconder no cliente não resolveria — o valor já teria sido
   // serializado. A condição decide a QUERY, não o CSS.
-  const canViewFinancial =
-    (user.isSuperAdmin && user.aal === 'aal2') ||
-    user.permissions.includes(PERMISSIONS.VIEW_FINANCIAL);
+  const canViewFinancial = can(PERMISSIONS.VIEW_FINANCIAL);
   // Mesmo gate do item de menu: sem `view:conversations` a fila de handoff nem
   // e consultada, entao o alerta da IA nao existe no HTML.
   const canViewConversations = user.permissions.includes(PERMISSIONS.VIEW_CONVERSATIONS);
@@ -202,7 +203,7 @@ export default async function DashboardPage() {
     handoffRead,
     whatsappRead,
   ] = await Promise.all([
-    demoData ? Promise.resolve(demoData.dashboard) : getDashboard(clinicId, tz),
+    demoData ? Promise.resolve(demoData.dashboard) : getDashboard(clinicId, tz, viewer),
     readBlock('checklist', clinicId, () => getActivationChecklist(clinicId)),
     // Memoizado por request: o layout já leu esta linha para montar o tour.
     currentOnboardingProgress(),
@@ -253,7 +254,7 @@ export default async function DashboardPage() {
   const handoff = handoffRead.ok ? handoffRead.value : NO_HANDOFF;
   const whatsappAlert = whatsappRead.ok ? whatsappRead.value : NO_WHATSAPP_ALERT;
   // Com uma destas leituras fora, não dá para afirmar que não há pendência.
-  const pendenciasIncertas = !handoffRead.ok || !whatsappRead.ok;
+  const pendenciasIncertas = !handoffRead.ok || !whatsappRead.ok || !viewerRead.ok;
   const checklistDismissed = Boolean(onboarding?.checklistDismissedAt);
 
   const hasWhatsappAlert =
@@ -290,11 +291,6 @@ export default async function DashboardPage() {
   const nomeCompleto = (user.name ?? '').trim();
   const atualizadoEm = relogio({ hour: '2-digit', minute: '2-digit' });
 
-  // Quem ja chegou e ainda espera — o nome que o cartao "Aguardando" anuncia.
-  const proximoNaFila = d.proximos.find((consulta) => consulta.status === 'chegou');
-  // Quem já chegou está no primeiro indicador; aqui interessa quem vem depois.
-  const proximaConsulta = d.proximos.find((c) => c.status !== 'chegou') ?? d.proximos[0];
-
   // Composição do turno. "A chegar" é o que sobra das consultas do dia depois
   // de quem já está na sala, em atendimento, finalizado ou faltou — agendadas e
   // confirmadas. Canceladas ficam FORA do total (regra de `consultasHoje`) e
@@ -321,12 +317,29 @@ export default async function DashboardPage() {
   // Restam no dia: quem está na sala e quem ainda vai chegar.
   const restantes = d.aguardando + aChegar;
 
-  // "Precisa de você": só o que existe de verdade e a pessoa pode resolver.
-  // Ordem fixa — com os envios do WhatsApp bloqueados, lembretes e links de
-  // sinal não chegam a NENHUM paciente, então isso vem primeiro.
+  // "Precisa de você": só o que existe de verdade e a pessoa pode resolver. Quem
+  // está na clínica vem primeiro; depois a ordem fixa — com os envios do WhatsApp
+  // bloqueados, lembretes e links de sinal não chegam a NENHUM paciente.
   const showUnbilled = canViewFinancial && d.naoFaturados > 0;
-  const pendencias =
-    (hasWhatsappAlert ? 1 : 0) + (showUnbilled ? 1 : 0) + (handoff.abertos > 0 ? 1 : 0);
+  const vencidas = flow?.contagens.receberVencidos ?? 0;
+  const alertas = [hasWhatsappAlert, showUnbilled, vencidas > 0, handoff.abertos > 0].filter(
+    Boolean,
+  ).length;
+  const pendencias = alertas + (d.proximaAcao ? 1 : 0);
+
+  // A porta de entrada de cada perfil. Com um paciente em destaque, o botão
+  // primário é o dele; este fica em segundo plano.
+  const entrada = canConsultorio
+    ? { href: '/consultorio', label: 'Abrir o Consultório' }
+    : canViewFinancial
+      ? { href: '/caixa', label: 'Abrir o Caixa' }
+      : canAgenda
+        ? { href: '/agenda', label: 'Abrir a agenda' }
+        : null;
+  // Quem cuida do dinheiro e não abre o Consultório vê o financeiro antes da agenda.
+  const financeiroPrimeiro = canViewFinancial && !canConsultorio;
+
+  const resumoFinanceiro = canViewFinancial ? <FinanceSummary flow={flow} /> : null;
 
   return (
     <>
@@ -346,9 +359,15 @@ export default async function DashboardPage() {
         actions={
           <>
             <RefreshButton />
-            <Link href="/consultorio" prefetch={false} className={buttonVariants()}>
-              Abrir o Consultório
-            </Link>
+            {entrada ? (
+              <Link
+                href={entrada.href}
+                prefetch={false}
+                className={buttonVariants({ variant: d.proximaAcao ? 'secondary' : 'primary' })}
+              >
+                {entrada.label}
+              </Link>
+            ) : null}
           </>
         }
       />
@@ -358,8 +377,10 @@ export default async function DashboardPage() {
             largura: o que precisa de alguém vem antes dos números (antes ficava
             depois dos indicadores e, no celular, só subia por `order` no CSS —
             o leitor de tela e o Tab seguiam outra ordem). Ordem do resto:
-            ativação, operação agora, agenda, financeiro, histórico.
-            Pendências que valem interromper a leitura. Cada linha leva ao
+            ativação, agenda do dia com o turno, financeiro, histórico. Quem tem
+            o financeiro e não abre o Consultório recebe o dinheiro antes da agenda.
+            O primeiro item é a próxima pessoa a atender ou receber, quando o
+            perfil opera o Consultório; depois, as pendências. Cada linha leva ao
             lugar onde aquilo se resolve — nunca um aviso mudo. O cartão só
             existe quando há pendência ou quando não deu para saber: vazio,
             diria "nada a fazer" a quem talvez só não tenha permissão para
@@ -372,7 +393,8 @@ export default async function DashboardPage() {
             {...(pendencias > 0
               ? {
                   count: (
-                    <span className="qoro-count" data-tone="danger">
+                    // Vermelho só quando há problema: atender o próximo é a rotina.
+                    <span className="qoro-count" data-tone={alertas > 0 ? 'danger' : undefined}>
                       {pendencias}
                     </span>
                   ),
@@ -383,6 +405,15 @@ export default async function DashboardPage() {
           >
             {pendencias > 0 ? (
               <ul className={styles.list}>
+                {d.proximaAcao ? (
+                  <NextPatient
+                    acao={d.proximaAcao}
+                    tz={tz}
+                    agora={agora}
+                    canCheckIn={canCheckIn}
+                    canViewPatient={canViewPatient}
+                  />
+                ) : null}
                 {hasWhatsappAlert ? <WhatsappSendAlert {...whatsappAlert} /> : null}
                 {showUnbilled ? (
                   <PendingItem
@@ -395,6 +426,19 @@ export default async function DashboardPage() {
                         : `${d.naoFaturados} atendimentos concluídos hoje ainda não foram faturados`
                     }
                     cta="Abrir o Caixa"
+                  />
+                ) : null}
+                {vencidas > 0 ? (
+                  <PendingItem
+                    href="/financeiro?tipo=receber"
+                    tone="warning"
+                    icon={<ReceiptText />}
+                    title={
+                      vencidas === 1
+                        ? '1 cobrança a receber está vencida'
+                        : `${vencidas} cobranças a receber estão vencidas`
+                    }
+                    cta="Ver as cobranças"
                   />
                 ) : null}
                 {handoff.abertos > 0 ? (
@@ -433,51 +477,7 @@ export default async function DashboardPage() {
           </PanelCard>
         )}
 
-        {/* ---- Agora no consultório: indicadores reais, um link para cada ---- */}
-        <MetricStrip
-          variant="joined"
-          aria-label="Sala de espera e atendimento"
-          className={styles.kpis}
-        >
-          <StatCard
-            href="/consultorio"
-            label="Aguardando"
-            value={d.aguardando}
-            hint={proximoNaFila ? `A seguir: ${proximoNaFila.nome}` : 'na sala de espera'}
-          />
-          {/* O selo diz só o tempo: o produto não define espera aceitável, então
-              ele não compara com limite nenhum. */}
-          <StatCard
-            href="/consultorio"
-            label="Maior espera"
-            value={d.maiorEsperaMin === null ? '—' : d.maiorEsperaMin}
-            {...(d.maiorEsperaMin === null ? {} : { suffix: 'min' })}
-            hint={
-              <>
-                <Badge tone={d.aguardando === 0 ? 'gray' : 'amber'} dot>
-                  {seloEspera(d.maiorEsperaMin, d.aguardando)}
-                </Badge>
-                {d.maiorEsperaNome ? <span>{d.maiorEsperaNome}</span> : null}
-              </>
-            }
-          />
-          <StatCard
-            href="/consultorio"
-            label="Em atendimento"
-            value={d.emAtendimento}
-            hint="agora"
-          />
-          <StatCard
-            href="/agenda"
-            label="Próxima consulta"
-            value={proximaConsulta ? hora(proximaConsulta.horario, tz) : '—'}
-            hint={
-              proximaConsulta
-                ? `${proximaConsulta.nome} · ${proximaConsulta.procedimento}`
-                : 'Nenhuma consulta pela frente hoje'
-            }
-          />
-        </MetricStrip>
+        {financeiroPrimeiro ? resumoFinanceiro : null}
 
         <div className={styles.row}>
           <PanelCard
@@ -487,7 +487,7 @@ export default async function DashboardPage() {
             {...(d.proximos.length > 0
               ? { count: <span className="qoro-count">{d.proximos.length}</span> }
               : {})}
-            action={{ label: 'Ver o dia inteiro', href: '/agenda' }}
+            {...(canAgenda ? { action: { label: 'Ver o dia inteiro', href: '/agenda' } } : {})}
             flush
             className={styles.wide ?? ''}
           >
@@ -505,24 +505,15 @@ export default async function DashboardPage() {
             ) : (
               <>
                 <ul className={styles.list}>
-                  {d.proximos.map((p) => (
-                    <li key={p.appointmentId} className={styles.upRow}>
-                      <span className={styles.upTime}>{hora(p.horario, tz)}</span>
-                      <span className={styles.cell}>
-                        <b className={styles.trunc} title={p.nome}>
-                          {p.nome}
-                        </b>
-                        {p.profissional ? (
-                          <span className={cn(styles.trunc, styles.muted)}>{p.profissional}</span>
-                        ) : null}
-                      </span>
-                      <span className={cn(styles.trunc, styles.upProc)} title={p.procedimento}>
-                        {p.procedimento}
-                      </span>
-                      <span className={styles.upStatus}>
-                        <AppointmentStatusBadge status={p.status} />
-                      </span>
-                    </li>
+                  {d.proximos.map((consulta) => (
+                    <UpcomingRow
+                      key={consulta.appointmentId}
+                      consulta={consulta}
+                      tz={tz}
+                      agora={agora}
+                      canCheckIn={canCheckIn}
+                      canViewPatient={canViewPatient}
+                    />
                   ))}
                 </ul>
                 <div className={styles.foot}>
@@ -539,106 +530,89 @@ export default async function DashboardPage() {
             )}
           </PanelCard>
 
-          <PanelCard
-            title="Consultas hoje"
-            headingLevel={2}
-            regionLabel="Operação do turno"
-            action={{ label: 'Abrir a agenda', href: '/agenda' }}
-            flush
-            className={styles.narrow ?? ''}
-          >
-            <div className={styles.turn}>
-              <p className={styles.turnTotal}>
-                <span className={styles.turnValue}>{d.consultasHoje}</span>
-                <span className={styles.muted}>no total ·</span>
-                <span className={styles.muted}>
-                  {plural(d.finalizadas, 'finalizada', 'finalizadas')}
-                </span>
-              </p>
-              {/* Dia sem consulta alguma: o total acima já diz tudo, e medidor
-                  vazio com seis linhas de "0" só repetiria. */}
-              {d.consultasHoje > 0 || d.cancelados > 0 ? (
-                <>
-                  <div className={styles.meter} role="img" aria-label={turnoDescricao}>
-                    {d.consultasHoje > 0 ? (
-                      turno
-                        .filter((t) => t.count > 0)
-                        .map((t) => (
-                          <span key={t.key} className={t.className} style={{ flexGrow: t.count }} />
-                        ))
-                    ) : (
-                      <span className={styles.meterEmpty} />
-                    )}
-                  </div>
-                  {/* Só visual (ver .legend): a leitura completa está no medidor. */}
-                  <ul className={styles.legend} aria-hidden="true">
-                    {turno.map((t) => (
-                      <li key={t.key} data-label={t.label} data-count={t.count}>
-                        <span className={cn(styles.swatch, t.className)} />
-                      </li>
-                    ))}
-                    <li data-label="Canceladas" data-count={d.cancelados}>
-                      <span className={cn(styles.swatch, styles.cancelled)} />
-                    </li>
-                  </ul>
-                </>
-              ) : null}
-            </div>
-          </PanelCard>
-        </div>
-
-        {canViewFinancial ? (
-          <div className={styles.row}>
-            <PanelCard
-              title="Resumo financeiro do dia"
-              headingLevel={2}
-              regionLabel="Resumo financeiro"
-              action={{ label: 'Abrir o Financeiro', href: '/financeiro' }}
-              flush
-              className={cn(styles.wide, styles.clip)}
+          <div className={cn(styles.narrow, styles.side)}>
+            <MetricStrip
+              variant="joined"
+              aria-label="Sala de espera e atendimento"
+              className={styles.kpis}
             >
-              {flow ? (
-                <MetricStrip
-                  variant="joined"
-                  aria-label="Indicadores financeiros do dia"
-                  className={styles.finStrip}
-                >
-                  <StatCard
-                    label="A receber"
-                    value={formatBRL(flow.receber)}
-                    hint={
-                      <>
-                        <span>{plural(flow.contagens.receber, 'cobrança', 'cobranças')}</span>
-                        {flow.contagens.receberVencidos > 0 ? (
-                          <Badge tone="red" dot>
-                            {plural(flow.contagens.receberVencidos, 'vencida', 'vencidas')}
-                          </Badge>
-                        ) : null}
-                      </>
-                    }
-                  />
-                  <StatCard
-                    label="Recebido hoje"
-                    value={formatBRL(flow.recebidoHoje)}
-                    valueTone={flow.recebidoHoje > 0 ? 'positive' : 'default'}
-                    hint={plural(flow.contagens.recebimentos, 'recebimento', 'recebimentos')}
-                  />
-                  <StatCard
-                    label="Saldo do dia"
-                    value={formatBRL(flow.saldoHoje)}
-                    hint={
-                      flow.pagoHoje === 0
-                        ? 'Nenhuma saída hoje'
-                        : `Depois de ${formatBRL(flow.pagoHoje)} em saídas`
-                    }
-                  />
-                </MetricStrip>
-              ) : (
-                <BlockUnavailable />
-              )}
+              {/* O selo diz só o tempo: o produto não define espera aceitável,
+                  então ele não compara com limite nenhum. */}
+              <StatCard
+                {...(canConsultorio ? { href: '/consultorio' } : {})}
+                label="Aguardando"
+                value={d.aguardando}
+                hint={
+                  <>
+                    <Badge tone={d.aguardando === 0 ? 'gray' : 'amber'} dot>
+                      {seloEspera(d.maiorEsperaMin, d.aguardando)}
+                    </Badge>
+                    {d.maiorEsperaNome ? <span>{d.maiorEsperaNome}</span> : null}
+                  </>
+                }
+              />
+              <StatCard
+                {...(canConsultorio ? { href: '/consultorio' } : {})}
+                label="Em atendimento"
+                value={d.emAtendimento}
+                hint="agora"
+              />
+            </MetricStrip>
+
+            <PanelCard
+              title="Consultas hoje"
+              headingLevel={2}
+              regionLabel="Operação do turno"
+              flush
+              className={styles.grow ?? ''}
+            >
+              <div className={styles.turn}>
+                <p className={styles.turnTotal}>
+                  <span className={styles.turnValue}>{d.consultasHoje}</span>
+                  <span className={styles.muted}>no total ·</span>
+                  <span className={styles.muted}>
+                    {plural(d.finalizadas, 'finalizada', 'finalizadas')}
+                  </span>
+                </p>
+                {/* Dia sem consulta alguma: o total acima já diz tudo, e medidor
+                    vazio com seis linhas de "0" só repetiria. */}
+                {d.consultasHoje > 0 || d.cancelados > 0 ? (
+                  <>
+                    <div className={styles.meter} role="img" aria-label={turnoDescricao}>
+                      {d.consultasHoje > 0 ? (
+                        turno
+                          .filter((t) => t.count > 0)
+                          .map((t) => (
+                            <span
+                              key={t.key}
+                              className={t.className}
+                              style={{ flexGrow: t.count }}
+                            />
+                          ))
+                      ) : (
+                        <span className={styles.meterEmpty} />
+                      )}
+                    </div>
+                    {/* Só visual (ver .legend): a leitura completa está no medidor. */}
+                    <ul className={styles.legend} aria-hidden="true">
+                      {turno.map((t) => (
+                        <li key={t.key} data-label={t.label} data-count={t.count}>
+                          <span className={cn(styles.swatch, t.className)} />
+                        </li>
+                      ))}
+                      <li data-label="Canceladas" data-count={d.cancelados}>
+                        <span className={cn(styles.swatch, styles.cancelled)} />
+                      </li>
+                    </ul>
+                  </>
+                ) : null}
+                {d.faltaNome ? <p className={styles.muted}>Faltou: {d.faltaNome}</p> : null}
+              </div>
             </PanelCard>
           </div>
-        ) : null}
+        </div>
+
+        {financeiroPrimeiro ? null : resumoFinanceiro}
 
         {canViewFinancial || canAudit ? (
           <div className={styles.row}>

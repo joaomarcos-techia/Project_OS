@@ -5,11 +5,21 @@ import { sql } from 'drizzle-orm';
 import { practitionerSql, profiles } from '@/contexts/identity';
 import { describeMessagingHealth } from '@/contexts/messaging';
 import { listPatientCards } from '@/contexts/patient/queries';
-import { getCheckInTimes, listAppointments } from '@/contexts/scheduling/queries';
-import type { AppointmentStatusDTO } from '@/contexts/scheduling/types';
+import {
+  getCheckInTimes,
+  getWaitingQueueEntries,
+  listAppointments,
+} from '@/contexts/scheduling/queries';
+import type { AppointmentStatusDTO, AppointmentSummary } from '@/contexts/scheduling/types';
 import { withTenant } from '@/lib/db/tenant';
 
 import type { WhatsappSendAlertData } from './_components/whatsapp-send-alert';
+import {
+  isInViewerConsultorio,
+  pickNextAction,
+  type DashboardViewer,
+  type NextActionKind,
+} from './next-action';
 
 /**
  * Dados do dashboard (Visão operacional). Apenas o que é REAL hoje: o pulso de
@@ -30,6 +40,19 @@ export interface DashboardUpcoming {
    */
   profissional?: string;
   status: AppointmentStatusDTO;
+  /** Para abrir a ficha; `null` em encaixe sem cadastro. */
+  patientId: string | null;
+  urgencia: boolean;
+  /** Minutos desde o check-in; `null` fora da sala ou sem check-in registrado. */
+  esperaMin: number | null;
+  /** Aparece no Consultório de quem está olhando, então dá para agir daqui. */
+  noConsultorio: boolean;
+}
+
+/** A próxima ação com paciente para ESTE perfil. Ver `next-action.ts`. */
+export interface DashboardNextAction {
+  kind: NextActionKind;
+  consulta: DashboardUpcoming;
 }
 
 export interface DashboardDTO {
@@ -54,6 +77,7 @@ export interface DashboardDTO {
   /** Atendidos hoje que seguem com faturamento pendente (alerta do Caixa). */
   naoFaturados: number;
   proximos: DashboardUpcoming[];
+  proximaAcao: DashboardNextAction | null;
 }
 
 // `faltou` e `cancelado` entram na busca para alimentar os contadores de Faltas
@@ -103,7 +127,11 @@ function clinicDayBounds(tz: string): { from: Date; to: Date } {
   return { from, to: new Date(from.getTime() + 24 * 60 * 60 * 1000) };
 }
 
-export async function getDashboard(clinicId: string, timezone: string): Promise<DashboardDTO> {
+export async function getDashboard(
+  clinicId: string,
+  timezone: string,
+  viewer: DashboardViewer,
+): Promise<DashboardDTO> {
   const { from, to } = clinicDayBounds(timezone);
   const appts = await listAppointments(clinicId, { from, to, status: STATUSES, limit: 200 });
 
@@ -118,10 +146,12 @@ export async function getDashboard(clinicId: string, timezone: string): Promise<
 
   // Espera REAL: instante do check-in, não o horário agendado. Quem está na
   // fila sem transição registrada fica de fora em vez de virar zero enganoso.
-  const checkIns = await getCheckInTimes(
-    clinicId,
-    naFila.map((a) => a.id),
-  );
+  // A ordem da fila é a do Consultório: o painel não pode apontar outra pessoa.
+  const filaIds = naFila.map((a) => a.id);
+  const [checkIns, fila] = await Promise.all([
+    getCheckInTimes(clinicId, filaIds),
+    viewer.kind === 'none' ? [] : getWaitingQueueEntries(clinicId, filaIds),
+  ]);
   const agora = Date.now();
   const esperando = naFila
     .flatMap((appt) => {
@@ -136,11 +166,17 @@ export async function getDashboard(clinicId: string, timezone: string): Promise<
   const upcoming = appts
     .filter((a) => a.status === 'agendado' || a.status === 'confirmado' || a.status === 'chegou')
     .slice(0, 6);
+  const acao = pickNextAction(
+    appts,
+    viewer,
+    fila.map((entry) => entry.appointmentId),
+  );
 
   // Os nomes de quem está atrasado e da falta única não saem de `upcoming`
   // (uma falta nunca está lá), então entram no mesmo lote de cartões.
   const nomeados = [
     ...upcoming,
+    ...(acao ? [acao.appointment] : []),
     ...(maiorEspera ? [maiorEspera.appt] : []),
     ...(faltouAppts.length === 1 ? faltouAppts : []),
   ];
@@ -150,14 +186,22 @@ export async function getDashboard(clinicId: string, timezone: string): Promise<
   const nomeDe = (patientId: string | null): string =>
     patientId ? (nameOf.get(patientId) ?? 'Paciente') : 'Paciente sem cadastro';
 
-  const proximos: DashboardUpcoming[] = upcoming.map((a) => ({
+  const esperaDe = (a: AppointmentSummary): number | null => {
+    const desde = a.status === 'chegou' ? checkIns[a.id] : undefined;
+    return desde ? Math.max(0, Math.floor((agora - new Date(desde).getTime()) / 60_000)) : null;
+  };
+  const resumo = (a: AppointmentSummary): DashboardUpcoming => ({
     appointmentId: a.id,
     horario: a.scheduledAt,
     nome: nomeDe(a.patientId),
     procedimento: a.snapshotProcedureName,
     profissional: a.snapshotDoctorNome,
     status: a.status,
-  }));
+    patientId: a.patientId,
+    urgencia: a.urgencia,
+    esperaMin: esperaDe(a),
+    noConsultorio: isInViewerConsultorio(viewer, a),
+  });
 
   return {
     consultasHoje,
@@ -170,7 +214,8 @@ export async function getDashboard(clinicId: string, timezone: string): Promise<
     maiorEsperaMin: maiorEspera?.min ?? null,
     maiorEsperaNome: maiorEspera ? nomeDe(maiorEspera.appt.patientId) : null,
     naoFaturados,
-    proximos,
+    proximos: upcoming.map(resumo),
+    proximaAcao: acao ? { kind: acao.kind, consulta: resumo(acao.appointment) } : null,
   };
 }
 
