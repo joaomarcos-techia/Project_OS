@@ -2,16 +2,18 @@ import 'server-only';
 
 import { createHash } from 'node:crypto';
 
-import { and, desc, eq, gt, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import type { Tx } from '@/lib/db';
 import { idempotencyKeys } from '@/lib/db/schema/infra/idempotency';
 import { withTenant } from '@/lib/db/tenant';
 import { isPurgedResponse } from '@/lib/idempotency/purged';
 
-import { feedbackSuggestions } from '../schema';
-
-/** Envios novos aceitos por autor e clínica dentro da janela. A repetição de um envio não conta. */
+/**
+ * Envios novos aceitos por autor e clínica dentro da janela. A repetição de um envio não conta.
+ * Quem aplica é `feedback_rate_limit()` no banco (0176); estes valores acompanham as mensagens e o
+ * harness confere que os dois batem.
+ */
 export const FEEDBACK_LIMIT = 5;
 export const FEEDBACK_WINDOW_MINUTES = 10;
 
@@ -62,12 +64,6 @@ export function feedbackProtocol(submission: FeedbackSubmission): string {
 export const feedbackIdempotencyKey = (submission: FeedbackSubmission): string =>
   `feedback:submit:${feedbackProtocol(submission).replace(/-/g, '')}`;
 
-const sameContent = (stored: FeedbackContent, sent: FeedbackContent): boolean =>
-  stored.title === sent.title &&
-  stored.description === sent.description &&
-  stored.category === sent.category &&
-  stored.priority === sent.priority;
-
 export type PreviousSubmission =
   | { kind: 'none' }
   | { kind: 'same'; protocol: string }
@@ -82,27 +78,17 @@ export async function findPreviousSubmission(
   return withTenant(
     clinicId,
     async (tx) => {
+      // O estado vem do banco: a leitura direta já não vê descrição nem excluídos (0176).
       const own = async (id: string): Promise<PreviousSubmission> => {
-        const [row] = await tx
-          .select({
-            title: feedbackSuggestions.title,
-            description: feedbackSuggestions.description,
-            category: feedbackSuggestions.category,
-            priority: feedbackSuggestions.priority,
-            deletedAt: feedbackSuggestions.deletedAt,
-          })
-          .from(feedbackSuggestions)
-          .where(
-            and(
-              eq(feedbackSuggestions.id, id),
-              eq(feedbackSuggestions.clinicId, clinicId),
-              eq(feedbackSuggestions.userId, userId),
-            ),
-          )
-          .limit(1);
-        if (!row) return { kind: 'none' };
-        if (row.deletedAt) return { kind: 'removed' };
-        return { kind: sameContent(row, content) ? 'same' : 'different', protocol: id };
+        const [row] = await tx.execute<{ state: string }>(
+          sql`select public.feedback_submission_state(${id}::uuid, ${content.title},
+            ${content.description}, ${content.category}::feedback_category,
+            ${content.priority}::feedback_priority) as state`,
+        );
+        const state = row?.state;
+        if (state === 'same' || state === 'different') return { kind: state, protocol: id };
+        if (state === 'removed') return { kind: 'removed' };
+        return { kind: 'none' };
       };
 
       const current = await own(feedbackProtocol(submission));
@@ -136,33 +122,52 @@ export async function findPreviousSubmission(
   );
 }
 
-/** Roda na transação do envio. Conta só os registros do autor, que é o que a RLS deixa ver. */
-export async function assertFeedbackAllowed(
+export class FeedbackPreviousSubmissionError extends Error {
+  constructor(readonly previous: Exclude<PreviousSubmission, { kind: 'none' }>) {
+    super('Esta tentativa de feedback já tem registro');
+    this.name = 'FeedbackPreviousSubmissionError';
+  }
+}
+
+export type FeedbackClientInfo = {
+  browser: string | null;
+  platform: string | null;
+  appVersion: string | null;
+};
+
+type SubmitRow = { outcome: string; protocol: string | null; retry_after_minutes: number | null };
+
+/**
+ * Único caminho de escrita do autor: `feedback_submit` (0176) deriva autor e clínica da sessão,
+ * confere a repetição antes do limite e grava relato e evento `created`. Roda na transação de
+ * `idempotentMutation`; repetição e limite lançam e desfazem a transação inteira.
+ */
+export async function submitFeedback(
   tx: Tx,
-  { clinicId, userId }: Pick<FeedbackSubmission, 'clinicId' | 'userId'>,
-): Promise<void> {
-  // Envios simultâneos do mesmo autor contam um de cada vez.
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`feedback:${clinicId}:${userId}`}, 0))`,
+  submission: FeedbackSubmission,
+  client: FeedbackClientInfo,
+): Promise<{ id: string; status: 'received' }> {
+  const { title, description, category, priority } = submission.content;
+  const [row] = await tx.execute<SubmitRow>(
+    sql`select outcome, protocol, retry_after_minutes from public.feedback_submit(
+      ${submission.clientKey}::uuid, ${title}, ${description},
+      ${category}::feedback_category, ${priority}::feedback_priority,
+      ${client.browser}, ${client.platform}, ${client.appVersion})`,
   );
-  const recent = await tx
-    .select({
-      minutes: sql<number>`ceil(extract(epoch from ${feedbackSuggestions.createdAt}
-        + make_interval(mins => ${FEEDBACK_WINDOW_MINUTES}::int) - now()) / 60)::int`,
-    })
-    .from(feedbackSuggestions)
-    .where(
-      and(
-        eq(feedbackSuggestions.clinicId, clinicId),
-        eq(feedbackSuggestions.userId, userId),
-        gt(
-          feedbackSuggestions.createdAt,
-          sql`now() - make_interval(mins => ${FEEDBACK_WINDOW_MINUTES}::int)`,
-        ),
-      ),
-    )
-    .orderBy(desc(feedbackSuggestions.createdAt))
-    .limit(FEEDBACK_LIMIT);
-  const oldest = recent[FEEDBACK_LIMIT - 1];
-  if (oldest) throw new FeedbackRateLimitError(Math.max(1, oldest.minutes));
+  const expected = feedbackProtocol(submission);
+  switch (row?.outcome) {
+    case 'created':
+      // Sessão e protocolo da aplicação precisam bater com os do banco.
+      if (row.protocol !== expected) throw new Error('feedback protocol mismatch');
+      return { id: expected, status: 'received' };
+    case 'rate_limited':
+      throw new FeedbackRateLimitError(Math.max(1, row.retry_after_minutes ?? 1));
+    case 'same':
+    case 'different':
+      throw new FeedbackPreviousSubmissionError({ kind: row.outcome, protocol: expected });
+    case 'removed':
+      throw new FeedbackPreviousSubmissionError({ kind: 'removed' });
+    default:
+      throw new Error('feedback submit returned no outcome');
+  }
 }

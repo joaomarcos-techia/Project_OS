@@ -2,8 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   findPrevious: vi.fn(),
-  allowed: vi.fn(),
-  create: vi.fn(),
+  submit: vi.fn(),
   mutation: vi.fn(),
   revalidate: vi.fn(),
 }));
@@ -15,17 +14,18 @@ vi.mock('@/lib/auth/tenant-context', () => ({
 }));
 vi.mock('@/lib/idempotency/mutation', () => ({ idempotentMutation: mocks.mutation }));
 vi.mock('@/lib/db/tenant', () => ({ withTenant: vi.fn() }));
-vi.mock('@/contexts/feedback/internal/suggestions', () => ({
-  createFeedbackSuggestion: mocks.create,
-}));
 vi.mock('@/contexts/feedback/internal/submission', async (original) => ({
   ...(await original<typeof Submission>()),
   findPreviousSubmission: mocks.findPrevious,
-  assertFeedbackAllowed: mocks.allowed,
+  submitFeedback: mocks.submit,
 }));
 
 import type * as Submission from '@/contexts/feedback/internal/submission';
-import { FeedbackRateLimitError, feedbackProtocol } from '@/contexts/feedback/internal/submission';
+import {
+  FeedbackPreviousSubmissionError,
+  FeedbackRateLimitError,
+  feedbackProtocol,
+} from '@/contexts/feedback/internal/submission';
 import { IdempotencyConflictError, IdempotencyInFlightError } from '@/lib/idempotency/errors';
 
 import { submitFeedbackAction } from './actions';
@@ -54,7 +54,7 @@ function submit(overrides: Record<string, string> = {}) {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.findPrevious.mockResolvedValue({ kind: 'none' });
-  mocks.create.mockResolvedValue({ id: protocol, status: 'received' });
+  mocks.submit.mockResolvedValue({ id: protocol, status: 'received' });
   mocks.mutation.mockImplementation((_opts: unknown, run: (tx: object) => unknown) => run({}));
 });
 
@@ -63,9 +63,10 @@ describe('submitFeedbackAction', () => {
     const state = await submit({ clinicId: 'clinic-b', userId: 'user-2', id: 'forjado' });
 
     expect(state).toEqual({ error: null, success: true, protocol, status: 'received' });
-    expect(mocks.create).toHaveBeenCalledWith(
+    expect(mocks.submit).toHaveBeenCalledWith(
       {},
-      expect.objectContaining({ id: protocol, clinicId: 'clinic-a', userId: 'user-1' }),
+      { clinicId: 'clinic-a', userId: 'user-1', clientKey: KEY, content },
+      { browser: null, platform: null, appVersion: null },
     );
     expect(mocks.revalidate).toHaveBeenCalledWith('/configuracoes/sugestoes');
   });
@@ -75,7 +76,7 @@ describe('submitFeedbackAction', () => {
 
     expect(await submit()).toMatchObject({ success: true, protocol });
     expect(mocks.mutation).not.toHaveBeenCalled();
-    expect(mocks.allowed).not.toHaveBeenCalled();
+    expect(mocks.submit).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -110,10 +111,21 @@ describe('submitFeedbackAction', () => {
   });
 
   it('informa o tempo de espera do limite', async () => {
-    mocks.allowed.mockRejectedValue(new FeedbackRateLimitError(4));
+    mocks.submit.mockRejectedValue(new FeedbackRateLimitError(4));
 
     expect((await submit()).error).toContain('4 min');
-    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.revalidate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['mesmo texto', { kind: 'same', protocol } as const, { success: true, protocol }],
+    ['outro texto', { kind: 'different', protocol } as const, { needsNewReport: true, protocol }],
+    ['removido', { kind: 'removed' } as const, { needsNewReport: true }],
+  ])('outra aba gravou entre a consulta e o comando (%s)', async (_name, previous, expected) => {
+    mocks.submit.mockRejectedValue(new FeedbackPreviousSubmissionError(previous));
+
+    expect(await submit()).toMatchObject(expected);
+    expect(mocks.revalidate).not.toHaveBeenCalled();
   });
 
   it('envio em andamento e falha do banco não viram sucesso nem expõem o erro', async () => {

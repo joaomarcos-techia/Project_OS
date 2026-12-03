@@ -1,6 +1,9 @@
 /**
- * Feedback do cliente (E2.1): prova do envio, do histórico próprio e do isolamento com o código
- * real sobre o schema real, num PostgreSQL descartável (`withTenant` → `authenticated` + RLS).
+ * Feedback do cliente (E2.1 + E21-PRIV/0176): prova do envio, do histórico próprio, do isolamento e
+ * dos privilégios efetivos com o código real sobre o schema real, num PostgreSQL descartável
+ * (`withTenant` → `authenticated` + RLS; comando `feedback_submit` com dono `feedback_command`).
+ * Dados fictícios, duas clínicas, papéis conhecidos. Nenhuma exploração: só o contrato normal e
+ * tentativas diretas que o contrato precisa recusar.
  *
  * A sessão é a única parte trocada: o ator entra por `actor`, porque aqui não há requisição.
  * Não toca DEV nem produção. Uso:
@@ -30,18 +33,19 @@ try {
   const { IdempotencyConflictError } = await import('../../src/lib/idempotency/errors');
   const {
     FEEDBACK_LIMIT,
+    FEEDBACK_WINDOW_MINUTES,
+    FeedbackPreviousSubmissionError,
     FeedbackRateLimitError,
-    assertFeedbackAllowed,
     feedbackIdempotencyKey,
     feedbackProtocol,
     findPreviousSubmission,
+    submitFeedback,
   } = await import('../../src/contexts/feedback/internal/submission');
-  const {
-    OWN_FEEDBACK_PAGE_SIZE,
-    createFeedbackSuggestion,
-    getOwnFeedbackProgress,
-    listOwnFeedbackSuggestions,
-  } = await import('../../src/contexts/feedback/internal/suggestions');
+  const { OWN_FEEDBACK_PAGE_SIZE, getOwnFeedbackProgress, listOwnFeedbackSuggestions } =
+    await import('../../src/contexts/feedback/internal/suggestions');
+  const { withTenant } = await import('../../src/lib/db/tenant');
+  const { dbAdmin } = await import('../../src/lib/db');
+  const { sql: dsql } = await import('drizzle-orm');
 
   async function clinic(label: string, people: number) {
     const clinicId = randomUUID();
@@ -89,19 +93,21 @@ try {
           requestContext: { ip: null, userAgent: 'harness', requestId: randomUUID() },
         },
       },
-      async (tx) => {
-        await assertFeedbackAllowed(tx, submission);
-        return createFeedbackSuggestion(tx, {
-          id: feedbackProtocol(submission),
-          clinicId: submission.clinicId,
-          userId: submission.userId,
-          ...submission.content,
-          browser: null,
-          platform: null,
-          appVersion: null,
-        });
-      },
+      (tx) => submitFeedback(tx, submission, { browser: null, platform: null, appVersion: null }),
     );
+  /** Código SQLSTATE de uma recusa do banco (o driver pode embrulhar o erro). */
+  const sqlState = async (run: () => Promise<unknown>): Promise<string> => {
+    try {
+      await run();
+      return 'aceito';
+    } catch (error) {
+      const own = error as { code?: string; cause?: { code?: string } };
+      return own.code ?? own.cause?.code ?? 'sem-codigo';
+    }
+  };
+  /** Consulta direta como o papel público autenticado, com a sessão de `withTenant`. */
+  const asAuthor = (clinicId: string, userId: string, query: ReturnType<typeof dsql>) =>
+    withTenant(clinicId, (tx) => tx.execute(query), userId);
   const count = async (userId: string) =>
     (
       await sql`select count(*)::int n from feedback_suggestions where user_id = ${userId}::uuid`
@@ -129,7 +135,9 @@ try {
 
   await sql`delete from idempotency_keys`;
   assert.deepEqual(await findPreviousSubmission(first), { kind: 'same', protocol });
-  await assert.rejects(send(first));
+  const replay = await send(first).catch((error: unknown) => error);
+  assert.ok(replay instanceof FeedbackPreviousSubmissionError);
+  assert.deepEqual(replay.previous, { kind: 'same', protocol });
   assert.equal(await count(ana), 1);
   pass(
     'sem o cache de 24 h, a repetição acha o mesmo protocolo e a chave primária recusa duplicar',
@@ -178,10 +186,17 @@ try {
   assert.ok(!JSON.stringify(progress).includes(davi));
   pass('o autor vê situação e datas, sem nota interna e sem quem mudou');
 
-  // 4. Limite, também em rajada simultânea.
-  const burst = await Promise.allSettled(
-    Array.from({ length: FEEDBACK_LIMIT + 2 }, () => send(attempt(alfa.clinicId, cris))),
+  // 4. Limite, também em rajada simultânea. O banco aplica o mesmo valor que a aplicação anuncia.
+  const [limit] = await sql`select max_new, window_minutes from public.feedback_rate_limit()`;
+  assert.deepEqual(
+    { ...limit },
+    { max_new: FEEDBACK_LIMIT, window_minutes: FEEDBACK_WINDOW_MINUTES },
   );
+  assert.deepEqual([FEEDBACK_LIMIT, FEEDBACK_WINDOW_MINUTES], [5, 10]);
+  const crisAttempts = Array.from({ length: FEEDBACK_LIMIT + 2 }, () =>
+    attempt(alfa.clinicId, cris),
+  );
+  const burst = await Promise.allSettled(crisAttempts.map((one) => send(one)));
   const refused = burst.filter((result) => result.status === 'rejected');
   assert.equal(refused.length, 2);
   assert.ok(refused.every(({ reason }) => reason instanceof FeedbackRateLimitError));
@@ -189,11 +204,23 @@ try {
   const [reserved] = await sql`select count(*)::int n from idempotency_keys
     where user_id = ${cris}::uuid`;
   assert.equal(reserved!.n, FEEDBACK_LIMIT);
+  // No limite, repetir um envio aceito devolve o mesmo protocolo e não vira recusa por limite.
+  const accepted = crisAttempts.find((_, index) => burst[index]!.status === 'fulfilled')!;
+  await sql`delete from idempotency_keys where user_id = ${cris}::uuid`;
+  assert.deepEqual(await findPreviousSubmission(accepted), {
+    kind: 'same',
+    protocol: feedbackProtocol(accepted),
+  });
+  const atLimit = await send(accepted).catch((error: unknown) => error);
+  assert.ok(atLimit instanceof FeedbackPreviousSubmissionError, String(atLimit));
+  assert.equal(await count(cris), FEEDBACK_LIMIT);
   await send(attempt(alfa.clinicId, bia));
   await sql`update feedback_suggestions set created_at = now() - interval '11 minutes'
     where user_id = ${cris}::uuid`;
   await send(attempt(alfa.clinicId, cris));
-  pass('rajada simultânea respeita o limite, não prende a chave recusada e não afeta colegas');
+  pass(
+    'rajada simultânea respeita 5/10 min, o reenvio idempotente não consome, a janela expira e colegas não são afetados',
+  );
 
   // 5. Paginação com envios no mesmo instante, e exclusão.
   await sql`insert into feedback_suggestions
@@ -236,16 +263,14 @@ try {
         requestContext: { ip: null, userAgent: 'harness', requestId: randomUUID() },
       },
     },
-    (tx) =>
-      createFeedbackSuggestion(tx, {
-        id: legacyId,
-        clinicId: beta.clinicId,
-        userId: davi,
-        ...old.content,
-        browser: null,
-        platform: null,
-        appVersion: null,
-      }),
+    // O relato legado já existe (gravado pela versão anterior); aqui só a entrada do cache dele.
+    async () => {
+      await sql`insert into feedback_suggestions
+          (id, clinic_id, user_id, title, description, category, priority)
+        values (${legacyId}::uuid, ${beta.clinicId}::uuid, ${davi}::uuid, ${old.content.title},
+          ${old.content.description}, ${old.content.category}, ${old.content.priority})`;
+      return { id: legacyId, status: 'received' as const };
+    },
   );
   await sql`update idempotency_keys set created_at = now() - interval '3 days',
     expires_at = now() - interval '2 days' where key = ${legacyKey}`;
@@ -274,6 +299,273 @@ try {
   assert.deepEqual((await listOwnFeedbackSuggestions(alfa.clinicId, ana)).items, []);
   assert.deepEqual(await findPreviousSubmission(first), { kind: 'removed' });
   pass('registro excluído some do histórico e não é recriado pela repetição');
+
+  // 7. Privilégios efetivos: tabela, coluna, função e associação de papéis (catálogo).
+  const [grants] = await sql`select
+    has_table_privilege('authenticated', 'public.feedback_suggestions', 'INSERT') sug_insert,
+    has_table_privilege('authenticated', 'public.feedback_suggestions', 'UPDATE') sug_update,
+    has_table_privilege('authenticated', 'public.feedback_suggestions', 'DELETE') sug_delete,
+    has_table_privilege('authenticated', 'public.feedback_history', 'INSERT') his_insert,
+    has_table_privilege('authenticated', 'public.feedback_history', 'UPDATE') his_update,
+    has_column_privilege('authenticated', 'public.feedback_suggestions', 'admin_notes', 'SELECT') admin_notes,
+    has_column_privilege('authenticated', 'public.feedback_suggestions', 'description', 'SELECT') description,
+    has_column_privilege('authenticated', 'public.feedback_suggestions', 'browser', 'SELECT') browser,
+    has_column_privilege('authenticated', 'public.feedback_history', 'note', 'SELECT') note,
+    has_column_privilege('authenticated', 'public.feedback_history', 'changed_by', 'SELECT') changed_by,
+    has_column_privilege('qoro_runtime', 'public.feedback_suggestions', 'admin_notes', 'SELECT') runtime_notes,
+    has_table_privilege('qoro_runtime', 'public.feedback_suggestions', 'INSERT') runtime_insert,
+    has_table_privilege('anon', 'public.feedback_suggestions', 'SELECT') anon_select,
+    has_column_privilege('anon', 'public.feedback_suggestions', 'title', 'SELECT') anon_title,
+    has_column_privilege('authenticated', 'public.feedback_suggestions', 'title', 'SELECT') own_title,
+    has_column_privilege('authenticated', 'public.feedback_history', 'to_status', 'SELECT') own_status`;
+  assert.deepEqual(
+    { ...grants },
+    {
+      sug_insert: false,
+      sug_update: false,
+      sug_delete: false,
+      his_insert: false,
+      his_update: false,
+      admin_notes: false,
+      description: false,
+      browser: false,
+      note: false,
+      changed_by: false,
+      runtime_notes: false,
+      runtime_insert: false,
+      anon_select: false,
+      anon_title: false,
+      own_title: true,
+      own_status: true,
+    },
+  );
+  const [command] = await sql`select r.rolcanlogin, r.rolbypassrls, r.rolsuper,
+      (select count(*)::int from pg_auth_members m where m.roleid = r.oid) members,
+      pg_has_role('authenticated', 'feedback_command', 'MEMBER') authenticated_member,
+      pg_has_role('anon', 'feedback_command', 'MEMBER') anon_member,
+      pg_has_role('qoro_runtime', 'feedback_command', 'MEMBER') runtime_member
+    from pg_roles r where r.rolname = 'feedback_command'`;
+  assert.deepEqual(
+    { ...command },
+    {
+      rolcanlogin: false,
+      rolbypassrls: false,
+      rolsuper: false,
+      members: 0,
+      authenticated_member: false,
+      anon_member: false,
+      runtime_member: false,
+    },
+  );
+  const functions = await sql`select p.proname, pg_get_userbyid(p.proowner) owner, p.prosecdef,
+      p.proconfig, has_function_privilege('anon', p.oid, 'EXECUTE') anon,
+      has_function_privilege('authenticated', p.oid, 'EXECUTE') authenticated,
+      exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0) public_grant
+    from pg_proc p where p.proname in ('feedback_submit', 'feedback_submission_state',
+      'feedback_protocol', 'feedback_rate_limit') order by p.proname`;
+  assert.deepEqual(
+    functions.map((f) => [
+      f.proname,
+      f.owner === 'feedback_command',
+      f.prosecdef,
+      f.anon,
+      f.authenticated,
+      f.public_grant,
+    ]),
+    [
+      ['feedback_protocol', false, false, false, false, false],
+      ['feedback_rate_limit', false, false, false, false, false],
+      ['feedback_submission_state', true, true, false, true, false],
+      ['feedback_submit', true, true, false, true, false],
+    ],
+  );
+  assert.ok(
+    functions.every((f) => (f.proconfig as string[]).includes('search_path=public, pg_temp')),
+  );
+  pass(
+    'catálogo: autor só lê colunas do resumo, sem INSERT/UPDATE/DELETE; comando sem login, sem bypass e sem membros',
+  );
+
+  // 8. Tentativas diretas pelo papel público, na sessão normal: recusadas, sem linha nova.
+  const before = await sql`select (select count(*)::int from feedback_suggestions) s,
+    (select count(*)::int from feedback_history) h`;
+  const direct = {
+    adminNotes: await sqlState(() =>
+      asAuthor(alfa.clinicId, ana, dsql`select admin_notes from feedback_suggestions`),
+    ),
+    description: await sqlState(() =>
+      asAuthor(alfa.clinicId, ana, dsql`select description from feedback_suggestions`),
+    ),
+    note: await sqlState(() =>
+      asAuthor(alfa.clinicId, ana, dsql`select note from feedback_history`),
+    ),
+    changedBy: await sqlState(() =>
+      asAuthor(alfa.clinicId, ana, dsql`select changed_by from feedback_history`),
+    ),
+    insertSuggestion: await sqlState(() =>
+      asAuthor(
+        alfa.clinicId,
+        ana,
+        dsql`insert into feedback_suggestions (clinic_id, user_id, title, description, category, priority, status)
+          values (${alfa.clinicId}::uuid, ${ana}::uuid, 'Direto', 'Inserção direta fictícia.', 'bug', 'low', 'completed')`,
+      ),
+    ),
+    insertHistory: await sqlState(() =>
+      asAuthor(
+        alfa.clinicId,
+        ana,
+        dsql`insert into feedback_history (clinic_id, feedback_id, action, to_status, changed_by)
+          values (${alfa.clinicId}::uuid, ${colleagueSent.id}::uuid, 'status_changed', 'completed', ${ana}::uuid)`,
+      ),
+    ),
+    update: await sqlState(() =>
+      asAuthor(alfa.clinicId, ana, dsql`update feedback_suggestions set status = 'completed'`),
+    ),
+  };
+  assert.deepEqual(direct, {
+    adminNotes: '42501',
+    description: '42501',
+    note: '42501',
+    changedBy: '42501',
+    insertSuggestion: '42501',
+    insertHistory: '42501',
+    update: '42501',
+  });
+  const after = await sql`select (select count(*)::int from feedback_suggestions) s,
+    (select count(*)::int from feedback_history) h`;
+  assert.deepEqual({ ...after[0] }, { ...before[0] });
+  pass(
+    'leitura de nota, descrição e ator, e escrita direta nas duas tabelas: recusadas sem criar linha',
+  );
+
+  // 9. Leitura direta permitida: só o próprio resumo e as transições públicas.
+  const ownRows = await asAuthor(
+    alfa.clinicId,
+    bia,
+    dsql`select id, title, status from feedback_suggestions`,
+  );
+  assert.ok(ownRows.every((row) => row.id !== protocol));
+  assert.ok(ownRows.some((row) => row.id === colleagueSent.id));
+  const otherClinicRows = await asAuthor(
+    beta.clinicId,
+    davi,
+    dsql`select id from feedback_suggestions where id = ${colleagueSent.id}::uuid`,
+  );
+  assert.equal(otherClinicRows.length, 0);
+  await dbAdmin.execute(
+    dsql`update feedback_suggestions set deleted_at = null where id = ${protocol}::uuid`,
+  );
+  const publicTrail = await asAuthor(
+    alfa.clinicId,
+    ana,
+    dsql`select action, from_status, to_status from feedback_history
+      where feedback_id = ${protocol}::uuid order by created_at`,
+  );
+  assert.deepEqual(
+    publicTrail.map((row) => [row.action, row.from_status, row.to_status]),
+    [
+      ['created', null, 'received'],
+      ['status_changed', 'received', 'planned'],
+    ],
+  );
+  await dbAdmin.execute(
+    dsql`update feedback_suggestions set deleted_at = now() where id = ${protocol}::uuid`,
+  );
+  const deletedDirect = await asAuthor(
+    alfa.clinicId,
+    ana,
+    dsql`select (select count(*)::int from feedback_suggestions where id = ${protocol}::uuid) s,
+      (select count(*)::int from feedback_history where feedback_id = ${protocol}::uuid) h`,
+  );
+  assert.deepEqual({ ...deletedDirect[0] }, { s: 0, h: 0 });
+  pass(
+    'consulta direta: colega e outra clínica não aparecem; nota sem transição e excluídos ficam ocultos',
+  );
+
+  // 10. Triagem administrativa (conexão administrativa, como a fila e a ação): nota e ator preservados.
+  const triage = await dbAdmin.execute<{ admin_notes: string; note: string; changed_by: string }>(
+    dsql`select s.admin_notes, h.note, h.changed_by::text changed_by
+      from feedback_suggestions s join feedback_history h on h.feedback_id = s.id
+      where s.id = ${protocol}::uuid and h.action = 'note_added'`,
+  );
+  assert.deepEqual(
+    triage.map((row) => ({ ...row })),
+    [{ admin_notes: 'NOTA INTERNA', note: 'NOTA INTERNA', changed_by: davi }],
+  );
+  await dbAdmin.execute(
+    dsql`update feedback_suggestions set status = 'in_development' where id = ${colleagueSent.id}::uuid`,
+  );
+  pass(
+    'a triagem segue lendo nota e autor da transição e mudando situação pela conexão administrativa',
+  );
+
+  // 11. O comando só age com a sessão confiável e só com dados válidos.
+  const commandArgs = (title: string) =>
+    dsql`select * from public.feedback_submit(${randomUUID()}::uuid, ${title}, 'Descrição fictícia.',
+      'bug'::feedback_category, 'low'::feedback_priority, null, null, null)`;
+  const noSession = await sqlState(() =>
+    sql.begin(async (tx) => {
+      await tx`set local role authenticated`;
+      await tx.unsafe(`select * from public.feedback_submit('${randomUUID()}'::uuid, 'Sem sessão',
+        'Descrição fictícia.', 'bug', 'low', null, null, null)`);
+    }),
+  );
+  const asAnon = await sqlState(() =>
+    sql.begin(async (tx) => {
+      await tx`set local role anon`;
+      await tx.unsafe(
+        `select public.feedback_submission_state(gen_random_uuid(), 'a', 'b', 'bug', 'low')`,
+      );
+    }),
+  );
+  const invalid = {
+    short: await sqlState(() => asAuthor(beta.clinicId, davi, commandArgs('abc'))),
+    untrimmed: await sqlState(() =>
+      asAuthor(beta.clinicId, davi, commandArgs(' Título com espaço ')),
+    ),
+  };
+  assert.deepEqual(
+    { noSession, asAnon, ...invalid },
+    {
+      noSession: '42501',
+      asAnon: '42501',
+      short: '22023',
+      untrimmed: '22023',
+    },
+  );
+  pass(
+    'sem a sessão de withTenant o comando recusa; anon não executa; dado fora do formulário é recusado',
+  );
+
+  // 12. Mesmo protocolo no banco e na aplicação, inclusive com a chave em maiúsculas.
+  for (const one of [first, colleague, otherClinic]) {
+    const upper = { ...one, clientKey: one.clientKey.toUpperCase() };
+    const [row] =
+      await sql`select public.feedback_protocol(${one.clinicId}::uuid, ${one.userId}::uuid,
+      ${upper.clientKey}::uuid)::text p`;
+    assert.equal(row!.p, feedbackProtocol(upper));
+  }
+  pass('feedback_protocol no banco coincide com feedbackProtocol');
+
+  // 13. Falha entre o relato e o evento desfaz os dois, a auditoria e a chave idempotente.
+  await sql.unsafe(`create function pg_temp_fail_history() returns trigger language plpgsql as $f$
+    begin raise exception 'falha simulada'; end $f$`);
+  await sql.unsafe(`create trigger feedback_history_fail before insert on public.feedback_history
+    for each row execute function pg_temp_fail_history()`);
+  const doomed = attempt(beta.clinicId, davi);
+  const failed = await sqlState(() => send(doomed));
+  await sql.unsafe(`drop trigger feedback_history_fail on public.feedback_history;
+    drop function pg_temp_fail_history()`);
+  const [leftovers] = await sql`select
+    (select count(*)::int from feedback_suggestions where id = ${feedbackProtocol(doomed)}::uuid) s,
+    (select count(*)::int from audit_events where after->>'id' = ${feedbackProtocol(doomed)}) audit,
+    (select count(*)::int from idempotency_keys where key = ${feedbackIdempotencyKey(doomed)}) idem`;
+  assert.notEqual(failed, 'aceito');
+  assert.deepEqual({ ...leftovers }, { s: 0, audit: 0, idem: 0 });
+  assert.deepEqual(await findPreviousSubmission(doomed), { kind: 'none' });
+  pass(
+    'falha simulada no evento desfaz relato, auditoria e chave: a repetição volta a ser envio novo',
+  );
 
   console.log(`\n${passed} provas aprovadas`);
 } catch (error) {
