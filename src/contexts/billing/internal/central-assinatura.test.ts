@@ -65,6 +65,7 @@ const asaas: Binding = {
   cancellationConfirmed: false,
   underReview: false,
   checkedNotice: false,
+  notices: [],
 };
 const abacate: Binding = {
   ...asaas,
@@ -211,7 +212,7 @@ describe('lerCentral com fatos sintéticos e relógio fixo', () => {
     expect(r.obrigacao).toBeNull();
   });
   it.each([
-    [null, 'vinculo_incompleto'],
+    [undefined, 'vinculo_incompleto'],
     [{ ...asaas, customer: 'outro' }, 'origem_divergente'],
     [{ ...asaas, generation }, 'origem_divergente'],
     [abacate, 'origem_divergente'],
@@ -232,6 +233,85 @@ describe('lerCentral com fatos sintéticos e relógio fixo', () => {
     const r = await ler();
     expect(r.contrato.preco).toBeNull();
     expect(r.acoes[0]?.motivo).toBe('preco_indisponivel');
+  });
+  it.each([
+    ['active', 'consultar_planos_asaas'],
+    ['past_due', 'consultar_gestao'],
+    ['cancelled', 'consultar_reativacao_asaas'],
+  ] as const)(
+    'preserva a consulta local do Asaas legado em %s e a obrigação única fora do histórico',
+    async (status, codigo) => {
+      const unpaid = { ...mensalidade, status: 'overdue' as const, paidAt: null, id: generation };
+      fatos({ status }, status === 'past_due' ? [unpaid] : [], Array(12).fill(mensalidade));
+      binding.mockResolvedValue(null);
+      const r = await ler();
+      expect(r.origem).toEqual({ provedor: 'asaas', ambiente: null, geracao: null });
+      expect(r.acoes[0]).toMatchObject({
+        codigo,
+        elegivel: true,
+        destino: '/configuracoes/assinatura',
+      });
+      expect(r.obrigacao?.id ?? null).toBe(status === 'past_due' ? generation : null);
+      expect(
+        r.acoes
+          .filter((a) => a.codigo === 'trocar_cartao' || a.codigo === 'regularizar_fatura')
+          .every((a) => !a.elegivel),
+      ).toBe(true);
+      expect(overview).not.toHaveBeenCalled();
+    },
+  );
+  it('legado sem cliente válido e registro privado divergente não autorizam atalho nem obrigação', async () => {
+    const unpaid = { ...mensalidade, status: 'overdue' as const, paidAt: null };
+    binding.mockResolvedValue(null);
+    fatos({ localCustomer: ' ' }, [unpaid]);
+    expect(await ler()).toMatchObject({
+      origem: null,
+      motivoOrigem: 'vinculo_incompleto',
+      obrigacao: null,
+    });
+    fatos({}, [unpaid]);
+    binding.mockResolvedValue({ ...asaas, remoteSubscription: 'sub_outra' });
+    const r = await ler();
+    expect(r).toMatchObject({ origem: null, motivoOrigem: 'origem_divergente', obrigacao: null });
+    expect(r.acoes.every((a) => !a.elegivel)).toBe(true);
+  });
+  it('trata cancelamento agendado, sobra e múltiplas faturas no legado sem vínculo', async () => {
+    const unpaid = { ...mensalidade, status: 'overdue' as const, paidAt: null };
+    binding.mockResolvedValue(null);
+    fatos({ pendingKind: 'cancellation', pendingAt: fim });
+    expect((await ler()).acoes[0]?.codigo).toBe('consultar_cancelamento_asaas');
+    fatos({ status: 'cancelled' }, [unpaid]);
+    expect((await ler()).acoes[0]?.motivo).toBe('revisao_financeira');
+    fatos({ status: 'past_due' }, [unpaid, { ...unpaid, id: generation }]);
+    expect((await ler()).obrigacao).toBeNull();
+  });
+  it('atribui notificações anteriores à geração de origem sem afetar direito, obrigação ou fatura', async () => {
+    abacatePago(
+      {
+        generation,
+        notices: [
+          {
+            id: beta,
+            generation: id,
+            registradoEm: agora().toISOString(),
+            fato: 'aviso_disputa',
+            debitoCentavos: null,
+          },
+        ],
+      },
+      { contractId: generation },
+    );
+    fatos({ provider: 'abacatepay', localSubscription: null }, [], [mensalidade]);
+    const r = await ler();
+    expect(r.ocorrenciasFinanceiras[0]).toMatchObject({
+      fato: 'aviso_disputa',
+      geracao: 'anterior',
+      debitoCentavos: null,
+    });
+    expect(r.historico[0]?.fato).toBe('paid');
+    expect(r.direitos.escritaClinica).toBe(true);
+    expect(r.obrigacao).toBeNull();
+    expect(r.operacaoPendente).toBeNull();
   });
   it('B1 aceita a geração inicial sem recorrência e encerra o trial no instante exato', async () => {
     abacatePago(

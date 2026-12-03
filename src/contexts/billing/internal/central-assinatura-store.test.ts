@@ -28,19 +28,39 @@ const binding = {
 
 describe('leituras de assinatura', () => {
   it('esquema privado incompleto retorna vínculo indisponível antes de consultar tabelas privadas', async () => {
-    const database = { execute: vi.fn().mockResolvedValueOnce([{ ready: false }]) };
+    const database = {
+      execute: vi.fn().mockResolvedValueOnce([{ ready: false, hasBindings: false }]),
+    };
     await expect(selectCentralBinding(database, clinicId, subscriptionId)).resolves.toBeNull();
     expect(database.execute).toHaveBeenCalledTimes(1);
   });
+  it.each([true, false])(
+    'com esquema incompleto distingue registro privado existente (%s) de legado ausente',
+    async (linked) => {
+      const database = {
+        execute: vi
+          .fn()
+          .mockResolvedValueOnce([{ ready: false, hasBindings: true }])
+          .mockResolvedValueOnce([{ linked }]),
+      };
+      expect(await selectCentralBinding(database, clinicId, subscriptionId)).toBe(
+        linked ? undefined : null,
+      );
+    },
+  );
 
   it('reconhece um aviso conferido sem atribuir a ele uma pendência e parametriza a origem', async () => {
     const database = {
       execute: vi
         .fn<(statement: SQL) => Promise<unknown>>()
-        .mockResolvedValueOnce([{ ready: true }])
-        .mockResolvedValueOnce([binding]),
+        .mockResolvedValueOnce([{ ready: true, hasBindings: true }])
+        .mockResolvedValueOnce([binding])
+        .mockResolvedValueOnce([]),
     };
-    expect(await selectCentralBinding(database, clinicId, subscriptionId)).toEqual(binding);
+    expect(await selectCentralBinding(database, clinicId, subscriptionId)).toEqual({
+      ...binding,
+      notices: [],
+    });
     const queries = database.execute.mock.calls.map(([query]) => dialect.sqlToQuery(query));
     expect(queries[1]?.params).toEqual([clinicId, subscriptionId]);
     expect(queries[1]?.sql).toContain('b.clinic_id=$1::uuid AND b.subscription_id=$2::uuid');
@@ -50,7 +70,7 @@ describe('leituras de assinatura', () => {
     const database = {
       execute: vi
         .fn()
-        .mockResolvedValueOnce([{ ready: true }])
+        .mockResolvedValueOnce([{ ready: true, hasBindings: true }])
         .mockResolvedValueOnce([binding, { ...binding, account: 'outra_conta' }]),
     };
     await expect(selectCentralBinding(database, clinicId, subscriptionId)).rejects.toThrow();

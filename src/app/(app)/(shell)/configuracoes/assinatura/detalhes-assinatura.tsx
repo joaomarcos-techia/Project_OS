@@ -33,6 +33,14 @@ const statusContrato = {
   cancelled: 'Cancelado',
   trial: 'Em avaliação',
 };
+const rotulosOcorrencia = {
+  aviso_disputa: 'Notificação de disputa conferida',
+  aviso_perda_disputa: 'Notificação de perda em disputa conferida',
+  aviso_falha: 'Notificação de falha de pagamento conferida',
+  aviso_estorno: 'Notificação de estorno conferida',
+  reversao_observada: 'Reversão observada no extrato',
+  debito_estorno_confirmado: 'Débito de estorno confirmado',
+};
 
 export async function DetalhesAssinatura() {
   const central = await lerCentral();
@@ -67,6 +75,9 @@ export async function DetalhesAssinatura() {
           {central.motivoOrigem && (
             <Alert variant="warning">{motivosCentral[central.motivoOrigem]}</Alert>
           )}
+          {origem?.provedor === 'asaas' && origem.ambiente === null && (
+            <p>Contrato Asaas legado. A conta e o ambiente do provedor não estão identificados.</p>
+          )}
           <p>
             {contrato.preco
               ? brl.format(contrato.preco.centavos / 100)
@@ -100,9 +111,12 @@ export async function DetalhesAssinatura() {
             <p>O provedor confirmou o cancelamento da renovação.</p>
           )}
           {central.operacaoPendente && <p>Há uma solicitação da assinatura em acompanhamento.</p>}
-          {central.notificacaoFinanceiraConferida && (
-            <p>O histórico registra uma notificação financeira conferida para esta contratação.</p>
-          )}
+          {central.notificacaoFinanceiraConferida &&
+            !central.ocorrenciasFinanceiras.some((n) => n.geracao === 'atual') && (
+              <p>
+                O histórico registra uma notificação financeira conferida para esta contratação.
+              </p>
+            )}
           {central.meio && (
             <p>
               Meio registrado na contratação:{' '}
@@ -115,6 +129,23 @@ export async function DetalhesAssinatura() {
               : 'A assinatura permite somente leitura clínica.'}
           </p>
         </section>
+        {central.ocorrenciasFinanceiras.length > 0 && (
+          <section aria-label="Histórico de ocorrências financeiras">
+            <h2 className="text-lg font-semibold">Histórico de ocorrências financeiras</h2>
+            <ul>
+              {central.ocorrenciasFinanceiras.map((n) => (
+                <li key={n.id}>
+                  {rotulosOcorrencia[n.fato]}
+                  {n.debitoCentavos !== null && ` · ${brl.format(n.debitoCentavos / 100)}`}
+                  {' · '}
+                  {n.geracao === 'atual' ? 'Contratação atual' : 'Contratação anterior'}
+                  {' · Registro em '}
+                  {instante.format(new Date(n.registradoEm))} (Brasília)
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {obrigacao && (
           <section aria-label="Fatura em aberto">
             <h2 className="text-lg font-semibold">Fatura em aberto</h2>

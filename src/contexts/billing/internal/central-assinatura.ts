@@ -3,6 +3,7 @@ import 'server-only';
 import { PERMISSIONS } from '@/lib/auth/permissions';
 import { requireClinicId, requireUser } from '@/lib/auth/tenant-context';
 import { getAbacatePayReceiptsForInvoices } from '@/lib/payments/abacatepay/receipt-history';
+import { opaqueBillingId } from '@/lib/payments/saas/contracts';
 import { isWriteBlocked } from '@/lib/tenant-access';
 import { readCentralTenant } from './central-assinatura-store';
 import { getDeferredSubscriptionOverview, readCentralBinding } from './deferred-checkout';
@@ -93,7 +94,7 @@ function indisponivel(codigo: ActionCode, motivo: Reason): Action {
   };
 }
 
-function motivoDoVinculo(s: Contract, b: Binding | null): Reason | null {
+function motivoDoVinculo(s: Contract, b: Binding | null | undefined): Reason | null {
   if (!b) return 'vinculo_incompleto';
   if (s.provider !== b.provider) return 'origem_divergente';
   if (s.provider === 'asaas') {
@@ -208,8 +209,15 @@ export async function lerCentral(relogio: () => Date = () => new Date()) {
   const { contract: s, open } = facts;
   const now = relogio();
   const binding = await readCentralBinding(clinicId, s.id);
-  const motivo = motivoDoVinculo(s, binding);
+  // Legacy provisioning recorded both Asaas references under tenant RLS, before private accounts existed.
+  const legado =
+    binding === null &&
+    s.provider === 'asaas' &&
+    opaqueBillingId.safeParse(s.localCustomer).success &&
+    opaqueBillingId.safeParse(s.localSubscription).success;
+  const motivo = legado ? null : motivoDoVinculo(s, binding);
   const origem = motivo === null ? binding : null;
+  const asaas = legado || origem?.provider === 'asaas';
   const preco =
     s.currency === 'BRL' && s.amount !== null
       ? { centavos: toCents(s.amount), moeda: 'BRL' as const }
@@ -243,21 +251,21 @@ export async function lerCentral(relogio: () => Date = () => new Date()) {
   const historico = facts.history.map(fatura);
   // AbacatePay can reuse a local subscription across generations. A public open invoice alone cannot select one.
   const obrigacao =
-    origem?.provider === 'asaas' && s.status !== 'cancelled' && open.length === 1 && open[0]
-      ? fatura(open[0])
-      : null;
+    asaas && s.status !== 'cancelled' && open.length === 1 && open[0] ? fatura(open[0]) : null;
   let gestao: Action;
-  if (!origem) gestao = indisponivel('consultar_gestao', motivo ?? 'vinculo_incompleto');
+  if (!origem && !legado) gestao = indisponivel('consultar_gestao', motivo ?? 'vinculo_incompleto');
   else if (!preco || preco.centavos === 0)
     gestao = indisponivel('consultar_gestao', 'preco_indisponivel');
-  else if (origem.underReview) gestao = indisponivel('consultar_gestao', 'revisao_financeira');
-  else if (origem.provider === 'abacatepay') gestao = gestaoAbacate(s, origem, deferred, now);
+  else if (origem?.underReview) gestao = indisponivel('consultar_gestao', 'revisao_financeira');
+  else if (origem?.provider === 'abacatepay') gestao = gestaoAbacate(s, origem, deferred, now);
   else gestao = gestaoAsaas(s, open, now);
   return {
     estado: 'contrato' as const,
     origem: origem
       ? { provedor: origem.provider, ambiente: origem.environment, geracao: origem.generation }
-      : null,
+      : legado
+        ? { provedor: 'asaas' as const, ambiente: null, geracao: null }
+        : null,
     motivoOrigem: motivo,
     contrato: {
       plano: s.plan,
@@ -283,10 +291,21 @@ export async function lerCentral(relogio: () => Date = () => new Date()) {
     direitos: direitos(s, now),
     obrigacao,
     notificacaoFinanceiraConferida: origem?.checkedNotice === true,
+    ocorrenciasFinanceiras:
+      origem?.provider === 'abacatepay'
+        ? origem.notices.map((n) => ({
+            id: n.id,
+            fato: n.fato,
+            registradoEm: n.registradoEm,
+            geracao:
+              n.generation === origem.generation ? ('atual' as const) : ('anterior' as const),
+            debitoCentavos: n.debitoCentavos,
+          }))
+        : [],
     meio: origem?.method === 'CARD' || origem?.method === 'PIX' ? origem.method : null,
     operacaoPendente: origem?.underReview
       ? 'revisao_financeira'
-      : origem?.provider === 'asaas'
+      : asaas
         ? s.pendingKind
         : origem?.cancellationRequested && !origem.cancellationConfirmed
           ? 'cancellation'
