@@ -32,6 +32,7 @@ import {
   type ProcedureRow,
 } from './schema';
 import {
+  busyLocalSegments,
   computeSlots,
   eachLocalDayInRange,
   filterSlotsFrom,
@@ -55,6 +56,8 @@ import { waitlistOfferExpiresAt } from './waitlist-policy';
 
 const DEFAULT_TZ = 'America/Sao_Paulo';
 const DEFAULT_SLOT_MINUTES = 30;
+/** Teto do CHECK de `appointments.duration_min` (schema.ts): nenhum atendimento dura mais. */
+const MAX_APPOINTMENT_MINUTES = 480;
 
 const toIso = (v: Date | string | null | undefined): string | null =>
   v == null ? null : v instanceof Date ? v.toISOString() : v;
@@ -1058,10 +1061,14 @@ export async function getAvailableSlots(opts: GetAvailableSlotsOpts): Promise<Sl
     }));
 
     // 4. busy appointments (non-terminal) → local date + minutes.
+    // A1 (QORO-1202-07): toda ocupação que SE SOBREPÕE a [from, to), inclusive a que começou antes
+    // de `from` e ainda está em curso. O piso de início (`from` menos a duração máxima do CHECK de
+    // `appointments.duration_min`) só mantém a consulta no índice; quem decide é a sobreposição.
     const busyConds: SQL[] = [
       eq(appointments.clinicId, clinicId),
-      gte(appointments.scheduledAt, from),
+      gte(appointments.scheduledAt, new Date(from.getTime() - MAX_APPOINTMENT_MINUTES * 60_000)),
       lt(appointments.scheduledAt, to),
+      sql`${appointments.scheduledAt} + ${appointments.durationMin} * interval '1 minute' > ${from}`,
       eq(appointments.slotOccupiesInstant, true),
     ];
     if (opts.doctorId) busyConds.push(eq(appointments.doctorId, opts.doctorId));
@@ -1073,10 +1080,9 @@ export async function getAvailableSlots(opts: GetAvailableSlotsOpts): Promise<Sl
       })
       .from(appointments)
       .where(and(...busyConds));
-    const busy: LocalBusy[] = busyRows.map((b) => {
-      const { date, minutes } = localDateMinutes(b.scheduledAt as Date, timeZone);
-      return { doctorId: b.doctorId, date, startMin: minutes, endMin: minutes + b.durationMin };
-    });
+    const busy: LocalBusy[] = busyRows.flatMap((b) =>
+      busyLocalSegments(b.doctorId, b.scheduledAt as Date, b.durationMin, timeZone),
+    );
 
     // 5. holidays within the local date window.
     const fromDate = localDateMinutes(from, timeZone).date;

@@ -109,6 +109,38 @@ export function computeSlots(params: ComputeSlotsParams): LocalSlot[] {
   return out;
 }
 
+const MINUTES_PER_DAY = 1440;
+
+/**
+ * Ocupação de um atendimento como trechos por dia local (QORO-1202-07 A1). Antes, toda a duração
+ * ficava presa ao dia do início: um atendimento das 23h45 às 00h15 não bloqueava a meia-noite do
+ * dia seguinte. Agora cada dia local tocado recebe o seu trecho; o fim continua exclusivo, então um
+ * horário que começa exatamente no fim do atendimento segue livre.
+ *
+ * No mesmo dia, a conta é a de sempre (`início + duração` em minutos locais). Viradas de horário
+ * dentro do mesmo dia ficam como estavam (fora do escopo de A1).
+ */
+export function busyLocalSegments(
+  doctorId: string,
+  startAt: Date,
+  durationMin: number,
+  timeZone: string,
+): LocalBusy[] {
+  const start = localDateMinutes(startAt, timeZone);
+  const endAt = new Date(startAt.getTime() + durationMin * 60_000);
+  const end = localDateMinutes(endAt, timeZone);
+  if (end.date <= start.date) {
+    return [
+      { doctorId, date: start.date, startMin: start.minutes, endMin: start.minutes + durationMin },
+    ];
+  }
+  return eachLocalDayInRange(startAt, endAt, timeZone).flatMap(({ date }) => {
+    const startMin = date === start.date ? start.minutes : 0;
+    const endMin = date === end.date ? end.minutes : MINUTES_PER_DAY;
+    return endMin > startMin ? [{ doctorId, date, startMin, endMin }] : [];
+  });
+}
+
 /** Piso local (wall-clock da clínica) usado por `filterSlotsFrom`. */
 export interface LocalFloor {
   /** YYYY-MM-DD no fuso da clínica. */
