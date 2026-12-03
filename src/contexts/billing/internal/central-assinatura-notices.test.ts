@@ -31,7 +31,12 @@ function notice(
   kind: string,
   extra: Record<string, unknown> = {},
   store = 'account-a',
-  refs: { checkout?: string | null; payment?: string | null; received?: string } = {},
+  refs: {
+    checkout?: string | null;
+    payment?: string | null;
+    received?: string;
+    recorded?: string;
+  } = {},
 ) {
   const id = randomUUID();
   const event = randomUUID();
@@ -64,7 +69,7 @@ function notice(
     id,
     clinic,
     'subscription.financial.notification_checked',
-    refs.received ?? '2026-12-01T12:00:00Z',
+    refs.recorded ?? refs.received ?? '2026-12-01T12:00:00Z',
     JSON.stringify(payload),
   );
   return id;
@@ -159,6 +164,87 @@ const verified = (amount: number) => ({
 });
 const readAlfa = (hasStatements = true) =>
   selectCentralNotices(gateway, alfa, a, account, hasStatements);
+
+const firstCheck = { received: '2026-12-01T14:00:00Z', recorded: '2026-12-01T14:00:08Z' };
+const nextCheck = { received: '2026-12-01T14:01:30Z', recorded: '2026-12-01T14:01:50Z' };
+const refundCheck = (amount: number, times: typeof firstCheck) =>
+  notice(alfa, a, 'subs_original', 'checkout.refunded', verified(amount), 'account-a', times);
+
+describe('extrato disponível no instante da conferência', () => {
+  it('preserva o primeiro parcial quando o segundo entra depois e só o confirma na próxima conferência', async () => {
+    refundCheck(3000, firstCheck);
+    statement('tran_parcial_um', [3000], { at: '2026-12-01T13:59:58Z' });
+    const first = await readAlfa();
+    expect(first.map((n) => n.debitoCentavos)).toEqual([3000]);
+
+    statement('tran_parcial_dois', [3000], { at: '2026-12-01T14:00:36Z' });
+    expect(await readAlfa()).toEqual(first);
+    refundCheck(6000, nextCheck);
+    const both = await readAlfa();
+    expect(both.map((n) => [n.fato, n.debitoCentavos])).toEqual([
+      ['debito_estorno_confirmado', 3000],
+      ['debito_estorno_confirmado', 3000],
+    ]);
+    expect(new Set(both.map((n) => n.id)).size).toBe(2);
+    expect(both.map((n) => n.id)).toContain(first[0]?.id);
+    refundCheck(6000, nextCheck);
+    expect(await readAlfa()).toEqual(both);
+  });
+
+  it('concilia conferências recebidas ou persistidas fora de ordem', async () => {
+    refundCheck(6000, { received: firstCheck.received, recorded: nextCheck.recorded });
+    refundCheck(3000, { received: '2026-12-01T14:00:04Z', recorded: firstCheck.recorded });
+    statement('tran_segundo', [3000], { at: '2026-12-01T14:00:36Z' });
+    statement('tran_primeiro', [3000], { at: firstCheck.recorded });
+    expect((await readAlfa()).map((n) => n.debitoCentavos)).toEqual([3000, 3000]);
+  });
+
+  it('distingue lançamentos separados por um microssegundo no mesmo milissegundo da conferência', async () => {
+    const checked = '2026-12-01T14:00:08.123456Z';
+    refundCheck(3000, { ...firstCheck, recorded: checked });
+    statement('tran_no_corte', [3000], { at: checked });
+    statement('tran_apos_corte', [3000], { at: '2026-12-01T14:00:08.123457Z' });
+    expect((await readAlfa()).map((n) => n.debitoCentavos)).toEqual([3000]);
+    refundCheck(6000, nextCheck);
+    expect((await readAlfa()).map((n) => n.debitoCentavos)).toEqual([3000, 3000]);
+  });
+
+  it('preserva a conferência de zero anterior ao primeiro débito', async () => {
+    notice(
+      alfa,
+      a,
+      'subs_original',
+      'checkout.refunded',
+      {
+        evidenceLevel: 'status_only',
+        refundDebitMinor: 0,
+      },
+      'account-a',
+      firstCheck,
+    );
+    statement('tran_posterior', [3000], { at: '2026-12-01T14:00:08.001Z' });
+    refundCheck(3000, nextCheck);
+    expect((await readAlfa()).map((n) => n.debitoCentavos)).toEqual([3000]);
+  });
+
+  it('mantém o fim da janela do provedor exclusivo mesmo se a conferência terminar depois', async () => {
+    refundCheck(3000, { ...firstCheck, recorded: nextCheck.recorded });
+    statement('tran_antes', [3000], { at: '2026-12-01T14:00:59.999Z' });
+    statement('tran_no_fim', [3000], { at: '2026-12-01T14:01:00Z' });
+    expect((await readAlfa()).map((n) => n.debitoCentavos)).toEqual([3000]);
+  });
+
+  it('mantém revisão se um item retrodatado torna a conferência antiga impossível de reconstruir', async () => {
+    statement('tran_original', [3000], { at: '2026-12-01T13:59:58Z' });
+    refundCheck(3000, firstCheck);
+    expect((await readAlfa()).map((n) => n.debitoCentavos)).toEqual([3000]);
+    statement('tran_atrasado', [3000], { at: '2026-12-01T14:00:07Z' });
+    refundCheck(6000, nextCheck);
+    expect(await readAlfa()).toEqual([
+      expect.objectContaining({ fato: 'estorno_em_revisao', debitoCentavos: null }),
+    ]);
+  });
+});
 
 describe('identidade econômica dos ajustes', () => {
   it('duas entregas do mesmo pagamento exigem o lançamento para mostrar um débito', async () => {

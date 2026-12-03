@@ -27,11 +27,21 @@ const cachedAdjustment = z.object({
     .max(20),
 }) satisfies z.ZodType<RefundStatement>;
 
+// PostgreSQL retains microseconds. Keep the fraction that the driver's Date cannot represent.
+const microsecondsWithinMillisecond = z
+  .string()
+  .optional()
+  .transform((timestamp) => {
+    const digits = timestamp?.match(/:\d{2}\.\d{3}(\d{1,3})/u)?.[1] ?? '';
+    return Number(digits.padEnd(3, '0'));
+  });
+
 export const centralNoticeSchema = z.object({
   id: z.uuid(),
   generation: z.uuid(),
   groupId: z.uuid(),
   recordedAt: z.coerce.date(),
+  recordedMicros: microsecondsWithinMillisecond,
   receivedAt: z.coerce.date(),
   customer: z.string(),
   checkout: z.string().nullable(),
@@ -55,6 +65,7 @@ export const centralStatementSchema = z
     customer: z.string(),
     statementId: z.string(),
     at: z.coerce.date(),
+    statementMicros: microsecondsWithinMillisecond,
     conflict: z.coerce.number(),
     body: z.string(),
   })
@@ -113,10 +124,14 @@ const notificationLabels = {
 } as const;
 const verifiedCents = /^(0|[1-9]\d{0,11})$/u;
 
-// The financial readback covers the checkout from 31 days before receipt to one minute after it.
-function inReadbackWindow(at: Date, received: Date) {
-  const delta = at.getTime() - received.getTime();
-  return delta >= -31 * 86_400_000 && delta < 60_000;
+function inReadbackWindow({ at, statementMicros }: CentralStatement, notice: CentralNotice) {
+  const time = at.getTime();
+  const delta = time - notice.receivedAt.getTime();
+  const checked = notice.recordedAt.getTime();
+  // A later scan can add entries inside the provider window but created after this check.
+  const existedAtCheck =
+    time === checked ? statementMicros <= notice.recordedMicros : time < checked;
+  return delta >= -31 * 86_400_000 && delta < 60_000 && existedAtCheck;
 }
 
 function review(notice: CentralNotice, reversal = false) {
@@ -134,7 +149,7 @@ function reconcileObservation(
 ): StatementFacts | null {
   const isDebit = n.evidence === 'refund_debit_verified';
   const isReversal = n.reversal === 'true';
-  const relevant = statements.filter((s) => inReadbackWindow(s.at, n.receivedAt));
+  const relevant = statements.filter((s) => inReadbackWindow(s, n));
   const pieces: StatementFacts = new Map();
   if (n.evidence === 'subscription_status_only' && n.debit === null && n.reversal === 'false')
     return pieces;

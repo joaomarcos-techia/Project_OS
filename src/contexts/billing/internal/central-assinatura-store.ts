@@ -182,7 +182,8 @@ export async function selectCentralNotices(
       FROM notices WHERE revision=1 OR "eventType"='checkout.refunded'
     ), recent AS (
       SELECT "groupId" FROM scoped GROUP BY "groupId" ORDER BY max("recordedAt") DESC,"groupId" DESC LIMIT 12
-    ) SELECT s.id,s.generation,s."groupId",s."recordedAt",s."receivedAt",s."eventType",s.evidence,
+    ) SELECT s.id,s.generation,s."groupId",s."recordedAt",CAST(s."recordedAt" AS text) AS "recordedMicros",
+        s."receivedAt",s."eventType",s.evidence,
         s.debit,s.reversal,s.customer,s.checkout,s.payment FROM scoped s JOIN recent r ON r."groupId"=s."groupId"
       ORDER BY s."recordedAt" DESC,s.id DESC
   `),
@@ -238,7 +239,7 @@ export async function selectCentralNotices(
       JOIN ownership o ON o.account_id=i.account_id AND o.checkout=i.checkout_id AND o.matches=1
       WHERE i.purpose='adjustments' AND o.customer IS NOT NULL
         AND o.clinic_id=${clinicId} AND o.subscription_id=${subscriptionId}
-    ) SELECT checkout,generation,customer,"statementId",at,conflict,body FROM scoped
+    ) SELECT checkout,generation,customer,"statementId",at,CAST(at AS text) AS "statementMicros",conflict,body FROM scoped
   `),
   );
   return projectCentralNotices(rows, statements, binding.account);
