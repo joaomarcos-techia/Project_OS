@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 
+import { isYmd } from '@/lib/datetime/clinic-calendar';
 import { CNPJ_INVALID_MESSAGE, parseOptionalCnpj } from '@/lib/validation/cnpj';
 
 import type { CommercialPaymentMethod } from './commercial-method';
@@ -193,10 +194,8 @@ export const CreateLancamentoSchema = z.object({
   tipo: z.enum(['receber', 'pagar']),
   descricao: z.string().trim().min(1, 'descrição obrigatória').max(200),
   valor: money,
-  dueDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, 'data inválida (YYYY-MM-DD)')
-    .optional(),
+  // Data civil existente: só o formato deixava passar 2026-04-31 e 2026-02-29 até o insert.
+  dueDate: z.string().refine(isYmd, 'data inválida (YYYY-MM-DD)').optional(),
   patientId: uuid.nullable().optional(),
   supplierId: uuid.nullable().optional(),
   unitId: uuid.nullable().optional(),
