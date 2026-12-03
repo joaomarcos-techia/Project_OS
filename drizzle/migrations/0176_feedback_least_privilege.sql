@@ -27,6 +27,9 @@
 -- papel novo existem só durante a troca de dono e saem na mesma transação; a conferência final no
 -- catálogo aborta tudo se sobrar CREATE, execução para PUBLIC/anon ou alguém capaz de assumir o
 -- papel. Se PUBLIC tiver CREATE no schema public do alvo, a migration aborta de propósito.
+-- Vínculos aceitos no fim: nenhum (superusuário aplicando) ou só o ADMIN automático do criador no
+-- PostgreSQL 16+, sem SET/INHERIT; com `createrole_self_grant` não vazio, a migration aborta.
+-- `feedback_command` já existente é recusado (não é estado suportado; ver o bloco do papel).
 -- Pré-voo do Orion antes de DEV: provar que o login do gateway público não assume
 -- `feedback_command` e não grava `app.current_*`, e conferir no alvo os pré-requisitos acima.
 -- Esta migration não foi aplicada em DEV nem em produção.
@@ -47,25 +50,24 @@
 
 -- ── Papel do comando ────────────────────────────────────────────────────────
 -- Sem ALTER ROLE: no PostgreSQL 16/17 ele exige BYPASSRLS (e CREATEDB) de quem aplica mesmo para
--- valores falsos já vigentes. O papel nasce com os atributos seguros; um papel já existente só é
--- conferido no catálogo, e a migration aborta se ele não cumprir o contrato.
+-- valores falsos já vigentes. O papel nasce aqui, com os atributos seguros.
+-- Papel PREEXISTENTE não é estado suportado: nenhuma migration anterior cria `feedback_command` e
+-- esta roda numa transação só (uma falha não deixa o papel). Um papel prévio veio de fora da cadeia,
+-- com vínculos, ADMIN de terceiros, grants e objetos que a 0176 não audita; a migration recusa e nada
+-- muda. Remover ou investigar esse papel é decisão de quem opera o ambiente, fora desta migration.
 DO $$
-DECLARE
-  v_role record;
 BEGIN
   IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
      AND NOT has_schema_privilege(current_user, 'public', 'CREATE WITH GRANT OPTION') THEN
     RAISE EXCEPTION '0176: quem aplica precisa poder conceder USAGE/CREATE no schema public (dono do banco ou do schema).'
       USING ERRCODE = '42501';
   END IF;
-  SELECT * INTO v_role FROM pg_roles WHERE rolname = 'feedback_command';
-  IF NOT FOUND THEN
-    CREATE ROLE feedback_command NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
-  ELSIF v_role.rolcanlogin OR v_role.rolsuper OR v_role.rolcreatedb OR v_role.rolcreaterole
-        OR v_role.rolinherit OR v_role.rolreplication OR v_role.rolbypassrls THEN
-    RAISE EXCEPTION '0176: o papel feedback_command já existe com atributos fora do contrato (login, superusuário, createdb, createrole, inherit, replication ou bypassrls).'
-      USING ERRCODE = '42501';
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'feedback_command') THEN
+    RAISE EXCEPTION '0176: o papel feedback_command já existe fora da cadeia de migrations; nada foi alterado.'
+      USING ERRCODE = '42501',
+            HINT = 'O papel só nasce na 0176. Confira vínculos, ADMIN, grants e objetos dele e decida fora da migration.';
   END IF;
+  CREATE ROLE feedback_command NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 END $$;
 --> statement-breakpoint
 GRANT USAGE ON SCHEMA public TO feedback_command;
@@ -367,6 +369,9 @@ DECLARE
   v_protocol regprocedure := 'public.feedback_protocol(uuid, uuid, uuid)';
   v_limit regprocedure := 'public.feedback_rate_limit()';
   v_bad text;
+  v_expected integer;
+  v_total integer;
+  v_ok integer;
 BEGIN
   IF (SELECT count(*) FROM pg_proc WHERE oid IN (v_state, v_submit)
         AND proowner = 'feedback_command'::regrole AND prosecdef) <> 2 THEN
@@ -379,16 +384,27 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_auth_members WHERE member = 'feedback_command'::regrole) THEN
     RAISE EXCEPTION '0176: feedback_command não pode ser membro de outro papel.' USING ERRCODE = '42501';
   END IF;
-  -- Ninguém assume nem herda o papel do comando.
-  IF current_setting('server_version_num')::integer >= 160000 THEN
-    EXECUTE 'SELECT string_agg(member::regrole::text, '', '') FROM pg_auth_members
-      WHERE roleid = ''feedback_command''::regrole AND (set_option OR inherit_option)' INTO v_bad;
-  ELSE
-    SELECT string_agg(member::regrole::text, ', ') INTO v_bad
-      FROM pg_auth_members WHERE roleid = 'feedback_command'::regrole;
+  -- Vínculos com o papel do comando: exatamente o contrato, por beneficiário, concedente e opções.
+  --   superusuário aplicando (ou PostgreSQL 15): nenhum vínculo;
+  --   sem superusuário no PostgreSQL 16+: só o ADMIN automático do criador, concedido pelo
+  --   superusuário de bootstrap (oid 10), sem SET e sem INHERIT. O SET temporário da troca já saiu.
+  v_expected := CASE
+    WHEN (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
+         OR current_setting('server_version_num')::integer < 160000 THEN 0
+    ELSE 1 END;
+  SELECT count(*), string_agg(format('%s por %s (admin=%s)', member::regrole, grantor::regrole, admin_option), ', ')
+    INTO v_total, v_bad
+    FROM pg_auth_members WHERE roleid = 'feedback_command'::regrole;
+  v_ok := 0;
+  IF v_expected = 1 THEN
+    EXECUTE 'SELECT count(*) FROM pg_auth_members
+      WHERE roleid = ''feedback_command''::regrole AND member = $1::regrole AND grantor = 10
+        AND admin_option AND NOT set_option AND NOT inherit_option'
+      INTO v_ok USING current_user::text;
   END IF;
-  IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '0176: papéis podem assumir feedback_command: %', v_bad USING ERRCODE = '42501';
+  IF v_total <> v_expected OR v_ok <> v_expected THEN
+    RAISE EXCEPTION '0176: vínculos de feedback_command fora do contrato (esperado %): %', v_expected, coalesce(v_bad, 'nenhum')
+      USING ERRCODE = '42501';
   END IF;
   -- Nenhuma execução para PUBLIC nem anon; authenticated só no envio e na repetição.
   IF EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a

@@ -5,10 +5,14 @@
  * sem BYPASSRLS nem CREATEDB, dono do banco (logo, do schema public) e das tabelas que a 0176 altera.
  * Depois confere no catálogo dono, ACLs de schema e funções, vínculos de papel e ledger.
  *
- * Controle: `FEEDBACK_0176_SQL=<arquivo>` troca o corpo da 0176 (ex.: a de ff09be44) e
- * `FEEDBACK_0176_EXPECT=fail` exige a recusa, com o catálogo e o ledger intactos depois dela.
+ * Modos (`FEEDBACK_0176_MODE`), um cluster por rodada:
+ *   corrigido              a 0176 da árvore aplica e passa a conferência completa do catálogo;
+ *   controle               `FEEDBACK_0176_SQL=<arquivo>` (a 0176 de ff09be44): recusa ESPECÍFICA do
+ *                          `ALTER ROLE feedback_command` (42501, atributo BYPASSRLS/CREATEDB), sem resto;
+ *   preexistente:<caso>    `feedback_command` criado antes da 0176 (compativel, sem-autoridade,
+ *                          atributo-proibido, admin-adicional): recusa explícita da 0176 (42501), sem resto.
  * Dados fictícios. Não toca DEV nem produção. Uso:
- *   TSX_TSCONFIG_PATH=tsconfig.scripts.json node --import tsx scripts/security/feedback-migrator-role-db.ts
+ *   FEEDBACK_0176_MODE=corrigido TSX_TSCONFIG_PATH=tsconfig.scripts.json node --import tsx scripts/security/feedback-migrator-role-db.ts
  */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
@@ -26,7 +30,21 @@ import { connectScratch, readMigrations, startScratchSchema } from './scratch-sc
 const TAG = '0176_feedback_least_privilege';
 const MIGRATOR = 'qoro_migrator';
 const override = process.env.FEEDBACK_0176_SQL;
-const expectFailure = process.env.FEEDBACK_0176_EXPECT === 'fail';
+const MODE = process.env.FEEDBACK_0176_MODE ?? 'corrigido';
+const PREEXISTING = [
+  'compativel',
+  'sem-autoridade',
+  'atributo-proibido',
+  'admin-adicional',
+] as const;
+const preexisting = MODE.startsWith('preexistente:') ? MODE.slice('preexistente:'.length) : null;
+assert.ok(
+  MODE === 'corrigido' ||
+    (MODE === 'controle' && override) ||
+    (preexisting !== null && (PREEXISTING as readonly string[]).includes(preexisting)),
+  `modo inválido: ${MODE}`,
+);
+assert.ok(MODE === 'controle' || !override, 'FEEDBACK_0176_SQL só no controle');
 
 /** Porta efêmera livre em 127.0.0.1 (nunca as reservadas de outros agentes). */
 const port = await new Promise<number>((resolve, reject) => {
@@ -69,19 +87,19 @@ const pass = (message: string) => {
 };
 const record = (label: string, value: unknown) =>
   console.log(`REG ${label}: ${JSON.stringify(value)}`);
+/** Recusa do banco com o que identifica a causa: SQLSTATE, mensagem, detalhe e o comando (Drizzle). */
 const sqlState = async (run: () => Promise<unknown>) => {
   try {
     await run();
-    return { code: 'aceito', message: '' };
+    return { code: 'aceito', message: '', detail: '', query: '' };
   } catch (error) {
-    const own = error as {
-      code?: string;
-      message?: string;
-      cause?: { code?: string; message?: string };
-    };
+    type PgError = { code?: string; message?: string; detail?: string; query?: string };
+    const own = error as PgError & { cause?: PgError };
     return {
       code: own.cause?.code ?? own.code ?? 'sem-codigo',
       message: own.cause?.message ?? own.message ?? String(error),
+      detail: own.cause?.detail ?? own.detail ?? '',
+      query: own.query ?? own.cause?.query ?? '',
     };
   }
 };
@@ -136,8 +154,32 @@ try {
         (select count(*)::int from pg_auth_members
            where member = ${MIGRATOR}::regrole or roleid = ${MIGRATOR}::regrole) migrator_links,
         (select row(rolsuper, rolcreaterole, rolbypassrls, rolcreatedb, rolinherit)::text
-           from pg_roles where rolname = ${MIGRATOR}) migrator_attributes`
+           from pg_roles where rolname = ${MIGRATOR}) migrator_attributes,
+        (select row(rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolreplication, rolbypassrls)::text
+           from pg_roles where rolname = 'feedback_command') command_attributes,
+        (select coalesce(string_agg(format('%s<-%s por %s admin=%s set=%s inherit=%s', m.roleid::regrole,
+              m.member::regrole, m.grantor::regrole, m.admin_option, m.set_option, m.inherit_option),
+              '|' order by m.roleid, m.member, m.grantor), '')
+           from pg_auth_members m join pg_roles r on r.rolname = 'feedback_command'
+          where m.roleid = r.oid or m.member = r.oid) command_links,
+        (select string_agg(rolname, ',' order by rolname) from pg_roles where rolname !~ '^pg_') roles`
     )[0]!;
+
+  // Papel criado antes da 0176, conforme o caso (todos fora da cadeia: a 0176 precisa recusar).
+  if (preexisting) {
+    const safe = 'NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS';
+    if (preexisting === 'compativel' || preexisting === 'admin-adicional')
+      // Criado pelo próprio migrador: recebe o ADMIN automático, como na 0176.
+      await sql.unsafe(`SET ROLE ${MIGRATOR}; CREATE ROLE feedback_command ${safe}; RESET ROLE;`);
+    if (preexisting === 'sem-autoridade') await sql.unsafe(`CREATE ROLE feedback_command ${safe}`);
+    if (preexisting === 'atributo-proibido')
+      await sql.unsafe(
+        `CREATE ROLE feedback_command LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`,
+      );
+    if (preexisting === 'admin-adicional')
+      await sql.unsafe(`CREATE ROLE qoro_outro NOLOGIN;
+        GRANT feedback_command TO qoro_outro WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;`);
+  }
   const before = await fingerprint();
   record('antes', before);
 
@@ -151,12 +193,32 @@ try {
   );
   record('aplicação', outcome);
 
-  if (expectFailure) {
-    assert.notEqual(outcome.code, 'aceito', 'o controle precisava ser recusado');
-    pass(`controle recusado pelo motor: ${outcome.code}`);
+  if (MODE === 'controle') {
+    // Só vale a falha prevista da 0176 antiga: o ALTER ROLE incondicional sem BYPASSRLS/CREATEDB.
+    assert.equal(outcome.code, '42501', `recusa diferente da prevista: ${JSON.stringify(outcome)}`);
+    assert.match(
+      outcome.query,
+      /ALTER ROLE feedback_command\b/u,
+      'a recusa precisa vir do ALTER ROLE',
+    );
+    assert.match(outcome.message, /permission denied to alter role/u);
+    assert.match(outcome.detail, /\b(BYPASSRLS|CREATEDB)\b/u);
+    pass(
+      `controle: 0176 antiga recusada no ALTER ROLE feedback_command (42501, ${outcome.detail})`,
+    );
     assert.deepEqual(await fingerprint(), before);
     pass(
       'recusa sem resto: ledger, marcador, papel, funções, políticas, ACLs e vínculos iguais aos de antes',
+    );
+  } else if (preexisting) {
+    assert.equal(outcome.code, '42501', `recusa diferente da prevista: ${JSON.stringify(outcome)}`);
+    assert.match(outcome.message, /0176: o papel feedback_command já existe fora da cadeia/u);
+    pass(
+      `papel preexistente (${preexisting}) recusado pela 0176 antes de qualquer mudança (42501)`,
+    );
+    assert.deepEqual(await fingerprint(), before);
+    pass(
+      `recusa sem resto (${preexisting}): papel, atributos e vínculos dele, ledger, funções, políticas e ACLs iguais`,
     );
   } else {
     assert.equal(outcome.code, 'aceito', `aplicação recusada: ${outcome.code} ${outcome.message}`);
@@ -193,8 +255,9 @@ try {
       'feedback_command nasce sem login, superusuário, createdb, createrole, inherit, replication e bypass',
     );
 
-    const links = await sql`select member::regrole::text member, grantor::regrole::text grantor,
-        admin_option, inherit_option, set_option
+    // Contrato exato: beneficiário, concedente (superusuário de bootstrap, oid 10) e as três opções.
+    const links = await sql`select member::regrole::text member, grantor::oid::int grantor_oid,
+        grantor::regrole::text grantor, admin_option, inherit_option, set_option
       from pg_auth_members where roleid = 'feedback_command'::regrole order by 1, 2`;
     record('vínculos de feedback_command', links);
     assert.deepEqual(
@@ -202,6 +265,7 @@ try {
       [
         {
           member: MIGRATOR,
+          grantor_oid: 10,
           grantor: 'postgres',
           admin_option: true,
           inherit_option: false,
@@ -305,31 +369,64 @@ try {
       'funções: comando com dono feedback_command; sem PUBLIC nem anon; authenticated só no envio e na repetição',
     );
 
-    const [tables] = await sql`select
-        has_table_privilege('authenticated', 'public.feedback_suggestions', 'INSERT') a_ins,
-        has_table_privilege('authenticated', 'public.feedback_suggestions', 'UPDATE') a_upd,
-        has_table_privilege('authenticated', 'public.feedback_history', 'INSERT') a_hist_ins,
-        has_column_privilege('authenticated', 'public.feedback_suggestions', 'title', 'SELECT') a_title,
-        has_column_privilege('authenticated', 'public.feedback_suggestions', 'admin_notes', 'SELECT') a_notes,
-        has_column_privilege('authenticated', 'public.feedback_history', 'note', 'SELECT') a_note,
-        has_table_privilege('feedback_command', 'public.feedback_suggestions', 'SELECT, INSERT') c_rw,
-        has_table_privilege('feedback_command', 'public.feedback_suggestions', 'UPDATE') c_upd,
-        has_table_privilege('feedback_command', 'public.feedback_history', 'DELETE') c_del`;
-    assert.deepEqual(
-      { ...tables },
-      {
-        a_ins: false,
-        a_upd: false,
-        a_hist_ins: false,
-        a_title: true,
-        a_notes: false,
-        a_note: false,
-        c_rw: true,
-        c_upd: false,
-        c_del: false,
-      },
+    // Matriz completa, um privilégio por chamada (a lista 'A, B' testaria QUALQUER um deles).
+    const SUMMARY: Record<string, string[]> = {
+      feedback_suggestions: [
+        'id',
+        'clinic_id',
+        'user_id',
+        'title',
+        'category',
+        'priority',
+        'status',
+        'created_at',
+        'updated_at',
+        'deleted_at',
+      ],
+      feedback_history: [
+        'id',
+        'clinic_id',
+        'feedback_id',
+        'action',
+        'from_status',
+        'to_status',
+        'created_at',
+      ],
+    };
+    const ROLES = ['authenticated', 'qoro_runtime', 'anon', 'feedback_command'];
+    const tableGrid =
+      await sql`select r.role, c.relname, p.priv, has_table_privilege(r.role, c.oid, p.priv) ok
+      from unnest(${ROLES}::text[]) r(role)
+      cross join pg_class c
+      cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p(priv)
+      where c.oid in ('public.feedback_suggestions'::regclass, 'public.feedback_history'::regclass)`;
+    const columnGrid = await sql`select r.role, c.relname, a.attname, p.priv,
+        has_column_privilege(r.role, c.oid, a.attname, p.priv) ok
+      from unnest(${ROLES}::text[]) r(role)
+      cross join pg_class c
+      join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+      cross join unnest(array['SELECT','INSERT','UPDATE','REFERENCES']) p(priv)
+      where c.oid in ('public.feedback_suggestions'::regclass, 'public.feedback_history'::regclass)`;
+    const commandRw = (role: string, priv: string) =>
+      role === 'feedback_command' && (priv === 'SELECT' || priv === 'INSERT');
+    const tableWrong = tableGrid.filter((g) => g.ok !== commandRw(g.role, g.priv));
+    const columnWrong = columnGrid.filter(
+      (g) =>
+        g.ok !==
+        (commandRw(g.role, g.priv) ||
+          ((g.role === 'authenticated' || g.role === 'qoro_runtime') &&
+            g.priv === 'SELECT' &&
+            SUMMARY[g.relname]!.includes(g.attname))),
     );
-    pass('tabelas: autor só lê o resumo; comando só SELECT/INSERT');
+    record('matriz de tabelas', { tabela: tableGrid.length, coluna: columnGrid.length });
+    assert.equal(tableGrid.length, ROLES.length * 2 * 7);
+    assert.deepEqual(
+      [...tableWrong, ...columnWrong].map((g) => ({ ...g })),
+      [],
+    );
+    pass(
+      'tabelas, privilégio a privilégio: autor (e runtime) só SELECT nas colunas do resumo; anon nada; comando só SELECT e INSERT',
+    );
 
     // Contrato normal, com dados fictícios: envio pela sessão de withTenant e leitura do resumo.
     const clinicId = randomUUID();
