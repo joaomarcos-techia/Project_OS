@@ -152,3 +152,48 @@ describe('checagem de duplicidade usa o dia de calendário da clínica', () => {
     expect([filter.from?.toISOString(), filter.to?.toISOString()]).toEqual([from, to]);
   });
 });
+
+describe('hora que o fuso pula na virada do horário de verão', () => {
+  it('criação direta de 02:30 em 14/03/2027 em Nova York é recusada antes de gravar', async () => {
+    vi.mocked(getClinicTimezone).mockResolvedValue('America/New_York');
+    await expect(agendar('2027-03-14', '02:30')).resolves.toEqual({
+      ok: false,
+      message: 'Esse horário não existe no fuso da clínica por causa da mudança de horário.',
+    });
+    expect(listAppointments).not.toHaveBeenCalled();
+    expect(createAppointment).not.toHaveBeenCalled();
+    expect(createRecurringAppointments).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'NY · 01:59 antes do salto',
+      'America/New_York',
+      '2027-03-14',
+      '01:59',
+      '2027-03-14T06:59:00.000Z',
+    ],
+    [
+      'NY · 03:00 depois do salto',
+      'America/New_York',
+      '2027-03-14',
+      '03:00',
+      '2027-03-14T07:00:00.000Z',
+    ],
+    [
+      'NY · 01:30 ambígua, primeira ocorrência',
+      'America/New_York',
+      '2027-11-07',
+      '01:30',
+      '2027-11-07T05:30:00.000Z',
+    ],
+    ['SP · 02:30 comum', 'America/Sao_Paulo', '2027-03-14', '02:30', '2027-03-14T05:30:00.000Z'],
+  ])('controle: %s grava no instante esperado', async (_case, tz, date, time, instant) => {
+    vi.mocked(getClinicTimezone).mockResolvedValue(tz);
+    await expect(agendar(date, time)).resolves.toMatchObject({ ok: true });
+    expect(createAppointment).toHaveBeenCalledWith(
+      expect.objectContaining({ scheduledAt: instant }),
+      expect.any(String),
+    );
+  });
+});

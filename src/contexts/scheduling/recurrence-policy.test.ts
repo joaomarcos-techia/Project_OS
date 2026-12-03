@@ -169,3 +169,37 @@ describe('DATA-008 — recorrência no calendário local, não em 168 h fixas', 
     ).toEqual(['2027-03-07T14:00:00.000Z', '2027-03-14T14:00:00.000Z', '2027-03-21T14:00:00.000Z']);
   });
 });
+
+describe('ocorrência no salto cai depois da virada (contrato do docblock)', () => {
+  const iso = (input: Parameters<typeof buildWeeklyOccurrences>[0]) =>
+    buildWeeklyOccurrences(input).map((d) => d.toISOString());
+  const wall = (instant: string, timeZone: string) =>
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      hourCycle: 'h23',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(instant));
+
+  it('02:30 de 14/03/2027 em Nova York vira 03:30, e a semana seguinte volta às 02:30', () => {
+    const out = iso({
+      firstScheduledAt: '2027-03-07T07:30:00.000Z', // 02:30 EST
+      intervalWeeks: 1,
+      occurrences: 3,
+      timeZone: 'America/New_York',
+    });
+    expect(out[1]).toBe('2027-03-14T07:30:00.000Z');
+    expect(wall(out[1]!, 'America/New_York')).toBe('03:30');
+    expect(wall(out[2]!, 'America/New_York')).toBe('02:30');
+  });
+
+  it('hora ambígua: a ocorrência fica na primeira passagem do relógio', () => {
+    const out = iso({
+      firstScheduledAt: '2027-10-31T05:30:00.000Z', // 01:30 EDT
+      intervalWeeks: 1,
+      occurrences: 2,
+      timeZone: 'America/New_York',
+    });
+    expect(out[1]).toBe('2027-11-07T05:30:00.000Z'); // 01:30 EDT, antes de voltar para EST
+  });
+});

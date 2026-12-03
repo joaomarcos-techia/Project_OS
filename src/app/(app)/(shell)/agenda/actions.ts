@@ -39,7 +39,7 @@ import {
 } from '@/contexts/scheduling/actions';
 import { SCHEDULING_EVENTS } from '@/contexts/scheduling';
 import { getProcedure, listAppointments } from '@/contexts/scheduling/queries';
-import { zonedWallToUtc } from '@/contexts/scheduling/slot-resolver';
+import { wallClockExists, zonedWallToUtc } from '@/contexts/scheduling/slot-resolver';
 import { getClinicTimezone } from '@/contexts/tenancy/queries';
 import { requestContext } from '@/lib/audit/request-context-from-headers';
 import { PERMISSIONS } from '@/lib/auth/permissions';
@@ -239,6 +239,18 @@ export async function criarAtendimento(
             }),
           }
         : {};
+    // Escolha direta de uma hora que o fuso pula na virada do horário de verão: recusa antes de
+    // gravar, em vez de mover a consulta. A recorrência segue a própria política nas semanas seguintes.
+    if (input.modo === 'agendar') {
+      const [y, m, d] = input.date.trim().split('-').map(Number) as [number, number, number];
+      const [hh, mm] = input.time.trim().split(':').map(Number) as [number, number];
+      if (!wallClockExists(y, m, d, hh, mm, tz)) {
+        return {
+          ok: false,
+          message: 'Esse horário não existe no fuso da clínica por causa da mudança de horário.',
+        };
+      }
+    }
     const diaAlvo = input.modo === 'agendar' ? input.date.trim() : todayYmd(tz);
     if (await findDuplicadoNoDia(clinicId, input, diaAlvo)) {
       return {

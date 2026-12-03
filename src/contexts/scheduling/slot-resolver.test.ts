@@ -12,6 +12,7 @@ import {
   type LocalAvailability,
   type LocalDay,
   type LocalFloor,
+  wallClockExists,
 } from './slot-resolver';
 
 const TZ = 'America/Sao_Paulo'; // UTC-3, sem DST desde 2019
@@ -249,5 +250,53 @@ describe('timezone helpers — calendar + parsing', () => {
     expect(parseTimeToMinutes('09:30')).toBe(570);
     expect(parseTimeToMinutes('09:30:00')).toBe(570);
     expect(minutesToTime(570)).toBe('09:30:00');
+  });
+});
+
+describe('zonedWallToUtc na virada do horário de verão (política de recurrence-policy.ts)', () => {
+  const NY = 'America/New_York';
+  const BERLIN = 'Europe/Berlin';
+  it.each([
+    [
+      'NY · 02:30 inexistente vai para 03:30, depois da virada',
+      [2027, 3, 14, 2, 30, NY],
+      '2027-03-14T07:30:00.000Z',
+    ],
+    ['NY · 01:59 antes do salto', [2027, 3, 14, 1, 59, NY], '2027-03-14T06:59:00.000Z'],
+    ['NY · 03:00 logo depois do salto', [2027, 3, 14, 3, 0, NY], '2027-03-14T07:00:00.000Z'],
+    [
+      'NY · 01:30 ambígua fica na primeira ocorrência',
+      [2027, 11, 7, 1, 30, NY],
+      '2027-11-07T05:30:00.000Z',
+    ],
+    [
+      'Berlim · 02:30 ambígua fica na primeira ocorrência',
+      [2027, 10, 31, 2, 30, BERLIN],
+      '2027-10-31T00:30:00.000Z',
+    ],
+    [
+      'Berlim · 02:30 inexistente vai para 03:30',
+      [2027, 3, 28, 2, 30, BERLIN],
+      '2027-03-28T01:30:00.000Z',
+    ],
+    [
+      'SP 2018 · 00:00 inexistente vai para 01:00',
+      [2018, 11, 4, 0, 0, TZ],
+      '2018-11-04T03:00:00.000Z',
+    ],
+    ['SP · 02:30 comum', [2027, 3, 14, 2, 30, TZ], '2027-03-14T05:30:00.000Z'],
+  ] as const)('%s', (_case, args, expected) => {
+    expect(zonedWallToUtc(...args).toISOString()).toBe(expected);
+  });
+
+  it.each([
+    [[2027, 3, 14, 2, 30, NY], false],
+    [[2027, 3, 14, 2, 0, NY], false],
+    [[2027, 3, 14, 3, 0, NY], true],
+    [[2027, 11, 7, 1, 30, NY], true],
+    [[2018, 11, 4, 0, 30, TZ], false],
+    [[2027, 3, 14, 2, 30, TZ], true],
+  ] as const)('wallClockExists(%j) = %s', (args, expected) => {
+    expect(wallClockExists(...args)).toBe(expected);
   });
 });
