@@ -1229,6 +1229,8 @@ html[data-qoro-rail='pinned'] [data-qoro-shell='tenant'] .qoro-rail-nav {
   [data-qoro-shell='tenant'] .qoro-rail-toggle {
     position: relative;
     display: inline-flex;
+    /* A visibilidade muda junto com inert para o botão aceitar foco ao fechar. */
+    transition-property: none;
     flex: none;
     align-items: center;
     gap: 6px;
@@ -1242,6 +1244,10 @@ html[data-qoro-rail='pinned'] [data-qoro-shell='tenant'] .qoro-rail-nav {
     font: inherit;
     font-size: 14px;
     font-weight: 500;
+  }
+  [data-qoro-shell='tenant'] .qoro-rail-toggle:focus {
+    outline: 2px solid var(--text-link);
+    outline-offset: 2px;
   }
   [data-qoro-shell='tenant'] .qoro-rail-toggle-count {
     position: absolute;
