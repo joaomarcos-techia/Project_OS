@@ -6,12 +6,12 @@ vi.mock('@/lib/db/tenant', () => ({ withTenant }));
 import type { Tx } from '@/lib/db';
 
 import {
-  FEEDBACK_LIMIT,
+  FeedbackPreviousSubmissionError,
   FeedbackRateLimitError,
-  assertFeedbackAllowed,
   feedbackIdempotencyKey,
   feedbackProtocol,
   findPreviousSubmission,
+  submitFeedback,
 } from './submission';
 
 const content = {
@@ -26,9 +26,12 @@ const submission = {
   clientKey: '30000000-0000-4000-8000-00000000000a',
   content,
 };
-const stored = { ...content, deletedAt: null as Date | null };
+const state = (value: string) => [{ state: value }];
 
-/** Cada `select` devolve o próximo resultado da fila; o SQL real é provado em `scripts/security`. */
+/**
+ * Cada `select` ou `execute` devolve o próximo resultado da fila; o SQL real (funções da 0176,
+ * privilégios e RLS) é provado em `scripts/security/feedback-submission-db.ts`.
+ */
 function fakeTx(...results: unknown[][]): Tx {
   const select = () => {
     const rows = results.shift() ?? [];
@@ -40,7 +43,8 @@ function fakeTx(...results: unknown[][]): Tx {
     };
     return query;
   };
-  return { select, execute: vi.fn() } as unknown as Tx;
+  const execute = vi.fn(async () => results.shift() ?? []);
+  return { select, execute } as unknown as Tx;
 }
 const database = (...results: unknown[][]) =>
   withTenant.mockImplementation((_clinic: string, run: (tx: Tx) => unknown) =>
@@ -82,7 +86,7 @@ describe('findPreviousSubmission', () => {
   const legacyId = '40000000-0000-4000-8000-000000000001';
 
   it('lê na clínica da sessão e com o próprio autor', async () => {
-    database([]);
+    database(state('none'), []);
     await findPreviousSubmission(submission);
     expect(withTenant).toHaveBeenCalledWith(
       submission.clinicId,
@@ -92,35 +96,73 @@ describe('findPreviousSubmission', () => {
   });
 
   it.each([
-    ['nada gravado', [[], []], { kind: 'none' }],
-    ['mesmo conteúdo', [[stored]], { kind: 'same', protocol }],
-    ['outro conteúdo', [[{ ...stored, title: 'Outro' }]], { kind: 'different', protocol }],
-    ['registro excluído', [[{ ...stored, deletedAt: new Date() }]], { kind: 'removed' }],
+    ['nada gravado', [state('none'), []], { kind: 'none' }],
+    ['mesmo conteúdo', [state('same')], { kind: 'same', protocol }],
+    ['outro conteúdo', [state('different')], { kind: 'different', protocol }],
+    ['registro excluído', [state('removed')], { kind: 'removed' }],
     [
       'envio anterior a este contrato',
-      [[], [{ response: { id: legacyId } }], [stored]],
+      [state('none'), [{ response: { id: legacyId } }], state('same')],
       { kind: 'same', protocol: legacyId },
     ],
-    ['envio antigo já expurgado', [[], [{ response: { id: legacyId } }], []], { kind: 'removed' }],
-    ['envio antigo sem resposta', [[], [{ response: null }]], { kind: 'none' }],
+    [
+      'envio antigo já expurgado',
+      [state('none'), [{ response: { id: legacyId } }], state('none')],
+      { kind: 'removed' },
+    ],
+    ['envio antigo sem resposta', [state('none'), [{ response: null }]], { kind: 'none' }],
   ])('%s', async (_name, results, expected) => {
     database(...(results as unknown[][]));
     await expect(findPreviousSubmission(submission)).resolves.toEqual(expected);
   });
 });
 
-describe('assertFeedbackAllowed', () => {
-  const recent = (count: number) => Array.from({ length: count }, (_, i) => ({ minutes: 9 - i }));
+describe('submitFeedback', () => {
+  const protocol = feedbackProtocol(submission);
+  const client = { browser: null, platform: null, appVersion: null };
+  const outcome = (value: string, extra: Record<string, unknown> = {}) => [
+    { outcome: value, protocol: null, retry_after_minutes: null, ...extra },
+  ];
 
-  it('aceita abaixo do limite', async () => {
-    await expect(
-      assertFeedbackAllowed(fakeTx(recent(FEEDBACK_LIMIT - 1)), submission),
-    ).resolves.toBeUndefined();
+  it('grava pelo comando e confere o protocolo devolvido pelo banco', async () => {
+    const tx = fakeTx(outcome('created', { protocol }));
+    await expect(submitFeedback(tx, submission, client)).resolves.toEqual({
+      id: protocol,
+      status: 'received',
+    });
+    expect(tx.execute).toHaveBeenCalledTimes(1);
   });
 
-  it('no limite, informa quando o envio mais antigo sai da janela', async () => {
-    await expect(assertFeedbackAllowed(fakeTx(recent(FEEDBACK_LIMIT)), submission)).rejects.toEqual(
-      new FeedbackRateLimitError(5),
+  it('protocolo diferente do da aplicação aborta a transação', async () => {
+    const other = '50000000-0000-4000-8000-000000000001';
+    await expect(
+      submitFeedback(fakeTx(outcome('created', { protocol: other })), submission, client),
+    ).rejects.toThrow('protocol mismatch');
+  });
+
+  it('limite: informa quando o envio mais antigo sai da janela', async () => {
+    await expect(
+      submitFeedback(
+        fakeTx(outcome('rate_limited', { retry_after_minutes: 5 })),
+        submission,
+        client,
+      ),
+    ).rejects.toEqual(new FeedbackRateLimitError(5));
+  });
+
+  it.each([
+    ['same', { kind: 'same', protocol }],
+    ['different', { kind: 'different', protocol }],
+    ['removed', { kind: 'removed' }],
+  ])('repetição (%s) desfaz a transação com o estado do registro', async (value, previous) => {
+    const error = await submitFeedback(fakeTx(outcome(value)), submission, client).catch(
+      (caught: unknown) => caught,
     );
+    expect(error).toBeInstanceOf(FeedbackPreviousSubmissionError);
+    expect((error as FeedbackPreviousSubmissionError).previous).toEqual(previous);
+  });
+
+  it('sem resposta do comando não vira sucesso', async () => {
+    await expect(submitFeedback(fakeTx([]), submission, client)).rejects.toThrow('no outcome');
   });
 });

@@ -2,55 +2,11 @@ import 'server-only';
 
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
-import type { Tx } from '@/lib/db';
 import { withTenant } from '@/lib/db/tenant';
 
 import { feedbackHistory, feedbackSuggestions } from '../schema';
 
-export type CreateFeedbackSuggestionInput = {
-  /** Protocolo do envio, calculado por `feedbackProtocol`. */
-  id: string;
-  clinicId: string;
-  userId: string;
-  title: string;
-  description: string;
-  category: 'feature' | 'improvement' | 'bug' | 'other';
-  priority: 'low' | 'medium' | 'high';
-  browser: string | null;
-  platform: string | null;
-  appVersion: string | null;
-};
-
-export async function createFeedbackSuggestion(
-  tx: Tx,
-  input: CreateFeedbackSuggestionInput,
-): Promise<{ id: string; status: 'received' }> {
-  const [created] = await tx
-    .insert(feedbackSuggestions)
-    .values({
-      id: input.id,
-      clinicId: input.clinicId,
-      userId: input.userId,
-      title: input.title,
-      description: input.description,
-      category: input.category,
-      priority: input.priority,
-      browser: input.browser,
-      platform: input.platform,
-      appVersion: input.appVersion,
-      attachments: [],
-    })
-    .returning({ id: feedbackSuggestions.id, status: feedbackSuggestions.status });
-  if (!created) throw new Error('feedback suggestion was not created');
-  await tx.insert(feedbackHistory).values({
-    clinicId: input.clinicId,
-    feedbackId: created.id,
-    action: 'created',
-    toStatus: 'received',
-    changedBy: input.userId,
-  });
-  return { id: created.id, status: 'received' };
-}
+// O envio não grava daqui: o único caminho de escrita é `submitFeedback` (submission.ts, 0176).
 
 export type OwnFeedbackSuggestion = {
   /** Protocolo: o mesmo ID da triagem administrativa. */

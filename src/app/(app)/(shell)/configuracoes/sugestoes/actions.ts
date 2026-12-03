@@ -9,14 +9,14 @@ import { requireClinicId, requireUser } from '@/lib/auth/tenant-context';
 import { IdempotencyConflictError, IdempotencyInFlightError } from '@/lib/idempotency/errors';
 import { idempotentMutation } from '@/lib/idempotency/mutation';
 import {
+  FeedbackPreviousSubmissionError,
   FeedbackRateLimitError,
-  assertFeedbackAllowed,
   feedbackIdempotencyKey,
   feedbackProtocol,
   findPreviousSubmission,
+  submitFeedback,
   type PreviousSubmission,
 } from '@/contexts/feedback/internal/submission';
-import { createFeedbackSuggestion } from '@/contexts/feedback/internal/suggestions';
 
 const SubmitFeedbackSchema = z.object({
   title: z.string().trim().min(4, 'Informe um título com ao menos 4 caracteres.').max(160),
@@ -114,12 +114,7 @@ export async function submitFeedbackAction(
         },
       },
       async (tx) => {
-        await assertFeedbackAllowed(tx, submission);
-        const result = await createFeedbackSuggestion(tx, {
-          id: feedbackProtocol(submission),
-          clinicId,
-          userId: user.userId,
-          ...submission.content,
+        const result = await submitFeedback(tx, submission, {
           browser: parsed.data.browser ?? null,
           platform: parsed.data.platform ?? null,
           appVersion: parsed.data.appVersion ?? null,
@@ -143,6 +138,8 @@ export async function submitFeedbackAction(
       status: 'received',
     };
   } catch (error) {
+    // Outra aba gravou entre a consulta e a transação: a resposta é a da repetição.
+    if (error instanceof FeedbackPreviousSubmissionError) return previousState(error.previous)!;
     if (error instanceof FeedbackRateLimitError) {
       return {
         error: `Você enviou vários relatos em pouco tempo. Tente de novo em ${error.retryAfterMinutes} min.`,
