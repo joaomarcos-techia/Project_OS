@@ -104,11 +104,12 @@ try {
     at: string,
     durationMin: number,
     status = 'agendado',
+    patientId = c.patientId,
   ) {
     await sql`insert into public.appointments (clinic_id, doctor_id, patient_id, procedure_id, scheduled_at,
         duration_min, status, valor, snapshot_procedure_name, snapshot_procedure_valor,
         snapshot_procedure_duracao_min, snapshot_doctor_nome, created_via)
-      values (${c.clinicId}::uuid, ${doctorId}::uuid, ${c.patientId}::uuid, ${c.procedureId}::uuid,
+      values (${c.clinicId}::uuid, ${doctorId}::uuid, ${patientId}::uuid, ${c.procedureId}::uuid,
         ${at}::timestamptz, ${durationMin}, ${status}, 150, 'Consulta Fictícia', 150, ${durationMin},
         'Profissional Fictício', 'attendant')`;
   }
@@ -129,7 +130,12 @@ try {
 
   await occupy(alfa, d1, '2026-12-07T08:45:00-03:00', 30); // caso 1
   await occupy(alfa, d2, '2026-12-07T08:30:00-03:00', 30); // caso 2
-  await occupy(alfa, d3, '2026-12-07T08:45:00-03:00', 45); // caso 3
+  // Caso 3 com um segundo paciente fictício da Alfa: o caso 1 já ocupa paciente+instante 08h45 e o índice único
+  // appointments_patient_slot_uniq (0053) recusaria a semeadura (H1 da janela A1, correção validada pela Íris).
+  const alfaP2 = randomUUID();
+  await sql`insert into public.patients (id, clinic_id, nome, cpf_encrypted, cpf_hash)
+    values (${alfaP2}::uuid, ${alfa.clinicId}::uuid, 'Paciente Fictício 2', 'synthetic-ciphertext', ${randomUUID()})`;
+  await occupy(alfa, d3, '2026-12-07T08:45:00-03:00', 45, 'agendado', alfaP2); // caso 3
   await occupy(alfa, d1, '2026-12-06T23:45:00-03:00', 30); // casos 4 e 5
   await occupy(alfa, d4, '2026-12-07T08:45:00-03:00', 30, 'cancelado'); // caso 6
   await occupy(beta, b1, '2026-12-07T08:45:00-03:00', 30); // caso 6, controle positivo na Beta
