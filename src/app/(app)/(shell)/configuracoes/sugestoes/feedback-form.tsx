@@ -1,6 +1,15 @@
 'use client';
 
-import { useActionState, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { unstable_rethrow } from 'next/navigation';
+import {
+  startTransition,
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -14,11 +23,29 @@ import { submitFeedbackAction, type SubmitFeedbackState } from './actions';
 
 const INITIAL: SubmitFeedbackState = { error: null };
 
+/** Sem resposta do servidor não há resultado: a chave fica, e repetir devolve o mesmo protocolo. */
+async function submit(
+  previous: SubmitFeedbackState,
+  formData: FormData,
+): Promise<SubmitFeedbackState> {
+  try {
+    return await submitFeedbackAction(previous, formData);
+  } catch (error) {
+    unstable_rethrow(error);
+    return {
+      error:
+        'Não recebemos a confirmação do envio. Seu texto continua aqui: envie de novo, e o relato não será duplicado.',
+    };
+  }
+}
+
 export function FeedbackForm() {
-  const [state, action, pending] = useActionState(submitFeedbackAction, INITIAL);
+  const [state, action, pending] = useActionState(submit, INITIAL);
   const [idempotencyKey, setIdempotencyKey] = useState('');
   const [browser, setBrowser] = useState('');
   const [platform, setPlatform] = useState('');
+  const formRef = useRef<HTMLFormElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setIdempotencyKey(uuidv4());
@@ -26,11 +53,36 @@ export function FeedbackForm() {
     setPlatform((navigator.platform || 'unknown').slice(0, 256));
   }, []);
   useEffect(() => {
-    if (state.success) setIdempotencyKey(uuidv4());
-  }, [state.success]);
+    if (state === INITIAL) return;
+    if (state.success) {
+      formRef.current?.reset();
+      setIdempotencyKey(uuidv4());
+    }
+    // O botão fica desabilitado durante o envio e perde o foco.
+    resultRef.current?.focus();
+  }, [state]);
+
+  // Por `onSubmit`: com `action`, o React limpa o formulário também quando o envio falha.
+  const send = (newKey?: string) => {
+    const form = formRef.current;
+    if (!form || pending) return;
+    const formData = new FormData(form);
+    if (newKey) {
+      setIdempotencyKey(newKey);
+      formData.set('idempotencyKey', newKey);
+    }
+    startTransition(() => action(formData));
+  };
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    send();
+  };
+  const sendAsNewReport = () => {
+    if (formRef.current?.reportValidity()) send(uuidv4());
+  };
 
   return (
-    <form action={action} className="flex flex-col gap-4">
+    <form ref={formRef} onSubmit={handleSubmit} className="flex flex-col gap-4">
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
       <input type="hidden" name="browser" value={browser} />
       <input type="hidden" name="platform" value={platform} />
@@ -40,6 +92,7 @@ export function FeedbackForm() {
           id="feedback-title"
           name="title"
           required
+          minLength={4}
           maxLength={160}
           disabled={pending}
           placeholder="Resuma sua sugestão"
@@ -73,10 +126,29 @@ export function FeedbackForm() {
           </Select>
         </Field>
       </div>
-      {state.error ? <Alert variant="danger">{state.error}</Alert> : null}
-      {state.success ? (
-        <Alert variant="success">
-          Sugestão recebida. Obrigado por nos ajudar a evoluir o produto.
+      {state.error ? (
+        <Alert ref={resultRef} tabIndex={-1} variant={state.needsNewReport ? 'warning' : 'danger'}>
+          <p>{state.error}</p>
+          {state.needsNewReport ? (
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              {state.protocol ? <ProtocolLink protocol={state.protocol} /> : null}
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={pending}
+                onClick={sendAsNewReport}
+              >
+                Enviar como novo relato
+              </Button>
+            </div>
+          ) : null}
+        </Alert>
+      ) : null}
+      {state.success && state.protocol ? (
+        <Alert ref={resultRef} tabIndex={-1} variant="success" title="Sugestão recebida">
+          <p>Obrigado por nos ajudar a evoluir o produto. Guarde o protocolo para acompanhar.</p>
+          <ProtocolLink protocol={state.protocol} />
         </Alert>
       ) : null}
       <div className="flex justify-end">
@@ -85,5 +157,17 @@ export function FeedbackForm() {
         </Button>
       </div>
     </form>
+  );
+}
+
+function ProtocolLink({ protocol }: { protocol: string }) {
+  return (
+    <Link
+      href={`/configuracoes/sugestoes?protocolo=${protocol}`}
+      scroll={false}
+      className="font-medium break-all text-primary underline underline-offset-2"
+    >
+      Protocolo {protocol}
+    </Link>
   );
 }

@@ -113,6 +113,10 @@ async function fillFeedback(
   return form;
 }
 
+/** A chave idempotente de cada envio é o próprio protocolo, sem hífens. */
+const submissionKeys = (ids: readonly string[]): string[] =>
+  ids.map((id) => `feedback:submit:${id.replaceAll('-', '')}`);
+
 async function submitFeedback(form: Locator): Promise<number> {
   const page = form.page();
   const responsePromise = page.waitForResponse(isServerAction);
@@ -343,7 +347,9 @@ test.describe('produção: privacidade e idempotência de sugestões', () => {
       const conflictHttp = await submitFeedback(conflictForm);
       expect(conflictHttp).toBe(200);
       await expect(
-        conflictForm.getByText('Não foi possível enviar sua sugestão agora. Tente novamente.'),
+        conflictForm.getByText(
+          'A versão anterior deste relato já foi recebida e não foi alterada.',
+        ),
       ).toBeVisible();
 
       const doctorForm = await fillFeedback(doctorPage, {
@@ -384,10 +390,7 @@ test.describe('produção: privacidade e idempotência de sugestões', () => {
             (select count(*)::int from feedback_history where feedback_id::text=any(${ids}::text[])) history,
             (select count(*)::int from audit_events where clinic_id=${owner!.clinicId}::uuid
               and action='feedback.submitted' and after->>'id'=any(${ids}::text[])) audits,
-            (select count(*)::int from idempotency_keys where key=any(${[
-              `feedback:submit:${ownerKey.replaceAll('-', '')}`,
-              `feedback:submit:${doctorKey.replaceAll('-', '')}`,
-            ]}::text[])) idempotency,
+            (select count(*)::int from idempotency_keys where key=any(${submissionKeys(ids)}::text[])) idempotency,
             (select count(*)::int from feedback_suggestions where title=${ownerConflictTitle}) conflict_rows
         `;
         return { suggestions, counts };
@@ -464,10 +467,7 @@ test.describe('produção: privacidade e idempotência de sugestões', () => {
               select id::text from audit_events where clinic_id=${owner!.clinicId}::uuid
                 and action='feedback.submitted' and after->>'id'=any(${ids}::text[])
             `;
-            const keys = [
-              `feedback:submit:${ownerKey.replaceAll('-', '')}`,
-              `feedback:submit:${doctorKey.replaceAll('-', '')}`,
-            ];
+            const keys = submissionKeys(ids);
             const removedIdempotency = await tx<{ key: string }[]>`
               delete from idempotency_keys where clinic_id=${owner!.clinicId}::uuid
                 and key=any(${keys}::text[]) returning key
