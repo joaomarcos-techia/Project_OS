@@ -78,6 +78,22 @@ describe('shift', () => {
 });
 
 describe('normalizeDateParam', () => {
+  it('dia ou mês inexistente → hoje no fuso da clínica', () => {
+    const today = normalizeDateParam(undefined, SP);
+    for (const raw of [
+      '2026-09-31',
+      '2026-02-29',
+      '2026-04-31',
+      '2026-13-01',
+      '2026-00-10',
+      '2026-13',
+      '0000-01-01',
+    ]) {
+      expect(normalizeDateParam(raw, SP)).toBe(today);
+    }
+    expect(normalizeDateParam('2028-02-29', SP)).toBe('2028-02-29'); // bissexto
+    expect(normalizeDateParam('2026-12', SP)).toBe('2026-12-01');
+  });
   it('aceita YMD e YYYY-MM (→ dia 1)', () => {
     expect(normalizeDateParam('2026-07-15', SP)).toBe('2026-07-15');
     expect(normalizeDateParam('2026-07', SP)).toBe('2026-07-01');

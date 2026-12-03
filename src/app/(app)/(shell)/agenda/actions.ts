@@ -47,6 +47,8 @@ import { requireCachedPermission, requireClinicId, requireUser } from '@/lib/aut
 import { metrics } from '@/lib/observability/metrics';
 import { premiumAccessErrorFrom, premiumDenialMessage } from '@/lib/premium-access';
 
+import { isCalendarYmd } from './range';
+
 export type CriarAtendimentoInput = {
   patientId: string;
   procedureId: string;
@@ -115,10 +117,18 @@ function messageFrom(err: unknown): string {
   return 'Erro ao criar atendimento.';
 }
 
+const INVALID_DATE_TIME = 'Informe data e hora válidas.';
+
+/** Data que existe no calendário e hora de 00:00 a 23:59: o conversor aceitaria 31/09 como 01/10. */
+function isValidDateTime(date: string, time: string): boolean {
+  const t = /^(\d{2}):(\d{2})$/.exec(time.trim());
+  return isCalendarYmd(date.trim()) && !!t && Number(t[1]) < 24 && Number(t[2]) < 60;
+}
+
 async function scheduledAtIso(clinicId: string, date: string, time: string): Promise<string> {
   const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
   const t = /^(\d{2}):(\d{2})$/.exec(time.trim());
-  if (!d || !t) throw new Error('Informe data e hora válidas.');
+  if (!d || !t || !isValidDateTime(date, time)) throw new Error(INVALID_DATE_TIME);
   const tz = (await getClinicTimezone(clinicId)) ?? 'America/Sao_Paulo';
   // Interpreta a hora informada como hora de PAREDE da clínica → instante UTC.
   return zonedWallToUtc(+d[1]!, +d[2]!, +d[3]!, +t[1]!, +t[2]!, tz).toISOString();
@@ -174,6 +184,10 @@ export async function criarAtendimento(
 
     if (!input.procedureId) return { ok: false, message: 'Selecione o procedimento.' };
     if (!input.doctorId) return { ok: false, message: 'Selecione o profissional.' };
+    // Antes de qualquer leitura ou gravação que use o dia.
+    if (input.modo === 'agendar' && !isValidDateTime(input.date, input.time)) {
+      return { ok: false, message: INVALID_DATE_TIME };
+    }
     // Paciente DEVE pertencer à clínica (getPatientSummaryById é tenant-scoped via RLS).
     const pat = await getPatientSummaryById(clinicId, input.patientId);
     if (!pat) return { ok: false, message: 'Paciente inválido para esta clínica.' };

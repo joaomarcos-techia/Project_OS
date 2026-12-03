@@ -66,10 +66,27 @@ function parseYmd(ymd: string): { y: number; m: number; d: number } {
   return { y: y!, m: m!, d: d! };
 }
 
-/** Normaliza a entrada `?date=`: aceita 'YYYY-MM-DD' ou 'YYYY-MM'; fallback hoje. */
+/** 'YYYY-MM-DD' que existe no calendário: 31/09 e 29/02 fora de ano bissexto não passam. */
+export function isCalendarYmd(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return (
+    y >= 1000 &&
+    date.getUTCFullYear() === y &&
+    date.getUTCMonth() === m - 1 &&
+    date.getUTCDate() === d
+  );
+}
+
+/**
+ * Normaliza a entrada `?date=`: aceita 'YYYY-MM-DD' ou 'YYYY-MM' existentes; senão, hoje no fuso
+ * da clínica. Uma data inexistente não pode virar outro dia na consulta nem no formulário.
+ */
 export function normalizeDateParam(raw: string | undefined, tz: string): string {
-  if (raw && /^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-  if (raw && /^\d{4}-\d{2}$/.test(raw)) return `${raw}-01`;
+  if (raw && isCalendarYmd(raw)) return raw;
+  if (raw && /^\d{4}-\d{2}$/.test(raw) && isCalendarYmd(`${raw}-01`)) return `${raw}-01`;
   return todayYmd(tz);
 }
 

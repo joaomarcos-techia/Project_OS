@@ -29,7 +29,7 @@ import { toast } from '@/components/ui/use-toast';
 import { buscarPacientes, criarAtendimento, type CriarAtendimentoInput } from './actions';
 import { QuickPatientForm } from './quick-patient-form';
 import type { AgendaData } from './data';
-import { todayYmd } from './range';
+import { isCalendarYmd, todayYmd } from './range';
 import {
   emptyBilling,
   InsuranceBillingFields,
@@ -115,7 +115,7 @@ export function NewAppointmentDrawer({ data }: { data: AgendaData }) {
   // a gaveta continua montada quando a recepção troca de dia na agenda.
   const dataInicial = () => {
     const hoje = hojeISODate();
-    return data.view === 'day' && data.ymd > hoje ? data.ymd : hoje;
+    return data.view === 'day' && isCalendarYmd(data.ymd) && data.ymd > hoje ? data.ymd : hoje;
   };
 
   const [modo, setModo] = useState<Modo>('agendar');

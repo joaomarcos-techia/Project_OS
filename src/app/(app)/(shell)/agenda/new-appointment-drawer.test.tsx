@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -81,6 +81,14 @@ describe('data inicial a partir do dia aberto na agenda', () => {
     render(<NewAppointmentDrawer data={{ ...baseData, ...period }} />);
     const date = open();
     expect(date.value).toBe(expected);
+    expect(date.min).toBe('2026-08-16');
+  });
+
+  it('dia inexistente vindo da agenda abre com hoje, visível no campo', () => {
+    vi.useFakeTimers({ now: new Date('2026-08-16T23:30:00.000Z'), toFake: ['Date'] });
+    render(<NewAppointmentDrawer data={{ ...baseData, ymd: '2026-09-31' }} />);
+    const date = open();
+    expect(date.value).toBe('2026-08-16');
     expect(date.min).toBe('2026-08-16');
   });
 
@@ -206,14 +214,21 @@ describe('cadastro rápido de paciente no novo atendimento', () => {
     );
   });
 
-  it('cancelar volta para a busca sem cadastrar ninguém', () => {
+  it('cancelar volta para a busca sem cadastrar ninguém', async () => {
     quick.criarPacienteRapido.mockClear();
     render(<NewAppointmentDrawer data={{ ...baseData, canCreatePatient: true }} />);
     fireEvent.click(screen.getByRole('button', { name: 'Novo atendimento' }));
+    const date = screen.getByLabelText<HTMLInputElement>('Data');
+    fireEvent.change(date, { target: { value: '2026-12-20' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cadastrar novo paciente' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Fechar' }));
+    const group = screen.getByRole('group', { name: 'Novo paciente' });
+    fireEvent.click(within(group).getByRole('button', { name: 'Cancelar', exact: true }));
 
     expect(screen.queryByRole('group', { name: 'Novo paciente' })).toBeNull();
+    // A gaveta continua aberta, com a data escolhida, e a busca volta a ser o campo de paciente.
+    expect(screen.getByRole('dialog', { name: 'Novo atendimento' })).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>('Data').value).toBe('2026-12-20');
+    await waitFor(() => expect(document.activeElement?.id).toBe('appointment-patient'));
     expect(quick.criarPacienteRapido).not.toHaveBeenCalled();
   });
 });
