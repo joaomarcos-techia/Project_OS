@@ -149,6 +149,84 @@ describe('rangeFor na virada do horário de verão', () => {
   });
 });
 
+describe('rangeFor: Semana na virada do horário de verão', () => {
+  const NY = 'America/New_York';
+  const hours = ({ from, to }: { from: Date; to: Date }) => (to.getTime() - from.getTime()) / 3.6e6;
+
+  it.each([
+    [
+      'NY · primavera (167 h): para na meia-noite da segunda seguinte',
+      NY,
+      '2027-03-14',
+      '2027-03-08T05:00:00.000Z',
+      '2027-03-15T04:00:00.000Z',
+      167,
+    ],
+    [
+      'NY · outono (169 h): inclui a última hora do domingo',
+      NY,
+      '2027-11-07',
+      '2027-11-01T04:00:00.000Z',
+      '2027-11-08T05:00:00.000Z',
+      169,
+    ],
+    [
+      'NY · semana comum',
+      NY,
+      '2027-03-17',
+      '2027-03-15T04:00:00.000Z',
+      '2027-03-22T04:00:00.000Z',
+      168,
+    ],
+    [
+      'SP 2018 · meia-noite pulada no domingo (167 h)',
+      SP,
+      '2018-11-04',
+      '2018-10-29T03:00:00.000Z',
+      '2018-11-05T02:00:00.000Z',
+      167,
+    ],
+    [
+      'SP 2019 · fim do horário de verão (169 h)',
+      SP,
+      '2019-02-16',
+      '2019-02-11T02:00:00.000Z',
+      '2019-02-18T03:00:00.000Z',
+      169,
+    ],
+    [
+      'SP · semana comum atual',
+      SP,
+      '2026-12-03',
+      '2026-11-30T03:00:00.000Z',
+      '2026-12-07T03:00:00.000Z',
+      168,
+    ],
+  ])('%s', (_case, tz, ymd, from, to, length) => {
+    const range = rangeFor('week', ymd, tz);
+    expect([range.from.toISOString(), range.to.toISOString()]).toEqual([from, to]);
+    expect(hours(range)).toBe(length);
+  });
+
+  it.each([
+    [NY, 2027],
+    [SP, 2018],
+    [SP, 2019],
+    [SP, 2026],
+  ])('%s %s: semanas encadeadas de segunda a domingo, sem buraco nem sobreposição', (tz, year) => {
+    let ymd = `${year}-01-04`;
+    while (ymd.startsWith(String(year))) {
+      const { from, to } = rangeFor('week', ymd, tz);
+      const days = weekDays(ymd);
+      expect(todayYmd(tz, from)).toBe(days[0]);
+      expect(todayYmd(tz, new Date(to.getTime() - 1))).toBe(days[6]);
+      expect(todayYmd(tz, to)).toBe(shift('day', days[6]!, 1));
+      const next = shift('week', ymd, 1);
+      expect(rangeFor('week', next, tz).from.getTime()).toBe(to.getTime());
+      ymd = next;
+    }
+  });
+});
 describe('monthMatrix — segunda-start, 6×7', () => {
   it('julho/2026 começa numa quarta → 2 dias de junho antes', () => {
     const m = monthMatrix(2026, 7);

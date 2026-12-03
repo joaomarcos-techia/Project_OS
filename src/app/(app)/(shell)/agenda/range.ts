@@ -116,17 +116,21 @@ export function rangeFor(view: AgendaView, ymd: string, tz: string): DateRange {
     };
   }
   if (view === 'week') {
-    // Segunda-feira da semana que contém y-m-d.
+    // Segunda-feira da semana que contém y-m-d até a segunda seguinte, exclusiva. Na virada do
+    // horário de verão a semana tem 167 ou 169 horas: somar 7 × 24 h passaria do limite ou ficaria antes.
     const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0=Dom..6=Sáb
     const lead = (wd + 6) % 7; // dias desde segunda
     const mon = new Date(Date.UTC(y, m - 1, d - lead));
-    const from = clinicMidnightUtc(
-      mon.getUTCFullYear(),
-      mon.getUTCMonth() + 1,
-      mon.getUTCDate(),
-      tz,
-    );
-    return { from, to: new Date(from.getTime() + 7 * DAY_MS) };
+    const nextMon = new Date(Date.UTC(y, m - 1, d - lead + 7));
+    return {
+      from: clinicMidnightUtc(mon.getUTCFullYear(), mon.getUTCMonth() + 1, mon.getUTCDate(), tz),
+      to: clinicMidnightUtc(
+        nextMon.getUTCFullYear(),
+        nextMon.getUTCMonth() + 1,
+        nextMon.getUTCDate(),
+        tz,
+      ),
+    };
   }
   // month
   const from = clinicMidnightUtc(y, m, 1, tz);
