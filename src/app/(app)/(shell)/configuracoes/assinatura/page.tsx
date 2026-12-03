@@ -12,6 +12,8 @@ import { DeferredSubscription } from './deferred-subscription';
 
 export const dynamic = 'force-dynamic';
 
+const crumbs = [{ label: 'Configurações', href: '/configuracoes' }, { label: 'Assinatura' }];
+
 export default async function AssinaturaPage() {
   const user = await requireUser();
   // O menu de configurações pode ser alcançado por perfis sem esta permissão.
@@ -20,7 +22,7 @@ export default async function AssinaturaPage() {
     return (
       <>
         <PageHeader
-          crumbs={[{ label: 'Configurações', href: '/configuracoes' }, { label: 'Assinatura' }]}
+          crumbs={crumbs}
           title="Assinatura"
           description="Compare planos, acompanhe limites e altere sua assinatura com segurança."
         />
@@ -37,6 +39,7 @@ export default async function AssinaturaPage() {
     return (
       <>
         <PageHeader
+          crumbs={crumbs}
           title="Assinatura"
           description="Acompanhe sua avaliação e a contratação do plano."
         />
@@ -116,7 +119,11 @@ export default async function AssinaturaPage() {
     if (error instanceof PlanChangeError && error.code === 'provider_operation_unavailable') {
       return (
         <>
-          <PageHeader title="Assinatura" description="Acompanhe o plano da sua clínica." />
+          <PageHeader
+            crumbs={crumbs}
+            title="Assinatura"
+            description="Acompanhe o plano da sua clínica."
+          />
           <Alert variant="warning" title="Gestão da assinatura temporariamente indisponível">
             Não foi possível carregar a integração desta assinatura. Tente novamente em instantes ou
             entre em contato com o suporte. Nenhuma alteração de plano foi realizada.
@@ -128,7 +135,7 @@ export default async function AssinaturaPage() {
     return (
       <>
         <PageHeader
-          crumbs={[{ label: 'Configurações', href: '/configuracoes' }, { label: 'Assinatura' }]}
+          crumbs={crumbs}
           title="Assinatura"
           description="Compare planos, acompanhe limites e altere sua assinatura com segurança."
         />
@@ -143,7 +150,7 @@ export default async function AssinaturaPage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: 'Configurações', href: '/configuracoes' }, { label: 'Assinatura' }]}
+        crumbs={crumbs}
         title="Assinatura"
         description="Compare planos, acompanhe limites e altere sua assinatura com segurança."
       />

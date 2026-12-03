@@ -124,7 +124,11 @@ describe('AssinaturaPage', () => {
     render(await AssinaturaPage());
     expect(getInvoiceHistory).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111');
     expect(screen.getByText('Histórico de mensalidades')).toBeTruthy();
-    expect(within(screen.getByRole('list')).getByText(/R\$\s*197,00/)).toBeTruthy();
+    expect(
+      within(
+        within(screen.getByRole('region', { name: 'Histórico de mensalidades' })).getByRole('list'),
+      ).getByText(/R\$\s*197,00/),
+    ).toBeTruthy();
     expect(screen.getByText('Pago')).toBeTruthy();
     expect(screen.getByText('Comprovante não disponível para este pagamento.')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Ver comprovante' })).toBeNull();
