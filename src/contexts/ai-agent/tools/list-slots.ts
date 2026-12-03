@@ -18,6 +18,14 @@ import { schedulingApiV1 } from '@/contexts/scheduling';
 import { AGENT_MIN_LEAD_MINUTES } from '../limits';
 import { registerTool } from './registry';
 
+/**
+ * Margem da consulta de agenda em torno de um instante pedido (prepare/reschedule). A busca só
+ * devolve slots que cabem inteiros no período (A2, QORO-1202-07): com ±1h, um procedimento de mais
+ * de 60 min que começa no instante sairia do resultado. Um dia cobre qualquer slot, porque o CHECK
+ * de `appointments.duration_min` limita a duração a 480 min. Quem usa casa o slot pelo início.
+ */
+export const SLOT_LOOKUP_MARGIN_MS = 24 * 60 * 60 * 1000;
+
 /** Piso de disponibilidade do agente: agora + antecedência mínima. */
 export function agentSlotFloor(now = new Date()): Date {
   return new Date(now.getTime() + AGENT_MIN_LEAD_MINUTES * 60_000);

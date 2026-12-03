@@ -61,7 +61,7 @@ import {
   reconcileRequestedTime,
   resolveRequestedDateTime,
 } from '../internal/relative-datetime';
-import { agentSlotFloor } from './list-slots';
+import { agentSlotFloor, SLOT_LOOKUP_MARGIN_MS } from './list-slots';
 import { registerTool, type ToolContext } from './registry';
 
 const InputSchema = z.object({
@@ -344,7 +344,6 @@ async function privateBookingCheck(
   }
 }
 
-const HOUR_MS = 60 * 60 * 1000;
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const moneyForMessage = (value: number): string => money.format(value).replace(/\u00a0/g, ' ');
 
@@ -505,8 +504,8 @@ registerTool({
       // Uma única consulta cobre os dois candidatos (12h de distância).
       const slots = await schedulingApiV1.listSlots({
         clinicId: ctx.clinicId,
-        from: new Date(instants[0]!.getTime() - HOUR_MS),
-        to: new Date(instants[instants.length - 1]!.getTime() + HOUR_MS),
+        from: new Date(instants[0]!.getTime() - SLOT_LOOKUP_MARGIN_MS),
+        to: new Date(instants[instants.length - 1]!.getTime() + SLOT_LOOKUP_MARGIN_MS),
         notBefore: agentSlotFloor(now),
         procedureId: procedure!.id,
       });
@@ -579,8 +578,8 @@ registerTool({
       });
       const slots = await schedulingApiV1.listSlots({
         clinicId: ctx.clinicId,
-        from: new Date(at.getTime() - HOUR_MS),
-        to: new Date(at.getTime() + HOUR_MS),
+        from: new Date(at.getTime() - SLOT_LOOKUP_MARGIN_MS),
+        to: new Date(at.getTime() + SLOT_LOOKUP_MARGIN_MS),
         notBefore: agentSlotFloor(now),
         procedureId: procedure!.id,
       });

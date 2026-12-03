@@ -22,7 +22,7 @@ import {
   reconcileRequestedTime,
   resolveRequestedDateTime,
 } from '../internal/relative-datetime';
-import { agentSlotFloor } from './list-slots';
+import { agentSlotFloor, SLOT_LOOKUP_MARGIN_MS } from './list-slots';
 import { registerTool } from './registry';
 
 const InputSchema = z.object({
@@ -48,7 +48,6 @@ const OutputSchema = z.discriminatedUnion('status', [
   }),
 ]);
 
-const HOUR_MS = 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 
 /**
@@ -133,8 +132,8 @@ registerTool({
               requested.mode === 'instant' ? [requested.atIso] : requested.candidatesIso
             ).map((iso) => new Date(iso).getTime());
             return {
-              from: new Date(Math.min(...instants) - HOUR_MS),
-              to: new Date(Math.max(...instants) + HOUR_MS),
+              from: new Date(Math.min(...instants) - SLOT_LOOKUP_MARGIN_MS),
+              to: new Date(Math.max(...instants) + SLOT_LOOKUP_MARGIN_MS),
             };
           })();
     const slots = (

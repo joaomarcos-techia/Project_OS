@@ -1012,14 +1012,13 @@ export interface GetAvailableSlotsOpts {
   procedureId?: string;
   unitId?: string | null;
   /**
-   * OPT-IN (C12/F-03) — descarta slots que começam antes deste instante.
+   * OPT-IN (C12/F-03) — piso de antecedência: descarta slots que começam antes deste instante.
    *
-   * `from` sozinho não basta: ele é reduzido a uma DATA local por
-   * `eachLocalDayInRange`, então uma janela que começa às 15:00 ainda devolvia os
-   * blocos das 08:00. Quem agenda (o agente) passa isto; quem mede capacidade
-   * histórica NÃO passa — `relatorios/data.ts` consulta janelas PASSADAS de
-   * propósito para calcular a taxa de ocupação, e filtrar lá zeraria
-   * `freeMinutes`.
+   * É aplicado SEPARADAMENTE do período: todo slot devolvido já cabe inteiro em [from, to)
+   * (A2, QORO-1202-07), e o piso só corta mais; um `notBefore` anterior a `from` não faz o
+   * início recuar. Quem agenda (o agente) passa isto; quem mede capacidade histórica NÃO passa —
+   * `relatorios/data.ts` consulta janelas PASSADAS de propósito para calcular a taxa de
+   * ocupação, e filtrar lá zeraria `freeMinutes`.
    */
   notBefore?: Date;
 }
@@ -1126,7 +1125,12 @@ export async function getAvailableSlots(opts: GetAvailableSlotsOpts): Promise<Sl
       ? filterSlotsFrom(computed, localDateMinutes(opts.notBefore, timeZone))
       : computed;
 
-    return localSlots.map((s): Slot => {
+    // A2 (QORO-1202-07): `computeSlots` trabalha com dias civis inteiros, incluindo o dia de `to`
+    // (`eachLocalDayInRange` é inclusivo). Só sai o slot que cabe inteiro no período pedido:
+    // início ≥ from e fim ≤ to, comparados como instantes.
+    const fromMs = from.getTime();
+    const toMs = to.getTime();
+    const slots = localSlots.map((s): Slot => {
       const [y, m, d] = s.date.split('-').map(Number);
       const startAt = zonedWallToUtc(
         y!,
@@ -1145,6 +1149,7 @@ export async function getAvailableSlots(opts: GetAvailableSlotsOpts): Promise<Sl
         durationMin: s.endMin - s.startMin,
       };
     });
+    return slots.filter((s) => Date.parse(s.startAt) >= fromMs && Date.parse(s.endAt) <= toMs);
   });
 }
 
