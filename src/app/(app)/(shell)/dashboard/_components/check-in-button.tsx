@@ -1,22 +1,20 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useRef, useState, useTransition, type MouseEvent } from 'react';
+import { useState, type MouseEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { toast } from '@/components/ui/use-toast';
-import { uuidv4 } from '@/lib/ui/uuid';
 
-import { checkInPatient } from '../../consultorio/actions';
 import styles from '../dashboard.module.css';
+import { useCheckIn } from './use-check-in';
 
 /**
  * "Registrar chegada" sem sair do painel. É a MESMA action do Consultório: a
  * permissão fresca, a máquina de estados e a auditoria continuam no servidor.
  *
- * A chave de idempotência só troca depois de uma resposta: se a rede cair sem
- * dizer o resultado, tentar de novo repete o mesmo pedido, não cria outro.
+ * A espera e a chave são da consulta, não do botão: ver `use-check-in.ts`.
  *
  * Enquanto espera, o botão usa `aria-disabled` e não `disabled`/`loading`: desabilitar
  * de verdade joga o foco do teclado para a página, e quem recebe uma recusa precisa
@@ -32,38 +30,38 @@ export function CheckInButton({
   variant?: 'primary' | 'secondary';
 }) {
   const router = useRouter();
-  const [pending, start] = useTransition();
+  const { pending, checkIn } = useCheckIn(appointmentId);
   const [error, setError] = useState<string | null>(null);
-  const key = useRef<string | null>(null);
 
-  const register = (event: MouseEvent<HTMLButtonElement>) => {
+  const register = async (event: MouseEvent<HTMLButtonElement>) => {
     if (pending) return;
     const button = event.currentTarget;
-    const region = button.closest<HTMLElement>('[role="region"]');
     setError(null);
-    start(async () => {
-      key.current ??= uuidv4();
-      try {
-        const result = await checkInPatient(appointmentId, key.current);
-        key.current = null;
-        if (!result.ok) {
-          setError(result.message);
-          return;
-        }
-      } catch {
-        setError('Não foi possível confirmar. Verifique a conexão e tente de novo.');
+    try {
+      const result = await checkIn();
+      if (!result) return;
+      if (!result.ok) {
+        setError(result.message);
         return;
       }
-      toast.success(`Chegada de ${nome} registrada`);
-      // O botão some quando a lista atualiza; o foco fica no bloco, não no topo da
-      // página. Quem já navegou para outro lugar continua onde está.
-      const focused = document.activeElement;
-      if (focused === button || focused === document.body) {
-        region?.setAttribute('tabindex', '-1');
-        region?.focus({ preventScroll: true });
-      }
-      router.refresh();
-    });
+    } catch {
+      setError('Não foi possível confirmar. Verifique a conexão e tente de novo.');
+      return;
+    }
+    toast.success(`Chegada de ${nome} registrada`);
+    // Os botões desta consulta somem quando a lista atualiza; o foco que está num
+    // deles fica no bloco, não no topo da página. Quem já navegou continua onde está.
+    const focused = document.activeElement;
+    const leaving =
+      focused === document.body
+        ? button
+        : focused instanceof HTMLElement && focused.dataset.checkIn === appointmentId
+          ? focused
+          : null;
+    const region = leaving?.closest<HTMLElement>('[role="region"]');
+    region?.setAttribute('tabindex', '-1');
+    region?.focus({ preventScroll: true });
+    router.refresh();
   };
 
   return (
@@ -73,7 +71,8 @@ export function CheckInButton({
         variant={variant}
         aria-disabled={pending || undefined}
         aria-busy={pending || undefined}
-        onClick={register}
+        onClick={(event) => void register(event)}
+        data-check-in={appointmentId}
         aria-label={`Registrar chegada de ${nome}`}
       >
         {pending ? <Spinner /> : null}
