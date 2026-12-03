@@ -284,6 +284,12 @@
   gap: 4px;
 }
 
+/* Mesmo visual do botão desabilitado, sem tirar o foco dele. */
+.checkIn [aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.5;
+}
+
 .checkInError {
   max-width: 28ch;
   color: var(--danger-600);

@@ -1,13 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { executeMock, getCheckInTimes, getWaitingQueueEntries, listAppointments, listPatientCards } =
-  vi.hoisted(() => ({
-    executeMock: vi.fn(),
-    getCheckInTimes: vi.fn(),
-    getWaitingQueueEntries: vi.fn(),
-    listAppointments: vi.fn(),
-    listPatientCards: vi.fn(),
-  }));
+const {
+  AuthError,
+  captureBackgroundError,
+  executeMock,
+  getCheckInTimes,
+  getWaitingQueueEntries,
+  listAppointments,
+  listPatientCards,
+} = vi.hoisted(() => ({
+  AuthError: class AuthError extends Error {},
+  captureBackgroundError: vi.fn(),
+  executeMock: vi.fn(),
+  getCheckInTimes: vi.fn(),
+  getWaitingQueueEntries: vi.fn(),
+  listAppointments: vi.fn(),
+  listPatientCards: vi.fn(),
+}));
+vi.mock('@/lib/auth/tenant-context', () => ({ AuthError }));
+vi.mock('@/lib/observability/capture', () => ({ captureBackgroundError }));
 vi.mock('@/contexts/scheduling/queries', () => ({
   getCheckInTimes,
   getWaitingQueueEntries,
@@ -162,5 +173,41 @@ describe('getDashboard — próxima ação', () => {
     expect(getWaitingQueueEntries).not.toHaveBeenCalled();
     expect(d.proximaAcao).toBeNull();
     expect(d.aguardando).toBe(1);
+    expect(d.filaIndisponivel).toBe(false);
+  });
+
+  it('fila fora do ar: agenda, espera e indicadores ficam; ninguém é apontado', async () => {
+    const failure = new Error('db fora do ar');
+    getWaitingQueueEntries.mockRejectedValue(failure);
+    listAppointments.mockResolvedValue([
+      consulta('a', 'chegou', '12:00'),
+      consulta('b', 'chegou', '12:30'),
+      consulta('c', 'confirmado', '13:30'),
+    ]);
+
+    const d = await getDashboard(CLINIC, 'America/Sao_Paulo', { kind: 'reception' });
+
+    expect(d).toMatchObject({
+      filaIndisponivel: true,
+      proximaAcao: null,
+      consultasHoje: 3,
+      aguardando: 2,
+      maiorEsperaMin: 20,
+    });
+    expect(d.proximos.map((p) => p.appointmentId)).toEqual(['a', 'b', 'c']);
+    expect(captureBackgroundError).toHaveBeenCalledWith(failure, {
+      flow: 'dashboard.waiting_queue',
+      clinicId: CLINIC,
+    });
+  });
+
+  it('sessão derrubada na leitura da fila sobe, sem virar falha de bloco', async () => {
+    const denied = new AuthError('sessão revogada');
+    getWaitingQueueEntries.mockRejectedValue(denied);
+    listAppointments.mockResolvedValue([consulta('a', 'chegou', '12:00')]);
+
+    await expect(getDashboard(CLINIC, 'America/Sao_Paulo', { kind: 'reception' })).rejects.toBe(
+      denied,
+    );
   });
 });

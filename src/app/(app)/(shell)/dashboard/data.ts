@@ -20,6 +20,7 @@ import {
   type DashboardViewer,
   type NextActionKind,
 } from './next-action';
+import { blockOk, readBlock } from './read-block';
 
 /**
  * Dados do dashboard (Visão operacional). Apenas o que é REAL hoje: o pulso de
@@ -78,6 +79,8 @@ export interface DashboardDTO {
   naoFaturados: number;
   proximos: DashboardUpcoming[];
   proximaAcao: DashboardNextAction | null;
+  /** A ordem da fila não carregou: ninguém é apontado como próximo da fila. */
+  filaIndisponivel: boolean;
 }
 
 // `faltou` e `cancelado` entram na busca para alimentar os contadores de Faltas
@@ -147,10 +150,15 @@ export async function getDashboard(
   // Espera REAL: instante do check-in, não o horário agendado. Quem está na
   // fila sem transição registrada fica de fora em vez de virar zero enganoso.
   // A ordem da fila é a do Consultório: o painel não pode apontar outra pessoa.
+  // Ela só prioriza; sem ela, a agenda e os indicadores continuam na tela.
   const filaIds = naFila.map((a) => a.id);
   const [checkIns, fila] = await Promise.all([
     getCheckInTimes(clinicId, filaIds),
-    viewer.kind === 'none' ? [] : getWaitingQueueEntries(clinicId, filaIds),
+    viewer.kind === 'none'
+      ? blockOk<string[]>([])
+      : readBlock('waiting_queue', clinicId, async () =>
+          (await getWaitingQueueEntries(clinicId, filaIds)).map((entry) => entry.appointmentId),
+        ),
   ]);
   const agora = Date.now();
   const esperando = naFila
@@ -166,11 +174,7 @@ export async function getDashboard(
   const upcoming = appts
     .filter((a) => a.status === 'agendado' || a.status === 'confirmado' || a.status === 'chegou')
     .slice(0, 6);
-  const acao = pickNextAction(
-    appts,
-    viewer,
-    fila.map((entry) => entry.appointmentId),
-  );
+  const acao = pickNextAction(appts, viewer, fila.ok ? fila.value : null);
 
   // Os nomes de quem está atrasado e da falta única não saem de `upcoming`
   // (uma falta nunca está lá), então entram no mesmo lote de cartões.
@@ -216,6 +220,7 @@ export async function getDashboard(
     naoFaturados,
     proximos: upcoming.map(resumo),
     proximaAcao: acao ? { kind: acao.kind, consulta: resumo(acao.appointment) } : null,
+    filaIndisponivel: !fila.ok,
   };
 }
 

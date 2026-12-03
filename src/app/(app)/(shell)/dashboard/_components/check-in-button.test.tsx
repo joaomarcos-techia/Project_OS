@@ -22,6 +22,7 @@ describe('CheckInButton', () => {
     render(
       <div role="region" aria-label="Agenda">
         <CheckInButton appointmentId="consulta-1" nome="Ana Lima" />
+        <a href="/caixa">Abrir o Caixa</a>
       </div>,
     );
   });
@@ -49,6 +50,50 @@ describe('CheckInButton', () => {
     );
     expect(refresh).not.toHaveBeenCalled();
     expect(success).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['recusa', () => Promise.resolve({ ok: false, code: 'conflict', message: 'Já mudou.' })],
+    ['erro de rede', () => Promise.reject(new Error('rede'))],
+  ])('%s: o foco não sai do botão, que volta a aceitar a ação', async (_caso, resposta) => {
+    let responder = () => {};
+    checkInPatient.mockImplementationOnce(
+      () => new Promise((ok, falha) => (responder = () => void resposta().then(ok, falha))),
+    );
+    botao().focus();
+    fireEvent.click(botao());
+
+    await waitFor(() => expect(botao().getAttribute('aria-disabled')).toBe('true'));
+    // Desabilitar de verdade é o que jogava o foco para a página.
+    expect((botao() as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(botao());
+    expect(checkInPatient).toHaveBeenCalledTimes(1);
+
+    responder();
+    expect((await screen.findByRole('alert')).textContent).toBeTruthy();
+    expect(document.activeElement).toBe(botao());
+    await waitFor(() => expect(botao().getAttribute('aria-disabled')).toBeNull());
+
+    checkInPatient.mockResolvedValue({ ok: true, data: undefined });
+    fireEvent.click(botao());
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  });
+
+  it.each([
+    ['sucesso', { ok: true, data: undefined }],
+    ['recusa', { ok: false, code: 'conflict', message: 'Já mudou.' }],
+  ])('%s: quem já navegou para outro lugar mantém o foco lá', async (_caso, resultado) => {
+    let responder = () => {};
+    checkInPatient.mockImplementation(() => new Promise((ok) => (responder = () => ok(resultado))));
+    botao().focus();
+    fireEvent.click(botao());
+    await waitFor(() => expect(checkInPatient).toHaveBeenCalled());
+    const outro = screen.getByRole('link', { name: 'Abrir o Caixa' });
+    outro.focus();
+
+    responder();
+    await waitFor(() => expect(botao().getAttribute('aria-disabled')).toBeNull());
+    expect(document.activeElement).toBe(outro);
   });
 
   it('sem resposta da rede, tentar de novo repete a mesma chave', async () => {

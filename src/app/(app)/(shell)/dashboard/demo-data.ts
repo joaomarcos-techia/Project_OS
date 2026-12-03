@@ -55,6 +55,7 @@ export function dashboardDemoData(userId: string, days: string[], now = new Date
     naoFaturados: 0,
     proximos,
     proximaAcao: null,
+    filaIndisponivel: false,
   };
   const flow: CashFlowDTO = {
     receber: 2360,

@@ -35,6 +35,14 @@ describe('pickNextAction', () => {
     expect(escolha(dia, recepcao, ['urgente'])).toEqual(['chamar', 'urgente']);
   });
 
+  it('sem a ordem da fila não aponta quem chamar; o que não depende dela continua', () => {
+    const naFila = [consulta('a', 'chegou'), consulta('b', 'confirmado')];
+    expect(escolha(naFila, recepcao, null)).toBeNull();
+    expect(escolha([consulta('b', 'confirmado')], recepcao, null)).toEqual(['receber', 'b']);
+    const aberto = [consulta('aberto', 'em_atendimento'), consulta('a', 'chegou')];
+    expect(escolha(aberto, draAna, null)).toEqual(['continuar', 'aberto']);
+  });
+
   it('a recepção não encaminha para um profissional ocupado', () => {
     const dia = [
       consulta('ocupado', 'em_atendimento'),

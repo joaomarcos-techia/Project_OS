@@ -112,6 +112,7 @@ const dashboard = {
     },
   ],
   proximaAcao: null,
+  filaIndisponivel: false,
 };
 const RECEPCAO = ['view:consultorio', 'view:agenda', 'edit:agenda', 'view:patient'];
 const doConsultorio = { ...dashboard.proximos[0]!, noConsultorio: true };
@@ -519,11 +520,16 @@ describe('DashboardPage', () => {
       expect(pendencias.getByText('Próximo da fila')).toBeTruthy();
       expect(pendencias.getByText('Urgência')).toBeTruthy();
       expect(pendencias.getByText(/Na sala há 24 min/u)).toBeTruthy();
-      expect(
-        pendencias
-          .getByRole('link', { name: 'Abrir no Consultório: Maria Silva' })
-          .getAttribute('href'),
-      ).toBe('/consultorio');
+      expect(pendencias.getByText('Maria Silva')).toBeTruthy();
+      // A rota abre a fila padrão: nenhum link a ela pode prometer um paciente.
+      const links = [...document.querySelectorAll('a[href="/consultorio"]')].filter(
+        (link) => link.getAttribute('data-slot') !== 'stat-card',
+      );
+      expect(links).toHaveLength(3);
+      for (const link of links) {
+        expect(link.textContent).toBe('Abrir o Consultório');
+        expect(link.getAttribute('aria-label')).toBeNull();
+      }
     });
 
     it('sem edit:agenda não oferece a chegada; sem view:patient não linka a ficha', async () => {
@@ -636,6 +642,25 @@ describe('DashboardPage', () => {
       expect(getDashboard).toHaveBeenCalledWith(clinicId, 'America/Sao_Paulo', { kind: 'none' });
       expect(regionOf('Precisa de você').getByText(FAILED)).toBeTruthy();
       expect(screen.getByRole('link', { name: 'Abrir o Consultório' })).toBeTruthy();
+    });
+
+    it('ordem da fila fora do ar: avisa em "Precisa de você" e mantém o resto', async () => {
+      getCurrentUser.mockResolvedValue(currentUser([...RECEPCAO, 'view:conversations']));
+      countOpenHandoffs.mockResolvedValue({ abertos: 2, vencidos: 0 });
+      getDashboard.mockResolvedValue({
+        ...dashboard,
+        proximos: [doConsultorio],
+        filaIndisponivel: true,
+      });
+
+      const { container } = render(await DashboardPage());
+
+      const pendencias = regionOf('Precisa de você');
+      expect(pendencias.getByText('Não foi possível carregar a ordem da fila.')).toBeTruthy();
+      expect(pendencias.getByText('2 conversas da IA precisam de alguém da equipe')).toBeTruthy();
+      expect(container.querySelector('[data-next-action]')).toBeNull();
+      expect(regionOf('Próximos na agenda').getByText('Maria Silva')).toBeTruthy();
+      expect(regionOf('Sala de espera e atendimento').getByText('24 min de espera')).toBeTruthy();
     });
 
     it('sem a permissão, a leitura nem acontece e não há bloco de falha', async () => {

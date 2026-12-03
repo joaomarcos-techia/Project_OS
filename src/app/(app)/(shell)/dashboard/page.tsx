@@ -9,7 +9,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import Link from 'next/link';
-import { redirect, unstable_rethrow } from 'next/navigation';
+import { redirect } from 'next/navigation';
 
 import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -28,10 +28,9 @@ import { getClinicTimezone } from '@/contexts/tenancy/queries';
 import { countOpenHandoffs, type HandoffPulse } from '@/contexts/ai-agent/queries';
 import { getRecentActivity, type AuditActivity } from '@/lib/audit/recent';
 import { PERMISSIONS, type Permission } from '@/lib/auth/permissions';
-import { AuthError, getCurrentUser } from '@/lib/auth/tenant-context';
+import { getCurrentUser } from '@/lib/auth/tenant-context';
 import { env } from '@/lib/env';
 import { formatBRL } from '@/lib/format';
-import { captureBackgroundError } from '@/lib/observability/capture';
 
 import { currentOnboardingProgress } from '../_painel/onboarding-progress';
 
@@ -50,6 +49,7 @@ import { dashboardDemoData } from './demo-data';
 import styles from './dashboard.module.css';
 import { plural } from './format';
 import type { DashboardViewer } from './next-action';
+import { blockOk, readBlock } from './read-block';
 
 export const metadata: Metadata = { title: 'Dashboard' };
 
@@ -89,36 +89,8 @@ function seloEspera(minutos: number | null, aguardando: number): string {
   return aguardando > 0 ? 'Menos de 1 min' : 'Sem espera';
 }
 
-type BlockRead<T> = { ok: true; value: T } | { ok: false };
 type CashFlowSeries = Awaited<ReturnType<typeof listCashFlowDaily>>;
 type ActivityBlock = { activity: AuditActivity[]; actorNames: Map<string, string> };
-
-function blockOk<T>(value: T): BlockRead<T> {
-  return { ok: true, value };
-}
-
-/**
- * Leitura de um bloco secundário: se falhar, só esse bloco avisa. A agenda e a
- * fila, que carregaram, continuam na tela da recepção.
- *
- * `unstable_rethrow` vem primeiro porque redirect e os sinais internos do Next
- * também chegam aqui como exceção. `AuthError` sobe pelo mesmo motivo: sessão
- * derrubada ou permissão negada não é falha de um bloco.
- */
-async function readBlock<T>(
-  block: string,
-  clinicId: string,
-  read: () => Promise<T>,
-): Promise<BlockRead<T>> {
-  try {
-    return { ok: true, value: await read() };
-  } catch (error) {
-    unstable_rethrow(error);
-    if (error instanceof AuthError) throw error;
-    captureBackgroundError(error, { flow: `dashboard.${block}`, clinicId });
-    return { ok: false };
-  }
-}
 
 export default async function DashboardPage() {
   // Uma sessão expirada, revogada ou desativada é um estado esperado de
@@ -385,7 +357,7 @@ export default async function DashboardPage() {
             existe quando há pendência ou quando não deu para saber: vazio,
             diria "nada a fazer" a quem talvez só não tenha permissão para
             ver. */}
-        {pendencias > 0 || pendenciasIncertas ? (
+        {pendencias > 0 || pendenciasIncertas || d.filaIndisponivel ? (
           <PanelCard
             title="Precisa de você"
             headingLevel={2}
@@ -461,6 +433,9 @@ export default async function DashboardPage() {
                   />
                 ) : null}
               </ul>
+            ) : null}
+            {d.filaIndisponivel ? (
+              <BlockUnavailable title="Não foi possível carregar a ordem da fila." />
             ) : null}
             {pendenciasIncertas ? <BlockUnavailable /> : null}
           </PanelCard>

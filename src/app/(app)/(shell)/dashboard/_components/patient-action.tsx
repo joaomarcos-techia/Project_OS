@@ -8,7 +8,8 @@ import { CheckInButton } from './check-in-button';
 
 /**
  * A ação que cabe a uma consulta agora. Quem ainda não chegou ganha a chegada em um
- * clique; o resto do atendimento acontece no Consultório, que é para onde o link leva.
+ * clique; o resto do atendimento acontece no Consultório. O link não leva nome nem
+ * "nesta consulta": a rota abre a fila padrão, que pode ser a de outro profissional.
  */
 export function PatientAction({
   consulta,
@@ -35,10 +36,9 @@ export function PatientAction({
     <Link
       href="/consultorio"
       prefetch={false}
-      aria-label={`Abrir no Consultório: ${consulta.nome}`}
       className={cn(buttonVariants({ variant, size: primary ? 'md' : 'sm' }))}
     >
-      Abrir no Consultório
+      Abrir o Consultório
     </Link>
   );
 }
