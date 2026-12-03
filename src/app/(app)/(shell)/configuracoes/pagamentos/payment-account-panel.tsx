@@ -23,7 +23,6 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { PageHeader } from '@/components/ui/page-header';
 import type {
   PaymentAccountStatusDTO,
   PaymentWebhookConfigurationIssue,
@@ -148,11 +147,6 @@ export function PaymentAccountPanel({ status }: Props) {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Pagamentos"
-        description="Conecte a conta Asaas da clínica. O dinheiro do paciente cai direto nela — o Qoro não fica com o valor em nenhum momento."
-      />
-
       {error ? <Alert variant="danger">{error}</Alert> : null}
       {notice ? <Alert variant="success">{notice}</Alert> : null}
 

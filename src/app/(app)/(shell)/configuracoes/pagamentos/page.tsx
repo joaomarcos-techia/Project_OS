@@ -1,6 +1,7 @@
 import { PERMISSIONS } from '@/lib/auth/permissions';
 import { pageGate } from '@/lib/auth/page-guard';
 import { PageNoAccess } from '@/components/shared/page-no-access';
+import { PageHeader } from '@/components/ui/page-header';
 import { Alert } from '@/components/ui/alert';
 import Link from 'next/link';
 import { requireClinicId } from '@/lib/auth/tenant-context';
@@ -12,6 +13,8 @@ import { PaymentAccountPanel } from './payment-account-panel';
 import { AsaasFeesPanel } from './asaas-fees-panel';
 import { FinancialPoliciesPanel } from './financial-policies-panel';
 import { PaymentReadiness } from './payment-readiness';
+
+const crumbs = [{ label: 'Configurações', href: '/configuracoes' }, { label: 'Pagamentos' }];
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +32,7 @@ export default async function PagamentosSettingsPage() {
   if (!gate.allowed) {
     return (
       <PageNoAccess
-        crumbs={[{ label: 'Configurações', href: '/configuracoes' }, { label: 'Pagamentos' }]}
+        crumbs={crumbs}
         title="Pagamentos"
         description="Seu perfil não tem permissão para configurar o recebimento da clínica. Fale com um gestor se precisar de acesso."
       />
@@ -38,20 +41,35 @@ export default async function PagamentosSettingsPage() {
 
   const trial = await loadTrialAccessForRequest(await requireClinicId());
   if (trial?.restricted) {
+    // Mesma regra de /configuracoes/assinatura: sem ela, o link só levaria a "Sem acesso".
+    const canOpenSubscription = gate.user.permissions.includes(PERMISSIONS.MANAGE_SETTINGS);
     return (
-      <Alert title="Asaas disponível após o pagamento">
-        A conexão da conta recebedora e as cobranças integradas ficam disponíveis após a confirmação
-        do pagamento da assinatura Qoro. No trial, você pode testar os registros financeiros manuais
-        dentro das cotas.{' '}
-        <Link href="/configuracoes/assinatura" className="underline">
-          Ver assinatura
-        </Link>
-      </Alert>
+      <>
+        <PageHeader crumbs={crumbs} title="Pagamentos" />
+        <Alert title="Asaas disponível após o pagamento">
+          A conexão da conta recebedora e as cobranças integradas ficam disponíveis após a
+          confirmação do pagamento da assinatura Qoro. No trial, você pode testar os registros
+          financeiros manuais dentro das cotas.
+          {canOpenSubscription ? (
+            <>
+              {' '}
+              <Link href="/configuracoes/assinatura" className="underline">
+                Ver assinatura
+              </Link>
+            </>
+          ) : null}
+        </Alert>
+      </>
     );
   }
   const data = await loadPagamentosPage();
   return (
     <div className="flex flex-col gap-6">
+      <PageHeader
+        crumbs={crumbs}
+        title="Pagamentos"
+        description="Conecte a conta Asaas da clínica. O dinheiro do paciente cai direto nela — o Qoro não fica com o valor em nenhum momento."
+      />
       <PaymentAccountPanel status={data.account} />
       <PaymentReadiness account={data.account} policy={data.policy} />
       <AsaasFeesPanel hasApiKey={data.account.hasApiKey} />
