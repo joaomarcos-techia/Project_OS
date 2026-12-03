@@ -7,6 +7,11 @@ import { withTenant } from '@/lib/db/tenant';
 import { billingAccountSchema, opaqueBillingId } from '@/lib/payments/saas/contracts';
 import type { BillingGatewaySql } from '@/lib/payments/saas/postgres-store';
 import { billingCycle, invoiceStatus, subscriptionBillingStatus } from '../schema';
+import {
+  centralNoticeSchema,
+  centralStatementSchema,
+  projectCentralNotices,
+} from './central-assinatura-estornos';
 
 const amount = z.string().regex(/^\d{1,10}(?:\.\d{1,2})?$/);
 const instant = z.coerce.date().nullable();
@@ -120,56 +125,16 @@ const bindingSchema = z.object({
   checkedNotice: z.boolean(),
 });
 
-const noticeSchema = z.object({
-  id: z.uuid(),
-  generation: z.uuid(),
-  recordedAt: z.coerce.date(),
-  eventType: z.enum([
-    'checkout.refunded',
-    'checkout.disputed',
-    'checkout.lost',
-    'subscription.payment_failed',
-  ]),
-  evidence: z.string().nullable(),
-  debit: z.string().nullable(),
-  reversal: z.string().nullable(),
-});
-const debitCents = z
-  .string()
-  .regex(/^[1-9]\d{0,11}$/u)
-  .transform(Number);
-
-function financialFact(row: z.infer<typeof noticeSchema>) {
-  switch (row.eventType) {
-    case 'checkout.disputed':
-      return { fato: 'aviso_disputa' as const, debitoCentavos: null };
-    case 'checkout.lost':
-      return { fato: 'aviso_perda_disputa' as const, debitoCentavos: null };
-    case 'subscription.payment_failed':
-      return { fato: 'aviso_falha' as const, debitoCentavos: null };
-    case 'checkout.refunded': {
-      if (row.reversal === 'true')
-        return { fato: 'reversao_observada' as const, debitoCentavos: null };
-      const amount = debitCents.safeParse(row.debit);
-      if (row.evidence === 'refund_debit_verified' && row.reversal === 'false' && amount.success)
-        return { fato: 'debito_estorno_confirmado' as const, debitoCentavos: amount.data };
-      return { fato: 'aviso_estorno' as const, debitoCentavos: null };
-    }
-  }
-}
-
 /** Only the checked ledger and its matching inbox notification establish a historical fact. */
 export async function selectCentralNotices(
   database: BillingGatewaySql,
   clinicId: string,
   subscriptionId: string,
   binding: Pick<z.infer<typeof bindingSchema>, 'environment' | 'account' | 'generation'>,
+  hasStatements: boolean,
 ) {
-  const rows = z
-    .array(noticeSchema)
-    .max(12)
-    .parse(
-      await database.execute(sql`
+  const rows = z.array(centralNoticeSchema).parse(
+    await database.execute(sql`
     WITH origin AS (
       SELECT b.account_id,b.clinic_id,b.subscription_id,b.external_subscription_id,b.external_customer_id
       FROM billing_gateway.bindings b JOIN billing_gateway.accounts a ON a.id=b.account_id
@@ -192,6 +157,8 @@ export async function selectCentralNotices(
       FROM generations g WHERE g.external_subscription_id IS NOT NULL AND g.external_customer_id IS NOT NULL
     ), notices AS (
       SELECT be.id,g.generation,be.created_at AS "recordedAt",e.event_type AS "eventType",
+        e.event_id delivery,e.received_at AS "receivedAt",g.external_customer_id customer,
+        e.external_checkout_id checkout,e.external_payment_id payment,
         be.payload->>'evidenceLevel' AS evidence,CAST(be.payload->>'refundDebitMinor' AS text) AS debit,
         CAST(be.payload->'reversalObserved' AS text) AS reversal,
         row_number() OVER (PARTITION BY e.account_id,e.event_id ORDER BY be.created_at DESC,be.id DESC) AS revision
@@ -207,16 +174,74 @@ export async function selectCentralNotices(
         AND (e.external_subscription_id IS NULL OR e.external_subscription_id=g.external_subscription_id)
         AND (e.external_customer_id IS NULL OR e.external_customer_id=g.external_customer_id)
       WHERE g.matches=1 AND e.event_type IN ('checkout.refunded','checkout.disputed','checkout.lost','subscription.payment_failed')
-    ) SELECT id,generation,"recordedAt","eventType",evidence,debit,reversal FROM notices
-      WHERE revision=1 ORDER BY "recordedAt" DESC,id DESC LIMIT 12
+    ), scoped AS (
+      SELECT notices.*,first_value(id) OVER (
+        PARTITION BY generation,"eventType",checkout,payment,
+          CASE WHEN "eventType"='checkout.refunded' AND checkout IS NOT NULL AND payment IS NOT NULL THEN NULL ELSE delivery END
+        ORDER BY "recordedAt" DESC,id DESC) AS "groupId"
+      FROM notices WHERE revision=1 OR "eventType"='checkout.refunded'
+    ), recent AS (
+      SELECT "groupId" FROM scoped GROUP BY "groupId" ORDER BY max("recordedAt") DESC,"groupId" DESC LIMIT 12
+    ) SELECT s.id,s.generation,s."groupId",s."recordedAt",s."receivedAt",s."eventType",s.evidence,
+        s.debit,s.reversal,s.customer,s.checkout,s.payment FROM scoped s JOIN recent r ON r."groupId"=s."groupId"
+      ORDER BY s."recordedAt" DESC,s.id DESC
   `),
-    );
-  return rows.map((row) => ({
-    id: row.id,
-    generation: row.generation,
-    registradoEm: row.recordedAt.toISOString(),
-    ...financialFact(row),
-  }));
+  );
+  const checkouts = [
+    ...new Set(
+      rows.flatMap((n) =>
+        n.eventType === 'checkout.refunded' &&
+        n.checkout &&
+        n.payment &&
+        (n.evidence === 'refund_debit_verified' || n.reversal === 'true')
+          ? [n.checkout]
+          : [],
+      ),
+    ),
+  ];
+  if (!hasStatements || !checkouts.length) return projectCentralNotices(rows, [], binding.account);
+  const statements = z.array(centralStatementSchema).parse(
+    await database.execute(sql`
+    WITH requested(checkout) AS (VALUES ${sql.join(
+      checkouts.map((id) => sql`(CAST(${id} AS text))`),
+      sql`, `,
+    )}),
+    account AS (
+      SELECT a.id FROM billing_gateway.accounts a JOIN billing_gateway.bindings b ON b.account_id=a.id
+      WHERE a.provider='abacatepay' AND a.environment=${binding.environment} AND a.external_account_id=${binding.account}
+        AND b.clinic_id=${clinicId} AND b.subscription_id=${subscriptionId}
+        AND coalesce((SELECT r.id FROM billing_gateway.recontracts r WHERE r.account_id=b.account_id
+          AND r.clinic_id=b.clinic_id AND r.subscription_id=b.subscription_id AND r.invoice_id IS NOT NULL
+          ORDER BY r.created_at DESC,r.id DESC LIMIT 1),b.subscription_id)=${binding.generation}
+    ), owners AS (
+      SELECT b.account_id,b.clinic_id,b.subscription_id,b.subscription_id generation,b.external_customer_id customer,q.checkout
+        FROM requested q JOIN billing_gateway.bindings b ON b.external_checkout_id=q.checkout JOIN account a ON a.id=b.account_id
+      UNION SELECT r.account_id,r.clinic_id,r.subscription_id,r.id,r.external_customer_id,q.checkout
+        FROM requested q JOIN billing_gateway.recontracts r ON r.external_checkout_id=q.checkout JOIN account a ON a.id=r.account_id
+        WHERE r.invoice_id IS NOT NULL
+      UNION SELECT o.account_id,o.clinic_id,o.subscription_id,coalesce(r.id,b.subscription_id),o.external_customer_id,q.checkout
+        FROM requested q JOIN billing_gateway.recurring_payment_observations o ON o.checkout_id=q.checkout
+        JOIN account a ON a.id=o.account_id JOIN billing_gateway.bindings b ON b.account_id=o.account_id
+          AND b.clinic_id=o.clinic_id AND b.subscription_id=o.subscription_id
+        LEFT JOIN billing_gateway.recontracts r ON r.account_id=o.account_id AND r.clinic_id=o.clinic_id
+          AND r.subscription_id=o.subscription_id AND r.external_subscription_id=o.external_subscription_id
+          AND r.external_customer_id=o.external_customer_id AND r.invoice_id IS NOT NULL
+        WHERE r.id IS NOT NULL OR (b.external_subscription_id=o.external_subscription_id AND b.external_customer_id=o.external_customer_id)
+    ), ownership AS (
+      SELECT owners.*,count(*) OVER (PARTITION BY account_id,checkout) matches FROM owners
+    ), scoped AS (
+      SELECT i.checkout_id checkout,o.generation,o.customer,i.statement_id AS "statementId",i.statement_created_at AS at,
+        CASE WHEN i.conflict OR s.state<>'complete' OR s.generation<>i.seen_generation
+          OR i.statement_created_at>s.started_at THEN 1 ELSE 0 END AS conflict,CAST(i.payload AS text) AS body
+      FROM billing_gateway.statement_scan_items i
+      JOIN billing_gateway.statement_scans s ON s.id=i.scan_id AND s.account_id=i.account_id AND s.purpose=i.purpose
+      JOIN ownership o ON o.account_id=i.account_id AND o.checkout=i.checkout_id AND o.matches=1
+      WHERE i.purpose='adjustments' AND o.customer IS NOT NULL
+        AND o.clinic_id=${clinicId} AND o.subscription_id=${subscriptionId}
+    ) SELECT checkout,generation,customer,"statementId",at,conflict,body FROM scoped
+  `),
+  );
+  return projectCentralNotices(rows, statements, binding.account);
 }
 
 /** Private facts are bounded again by the tenant-visible subscription and clinic. */
@@ -225,9 +250,14 @@ export async function selectCentralBinding(
   clinicId: string,
   subscriptionId: string,
 ) {
-  const [schema] = z.tuple([z.object({ hasBindings: z.boolean(), ready: z.boolean() })]).parse(
-    await database.execute(sql`
+  const [schema] = z
+    .tuple([z.object({ hasBindings: z.boolean(), hasStatements: z.boolean(), ready: z.boolean() })])
+    .parse(
+      await database.execute(sql`
     SELECT to_regclass('billing_gateway.bindings') IS NOT NULL AS "hasBindings",
+      (to_regclass('billing_gateway.statement_scans') IS NOT NULL
+      AND to_regclass('billing_gateway.recurring_payment_observations') IS NOT NULL
+      AND to_regclass('billing_gateway.statement_scan_items') IS NOT NULL) AS "hasStatements",
       to_regclass('billing_gateway.bindings') IS NOT NULL
       AND to_regclass('billing_gateway.accounts') IS NOT NULL
       AND to_regclass('billing_gateway.event_inbox') IS NOT NULL
@@ -236,7 +266,7 @@ export async function selectCentralBinding(
       AND to_regclass('billing_gateway.recontracts') IS NOT NULL
       AND to_regclass('billing_gateway.cancellations') IS NOT NULL AS ready
   `),
-  );
+    );
   if (!schema.hasBindings) return null;
   if (!schema.ready) {
     const [row] = z.tuple([z.object({ linked: z.boolean() })]).parse(
@@ -298,7 +328,13 @@ export async function selectCentralBinding(
   if (!binding) return null;
   const notices =
     binding.provider === 'abacatepay'
-      ? await selectCentralNotices(database, clinicId, subscriptionId, binding)
+      ? await selectCentralNotices(
+          database,
+          clinicId,
+          subscriptionId,
+          binding,
+          schema.hasStatements,
+        )
       : [];
   return { ...binding, notices };
 }

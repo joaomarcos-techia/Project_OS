@@ -314,6 +314,13 @@ describe('AssinaturaPage', () => {
                 registradoEm: '2026-11-20T12:00:00Z',
                 debitoCentavos: 6000,
               },
+              {
+                id: current,
+                generation: current,
+                fato: 'estorno_em_revisao',
+                registradoEm: '2026-12-02T12:00:00Z',
+                debitoCentavos: null,
+              },
             ],
           },
     );
@@ -341,6 +348,9 @@ describe('AssinaturaPage', () => {
     expect(
       within(section).getByText(/débito de estorno confirmado.*60,00.*contratação anterior/i),
     ).toBeTruthy();
+    const pending = within(section).getByText(/estorno em revisão.*contratação atual/i);
+    expect(pending.textContent).not.toMatch(/R\$|60,00/);
+    expect(within(section).getAllByText(/60,00/)).toHaveLength(1);
     expect(screen.getByText(/permite escrita clínica/i)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Ver comprovante' }).getAttribute('href')).toBe(
       'https://app.abacatepay.com/receipt/sintetico',

@@ -29,7 +29,9 @@ const binding = {
 describe('leituras de assinatura', () => {
   it('esquema privado incompleto retorna vínculo indisponível antes de consultar tabelas privadas', async () => {
     const database = {
-      execute: vi.fn().mockResolvedValueOnce([{ ready: false, hasBindings: false }]),
+      execute: vi
+        .fn()
+        .mockResolvedValueOnce([{ ready: false, hasBindings: false, hasStatements: false }]),
     };
     await expect(selectCentralBinding(database, clinicId, subscriptionId)).resolves.toBeNull();
     expect(database.execute).toHaveBeenCalledTimes(1);
@@ -40,7 +42,7 @@ describe('leituras de assinatura', () => {
       const database = {
         execute: vi
           .fn()
-          .mockResolvedValueOnce([{ ready: false, hasBindings: true }])
+          .mockResolvedValueOnce([{ ready: false, hasBindings: true, hasStatements: true }])
           .mockResolvedValueOnce([{ linked }]),
       };
       expect(await selectCentralBinding(database, clinicId, subscriptionId)).toBe(
@@ -53,7 +55,7 @@ describe('leituras de assinatura', () => {
     const database = {
       execute: vi
         .fn<(statement: SQL) => Promise<unknown>>()
-        .mockResolvedValueOnce([{ ready: true, hasBindings: true }])
+        .mockResolvedValueOnce([{ ready: true, hasBindings: true, hasStatements: true }])
         .mockResolvedValueOnce([binding])
         .mockResolvedValueOnce([]),
     };
@@ -70,7 +72,7 @@ describe('leituras de assinatura', () => {
     const database = {
       execute: vi
         .fn()
-        .mockResolvedValueOnce([{ ready: true, hasBindings: true }])
+        .mockResolvedValueOnce([{ ready: true, hasBindings: true, hasStatements: true }])
         .mockResolvedValueOnce([binding, { ...binding, account: 'outra_conta' }]),
     };
     await expect(selectCentralBinding(database, clinicId, subscriptionId)).rejects.toThrow();

@@ -37,7 +37,10 @@ const rotulosOcorrencia = {
   aviso_disputa: 'Notificação de disputa conferida',
   aviso_perda_disputa: 'Notificação de perda em disputa conferida',
   aviso_falha: 'Notificação de falha de pagamento conferida',
-  aviso_estorno: 'Notificação de estorno conferida',
+  aviso_estorno: 'Notificação de estorno conferida · identificação do lançamento em revisão',
+  estorno_em_revisao:
+    'Notificações de estorno em revisão · lançamentos ou valores pendentes de conciliação',
+  reversao_em_revisao: 'Notificações de reversão em revisão · lançamentos pendentes de conciliação',
   reversao_observada: 'Reversão observada no extrato',
   debito_estorno_confirmado: 'Débito de estorno confirmado',
 };
