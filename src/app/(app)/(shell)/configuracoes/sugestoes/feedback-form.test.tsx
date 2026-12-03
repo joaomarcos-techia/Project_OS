@@ -41,8 +41,9 @@ describe('FeedbackForm', () => {
     expect(screen.getByRole('link', { name: `Protocolo ${PROTOCOL}` }).getAttribute('href')).toBe(
       `/configuracoes/sugestoes?protocolo=${PROTOCOL}`,
     );
-    expect(title().value).toBe('');
+    // O aviso aparece antes do efeito que limpa o texto e depois move o foco.
     await waitFor(() => expect(document.activeElement).toBe(alert));
+    expect(title().value).toBe('');
 
     await fillAndSend();
     await waitFor(() => expect(submitFeedbackAction).toHaveBeenCalledTimes(2));
