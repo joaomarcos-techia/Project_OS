@@ -54,11 +54,43 @@ describe('data padrão no fuso da clínica', () => {
     ['clínica em UTC no mesmo instante', '2026-08-17T00:00:00.000Z', 'UTC', '2026-08-17'],
   ])('%s', (_case, now, tz, expected) => {
     vi.useFakeTimers({ now: new Date(now), toFake: ['Date'] });
-    render(<NewAppointmentDrawer data={{ ...baseData, tz }} />);
+    // Dia já passado na agenda: vale só o fuso.
+    render(<NewAppointmentDrawer data={{ ...baseData, tz, ymd: '2026-01-02' }} />);
     fireEvent.click(screen.getByRole('button', { name: 'Novo atendimento' }));
     const date = screen.getByLabelText('Data') as HTMLInputElement;
     expect(date.value).toBe(expected);
     expect(date.min).toBe(expected);
+  });
+});
+
+describe('data inicial a partir do dia aberto na agenda', () => {
+  const open = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Novo atendimento' }));
+    return screen.getByLabelText('Data') as HTMLInputElement;
+  };
+  const close = () => fireEvent.click(screen.getByRole('button', { name: 'Fechar' }));
+
+  it.each([
+    ['dia futuro na visão Dia', { view: 'day', ymd: '2026-10-03' }, '2026-10-03'],
+    ['o próprio dia de hoje', { view: 'day', ymd: '2026-08-16' }, '2026-08-16'],
+    ['dia passado na visão Dia', { view: 'day', ymd: '2026-08-01' }, '2026-08-16'],
+    ['semana futura', { view: 'week', ymd: '2026-10-03' }, '2026-08-16'],
+    ['mês futuro', { view: 'month', ymd: '2026-10-03' }, '2026-08-16'],
+  ] as const)('%s', (_case, period, expected) => {
+    vi.useFakeTimers({ now: new Date('2026-08-16T15:00:00.000Z'), toFake: ['Date'] });
+    render(<NewAppointmentDrawer data={{ ...baseData, ...period }} />);
+    const date = open();
+    expect(date.value).toBe(expected);
+    expect(date.min).toBe('2026-08-16');
+  });
+
+  it('acompanha a troca de dia sem desmontar a gaveta, e a data editada some ao fechar', () => {
+    vi.useFakeTimers({ now: new Date('2026-08-16T15:00:00.000Z'), toFake: ['Date'] });
+    const { rerender } = render(<NewAppointmentDrawer data={{ ...baseData, ymd: '2026-10-03' }} />);
+    fireEvent.change(open(), { target: { value: '2026-10-20' } });
+    close();
+    rerender(<NewAppointmentDrawer data={{ ...baseData, ymd: '2026-10-05' }} />);
+    expect(open().value).toBe('2026-10-05');
   });
 });
 
@@ -179,7 +211,7 @@ describe('cadastro rápido de paciente no novo atendimento', () => {
     render(<NewAppointmentDrawer data={{ ...baseData, canCreatePatient: true }} />);
     fireEvent.click(screen.getByRole('button', { name: 'Novo atendimento' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cadastrar novo paciente' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar' }));
 
     expect(screen.queryByRole('group', { name: 'Novo paciente' })).toBeNull();
     expect(quick.criarPacienteRapido).not.toHaveBeenCalled();
