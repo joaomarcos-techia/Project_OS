@@ -4,7 +4,13 @@ import { Alert } from '@/components/ui/alert';
 import type { TrialAccessSnapshot } from '@/lib/trial-access';
 import { isTrialResource, TRIAL_RESOURCE_LIMITS } from '@/lib/trial-access/policy';
 
-export function TrialAccessNotice({ snapshot }: { snapshot: TrialAccessSnapshot | null }) {
+export function TrialAccessNotice({
+  snapshot,
+  canOpenSubscription,
+}: {
+  snapshot: TrialAccessSnapshot | null;
+  canOpenSubscription: boolean;
+}) {
   if (!snapshot?.restricted) return null;
   return (
     <Alert variant="info" title="Avaliação do sistema">
@@ -29,9 +35,11 @@ export function TrialAccessNotice({ snapshot }: { snapshot: TrialAccessSnapshot 
         do plano. Cada recurso também exige as permissões e a disponibilidade do módulo; pagar não
         libera módulos ainda em desenvolvimento.
       </p>
-      <Link href="/configuracoes/assinatura" className="mt-2 inline-block underline">
-        Ver minha assinatura
-      </Link>
+      {canOpenSubscription ? (
+        <Link href="/configuracoes/assinatura" className="mt-2 inline-block underline">
+          Ver minha assinatura
+        </Link>
+      ) : null}
     </Alert>
   );
 }

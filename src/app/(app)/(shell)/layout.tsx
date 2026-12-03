@@ -130,7 +130,11 @@ export default async function ShellLayout({ children }: { children: ReactNode })
           ? { clinicSettingsHref: '/configuracoes/perfil' }
           : {})}
       >
-        <TrialAccessNotice snapshot={trialAccess} />
+        {/* Mesma regra de /configuracoes/assinatura: sem ela, o link só levaria a "Sem acesso". */}
+        <TrialAccessNotice
+          snapshot={trialAccess}
+          canOpenSubscription={user.permissions.includes(PERMISSIONS.MANAGE_SETTINGS)}
+        />
         {/* R42 (requisito 42 da ANS): último acesso, só no perfil TISS (componente do #55). */}
         <LastAccessNotice />
         {children}
