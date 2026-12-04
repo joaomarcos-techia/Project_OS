@@ -260,6 +260,21 @@ export function clinicDayBounds(tz: string, now: Date = new Date()): { from: Dat
   };
 }
 
+/**
+ * Janela [from, to) do dia civil `ymd` ('AAAA-MM-DD') na timezone da clínica, como instantes UTC. Mesmas bordas
+ * de `clinicDayBounds`, para um dia escolhido (ex.: a data de um agendamento) em vez de "hoje"; o dia pode ter
+ * 23 h ou 25 h (TEMPO-D2).
+ */
+export function clinicDayBoundsOf(tz: string, ymd: string): { from: Date; to: Date } {
+  const format = wallFormat(tz);
+  const [y, m, d] = ymd.split('-').map(Number) as [number, number, number];
+  const day: CivilDay = { y, m, d };
+  return {
+    from: new Date(civilDayStartMs(format, day)),
+    to: new Date(civilDayStartMs(format, shiftCivilDay(day, 1))),
+  };
+}
+
 /** Janela [1º do mês 00:00, 1º do mês seguinte 00:00) no fuso da clínica (UTC). */
 export function clinicMonthBounds(tz: string, now: Date = new Date()): { from: Date; to: Date } {
   const format = wallFormat(tz);

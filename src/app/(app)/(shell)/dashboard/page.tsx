@@ -29,6 +29,7 @@ import { countOpenHandoffs, type HandoffPulse } from '@/contexts/ai-agent/querie
 import { getRecentActivity, type AuditActivity } from '@/lib/audit/recent';
 import { PERMISSIONS } from '@/lib/auth/permissions';
 import { AuthError, getCurrentUser } from '@/lib/auth/tenant-context';
+import { addDaysToYmd, todayInTimeZone } from '@/lib/datetime/clinic-calendar';
 import { env } from '@/lib/env';
 import { formatBRL } from '@/lib/format';
 import { captureBackgroundError } from '@/lib/observability/capture';
@@ -48,17 +49,6 @@ import styles from './dashboard.module.css';
 export const metadata: Metadata = { title: 'Dashboard' };
 
 export const dynamic = 'force-dynamic';
-
-/* ---- série do gráfico (últimos 7 dias, tz da clínica) ---- */
-function ymd(tz: string, offsetDays: number): string {
-  const fmt = new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  return fmt.format(new Date(Date.now() + offsetDays * 86_400_000));
-}
 
 function weekdayLabel(date: string): string {
   return new Date(`${date}T12:00:00`)
@@ -164,7 +154,10 @@ export default async function DashboardPage() {
   const clinicId = user.clinicId;
   const tz = await getClinicTimezone(clinicId);
   const { from, to } = clinicDayBounds(tz);
-  const dias = Array.from({ length: 7 }, (_, i) => ymd(tz, i - 6));
+  // Série do gráfico: os últimos 7 dias civis no fuso da clínica, por aritmética de calendário. Somar 24 h
+  // fixas a "agora" pulava ou repetia um dia logo depois de um dia de 23 h ou 25 h (TEMPO-D2).
+  const hoje = todayInTimeZone(tz);
+  const dias = Array.from({ length: 7 }, (_, i) => addDaysToYmd(hoje, i - 6));
   const demoMode = Boolean(
     env.DASHBOARD_DEMO_USER_ID === user.userId && env.DASHBOARD_DEMO_CLINIC_ID === clinicId,
   );
@@ -215,7 +208,7 @@ export default async function DashboardPage() {
       : blockOk(NO_CASH_FLOW),
     canViewFinancial
       ? readBlock('revenue_series', clinicId, async () =>
-          demoData ? demoData.serie : listCashFlowDaily(clinicId, dias[0]!, ymd(tz, 1)),
+          demoData ? demoData.serie : listCashFlowDaily(clinicId, dias[0]!, addDaysToYmd(hoje, 1)),
         )
       : blockOk<CashFlowSeries>([]),
     // Atividade recente (audit) — feed sensível, gateado em view:audit

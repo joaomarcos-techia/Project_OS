@@ -3,6 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Env } from '@/lib/env';
+import { formatBRL } from '@/lib/format';
 
 const {
   AuthError,
@@ -322,6 +323,30 @@ describe('DashboardPage', () => {
       // 01:00 UTC de sexta ainda é 22:00 de quinta em São Paulo: a data e a hora
       // do subtítulo saem do fuso da clínica, não do servidor.
       expect(screen.getByText('Quinta-feira, 3 de setembro · atualizado às 22:00')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // TEMPO-D2 — a série são os 7 últimos dias civis da clínica. Somar 24 h fixas a "agora" pulava o dia de 23 h
+  // ou repetia o de 25 h logo depois da troca de horário, e o total do gráfico mudava junto.
+  it.each([
+    ['America/New_York', '2027-03-15T04:30:00.000Z', '2027-03-09', '2027-03-16', '2027-03-14'],
+    ['America/New_York', '2027-11-09T04:30:00.000Z', '2027-11-02', '2027-11-09', '2027-11-07'],
+    ['America/Sao_Paulo', '2018-11-05T02:30:00.000Z', '2018-10-30', '2018-11-06', '2018-11-04'],
+    ['America/Sao_Paulo', '2019-02-18T02:30:00.000Z', '2019-02-11', '2019-02-18', '2019-02-16'],
+    ['America/Sao_Paulo', '2026-12-03T15:00:00.625Z', '2026-11-27', '2026-12-04', '2026-12-02'],
+  ])('série de 7 dias civis em %s às %s', async (tz, now, primeiro, amanha, diaDaTroca) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(now));
+    getClinicTimezone.mockResolvedValue(tz);
+    listCashFlowDaily.mockResolvedValue([{ date: diaDaTroca, totalRecebido: 10_000 }]);
+
+    try {
+      const { container } = render(await DashboardPage());
+      expect(listCashFlowDaily).toHaveBeenCalledWith(clinicId, primeiro, amanha);
+      // Hoje ao vivo (18.000) mais o dia da troca (10.000), contado uma vez só.
+      expect(container.textContent).toContain(`Últimos 7 dias · ${formatBRL(28_000)}`);
     } finally {
       vi.useRealTimers();
     }

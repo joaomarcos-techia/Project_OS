@@ -125,6 +125,13 @@ describe('quando', () => {
     // 02:00 UTC do dia 9 ainda é 23:00 do dia 8 em São Paulo.
     expect(quando('2026-10-09T02:00:00.000Z', TZ, NOW)).toBe('23:00');
   });
+
+  it('amanhã é o próximo dia civil, também antes de um dia de 23 h (TEMPO-D2)', () => {
+    // 23h30 de 13/03/2027 em Nova York; o dia 14/03 tem 23 h, então agora + 24 h já é 15/03.
+    const vespera = new Date('2027-03-14T04:30:00.000Z');
+    expect(quando('2027-03-14T14:00:00.000Z', 'America/New_York', vespera)).toBe('amanhã às 10:00');
+    expect(quando('2027-03-15T04:10:00.000Z', 'America/New_York', vespera)).toBe('15/03 às 00:10');
+  });
 });
 
 describe('contextCopy e actionCopy', () => {

@@ -21,6 +21,7 @@ import { z } from 'zod';
 
 import { processOutboxSoon } from '@/app/api/cron/outbox/process-soon';
 import { getFailedJobChargeRef } from '@/contexts/ai-agent/queries';
+import { clinicDayBoundsOf } from '@/contexts/financial/logic';
 import { changeAppointmentModalityAction } from '@/contexts/health-insurance/config-actions';
 import {
   checkSchedulingChoice,
@@ -124,13 +125,6 @@ async function scheduledAtIso(clinicId: string, date: string, time: string): Pro
   return zonedWallToUtc(+d[1]!, +d[2]!, +d[3]!, +t[1]!, +t[2]!, tz).toISOString();
 }
 
-/** Janela [00:00, 24:00) do dia-alvo no fuso da clínica, em UTC. */
-function dayBoundsFor(tz: string, ymd: string): { from: Date; to: Date } {
-  const [y, m, d] = ymd.split('-').map(Number) as [number, number, number];
-  const from = zonedWallToUtc(y, m, d, 0, 0, tz);
-  return { from, to: new Date(from.getTime() + 86_400_000) };
-}
-
 function todayYmd(tz: string): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: tz,
@@ -153,7 +147,8 @@ async function findDuplicadoNoDia(
   ymd: string,
 ): Promise<boolean> {
   const tz = (await getClinicTimezone(clinicId)) ?? 'America/Sao_Paulo';
-  const { from, to } = dayBoundsFor(tz, ymd);
+  // Dia civil inteiro no fuso da clínica: 23 h ou 25 h na troca de horário, não 24 h fixas.
+  const { from, to } = clinicDayBoundsOf(tz, ymd);
   const ativos = await listAppointments(clinicId, {
     from,
     to,

@@ -15,6 +15,7 @@ import {
   DELIVERY_FAILURE_WINDOW_DAYS,
   type ProactiveFailureCause,
 } from '@/contexts/ai-agent/proactive-jobs/domain/delivery-failure';
+import { addDaysToYmd } from '@/lib/datetime/clinic-calendar';
 
 import type { AgendaDeliveryFailure, AgendaDeliveryFailureKind } from './delivery-failures';
 import { todayYmd, ymdInTz } from './range';
@@ -178,8 +179,10 @@ function diaMes(iso: string, tz: string): string {
  */
 export function quando(iso: string, tz: string, now: Date): string {
   const alvo = ymdInTz(iso, tz);
-  if (alvo === todayYmd(tz, now)) return hora(iso, tz);
-  if (alvo === todayYmd(tz, new Date(now.getTime() + 24 * 60 * 60 * 1000))) {
+  const hoje = todayYmd(tz, now);
+  if (alvo === hoje) return hora(iso, tz);
+  // Amanhã é o próximo dia civil, não "agora + 24 h" (que cai depois de amanhã perto de um dia de 23 h).
+  if (alvo === addDaysToYmd(hoje, 1)) {
     return `amanhã às ${hora(iso, tz)}`;
   }
   return `${diaMes(iso, tz)} às ${hora(iso, tz)}`;
