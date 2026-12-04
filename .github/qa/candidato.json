@@ -1,0 +1,100 @@
+{
+  "versao": 1,
+  "unidade": "QORO-1202-08-agenda",
+  "sha_codigo": "0fb50f262c17908f43d6faeec4b38aa8cb5aa66a",
+  "sha_pai_controle": "8d23e5954ada910e6f624c7db4150ba944aca2a5",
+  "base_publicacao": "79577d3a50621d74253ad4c66914f6c1544a5eb4",
+  "focal": [
+    "src/app/(app)/(shell)/agenda/actions-dia-civil.test.ts",
+    "src/app/(app)/(shell)/agenda/create-appointment-date.test.ts",
+    "src/app/(app)/(shell)/agenda/delivery-failure-copy.test.ts",
+    "src/app/(app)/(shell)/agenda/new-appointment-drawer.test.tsx",
+    "src/app/(app)/(shell)/agenda/range.test.ts",
+    "src/app/(app)/(shell)/consultorio/board-logic.test.ts",
+    "src/app/(app)/(shell)/dashboard/data.test.ts",
+    "src/app/(app)/(shell)/dashboard/page.test.tsx",
+    "src/app/(app)/(shell)/financeiro/lancamento-actions.test.ts",
+    "src/app/(app)/(shell)/financeiro/page.test.tsx",
+    "src/contexts/financial/clinic-bounds.test.ts",
+    "src/contexts/financial/types.test.ts",
+    "src/contexts/scheduling/available-slots-dst.test.ts",
+    "src/contexts/scheduling/recurrence-policy.test.ts",
+    "src/contexts/scheduling/slot-resolver.test.ts",
+    "src/lib/test/run-workflow-local.test.ts",
+    "src/lib/test/vitest-environment.test.ts"
+  ],
+  "controle": {
+    "testes_sobrepostos": [
+      "src/app/(app)/(shell)/agenda/create-appointment-date.test.ts",
+      "src/contexts/scheduling/available-slots-dst.test.ts"
+    ],
+    "ausentes_no_pai": ["localSlotInstants"],
+    "falhas_esperadas": [
+      {
+        "arquivo": "src/app/(app)/(shell)/agenda/create-appointment-date.test.ts",
+        "nome": "ausência médica com hora que o fuso pula (QORO-1202-08 D1) > início às 02:30 de 14/03/2027 em Nova York é recusado antes de cancelar ou transferir consultas",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/agenda/create-appointment-date.test.ts",
+        "nome": "ausência médica com hora que o fuso pula (QORO-1202-08 D1) > fim às 02:30 de 14/03/2027 em Nova York é recusado antes de cancelar ou transferir consultas",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-dst.test.ts",
+        "nome": "getAvailableSlots na virada do horário de verão > salto em Nova York (14/03/2027): 02:00 e 02:30 não viram vaga; a primeira depois é 03:00",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-dst.test.ts",
+        "nome": "getAvailableSlots na virada do horário de verão > hora repetida em Nova York (07/11/2027): 01:30 na primeira ocorrência, 30 min reais",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-dst.test.ts",
+        "nome": "localSlotInstants — conversão de uma vaga, sem a política da recorrência > NY · 02:30–03:00 no salto → sem vaga",
+        "erro": "funcao_ausente"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-dst.test.ts",
+        "nome": "localSlotInstants — conversão de uma vaga, sem a política da recorrência > NY · 02:00–02:30 no salto → sem vaga",
+        "erro": "funcao_ausente"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-dst.test.ts",
+        "nome": "localSlotInstants — conversão de uma vaga, sem a política da recorrência > SP 2018 · 00:00–00:30, meia-noite que não existiu → sem vaga",
+        "erro": "funcao_ausente"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-dst.test.ts",
+        "nome": "localSlotInstants — conversão de uma vaga, sem a política da recorrência > duração zero → sem vaga",
+        "erro": "funcao_ausente"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-dst.test.ts",
+        "nome": "localSlotInstants — conversão de uma vaga, sem a política da recorrência > NY · 03:00, primeiro horário válido depois do salto",
+        "erro": "funcao_ausente"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-dst.test.ts",
+        "nome": "localSlotInstants — conversão de uma vaga, sem a política da recorrência > NY · 01:30–02:00, fim local no salto",
+        "erro": "funcao_ausente"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-dst.test.ts",
+        "nome": "localSlotInstants — conversão de uma vaga, sem a política da recorrência > NY · 01:00–02:00 na hora repetida",
+        "erro": "funcao_ausente"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-dst.test.ts",
+        "nome": "localSlotInstants — conversão de uma vaga, sem a política da recorrência > SP 2018 · 01:00, primeiro instante do dia",
+        "erro": "funcao_ausente"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-dst.test.ts",
+        "nome": "localSlotInstants — conversão de uma vaga, sem a política da recorrência > SP · dia comum",
+        "erro": "funcao_ausente"
+      }
+    ]
+  }
+}
