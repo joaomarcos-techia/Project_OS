@@ -38,6 +38,143 @@ describe('rangeFor (fuso da clínica)', () => {
   });
 });
 
+// TEMPO-D3: dia e semana vão do 1º instante de um dia civil ao 1º instante do dia
+// seguinte (ou da segunda seguinte), sem somar 24 h. Datas de 23/25 h da troca de
+// horário; as bordas esperadas batem com o oráculo por minuto do TEMPO-D2.
+describe('rangeFor — dia civil de 23/25 h (troca de horário)', () => {
+  const NY = 'America/New_York';
+  const iso = (r: { from: Date; to: Date }) => [r.from.toISOString(), r.to.toISOString()];
+  const horas = (r: { from: Date; to: Date }) => (r.to.getTime() - r.from.getTime()) / 3_600_000;
+
+  it.each([
+    [
+      'NY 14/03/2027 (23 h)',
+      NY,
+      '2027-03-14',
+      '2027-03-14T05:00:00.000Z',
+      '2027-03-15T04:00:00.000Z',
+      23,
+    ],
+    [
+      'NY 07/11/2027 (25 h)',
+      NY,
+      '2027-11-07',
+      '2027-11-07T04:00:00.000Z',
+      '2027-11-08T05:00:00.000Z',
+      25,
+    ],
+    [
+      'SP 04/11/2018 (23 h, sem meia-noite)',
+      SP,
+      '2018-11-04',
+      '2018-11-04T03:00:00.000Z',
+      '2018-11-05T02:00:00.000Z',
+      23,
+    ],
+    [
+      'SP 16/02/2019 (25 h)',
+      SP,
+      '2019-02-16',
+      '2019-02-16T02:00:00.000Z',
+      '2019-02-17T03:00:00.000Z',
+      25,
+    ],
+    // O pai começava este dia 1 h cedo (passada única pelo offset da véspera).
+    [
+      'SP 17/02/2019 (dia seguinte ao de 25 h)',
+      SP,
+      '2019-02-17',
+      '2019-02-17T03:00:00.000Z',
+      '2019-02-18T03:00:00.000Z',
+      24,
+    ],
+    [
+      'controle NY 13/03/2027',
+      NY,
+      '2027-03-13',
+      '2027-03-13T05:00:00.000Z',
+      '2027-03-14T05:00:00.000Z',
+      24,
+    ],
+    [
+      'controle SP 03/12/2026',
+      SP,
+      '2026-12-03',
+      '2026-12-03T03:00:00.000Z',
+      '2026-12-04T03:00:00.000Z',
+      24,
+    ],
+  ])('dia %s', (_caso, tz, ymd, from, to, h) => {
+    const r = rangeFor('day', ymd, tz);
+    expect(iso(r)).toEqual([from, to]);
+    expect(horas(r)).toBe(h);
+  });
+
+  it.each([
+    [
+      'NY 08–14/03/2027 (contém o dia de 23 h)',
+      NY,
+      '2027-03-14',
+      '2027-03-08T05:00:00.000Z',
+      '2027-03-15T04:00:00.000Z',
+      167,
+    ],
+    [
+      'NY 01–07/11/2027 (contém o dia de 25 h)',
+      NY,
+      '2027-11-07',
+      '2027-11-01T04:00:00.000Z',
+      '2027-11-08T05:00:00.000Z',
+      169,
+    ],
+    [
+      'SP 29/10–04/11/2018 (contém o dia de 23 h)',
+      SP,
+      '2018-11-04',
+      '2018-10-29T03:00:00.000Z',
+      '2018-11-05T02:00:00.000Z',
+      167,
+    ],
+    [
+      'SP 11–17/02/2019 (contém o dia de 25 h)',
+      SP,
+      '2019-02-16',
+      '2019-02-11T02:00:00.000Z',
+      '2019-02-18T03:00:00.000Z',
+      169,
+    ],
+    [
+      'controle NY 15–21/03/2027',
+      NY,
+      '2027-03-17',
+      '2027-03-15T04:00:00.000Z',
+      '2027-03-22T04:00:00.000Z',
+      168,
+    ],
+  ])('semana %s', (_caso, tz, ymd, from, to, h) => {
+    const r = rangeFor('week', ymd, tz);
+    expect(iso(r)).toEqual([from, to]);
+    expect(horas(r)).toBe(h);
+  });
+
+  it('dias e semanas vizinhos se encaixam sem buraco nem sobreposição', () => {
+    // [fuso, dia da troca, dia seguinte, um dia da semana seguinte]
+    for (const [tz, dia, amanha, semanaSeguinte] of [
+      [NY, '2027-03-14', '2027-03-15', '2027-03-15'],
+      [NY, '2027-11-07', '2027-11-08', '2027-11-08'],
+      [SP, '2018-11-04', '2018-11-05', '2018-11-05'],
+      [SP, '2019-02-16', '2019-02-17', '2019-02-18'],
+    ] as const) {
+      expect(rangeFor('day', dia, tz).to.getTime()).toBe(
+        rangeFor('day', amanha, tz).from.getTime(),
+      );
+      expect(rangeFor('week', dia, tz).to.getTime()).toBe(
+        rangeFor('week', semanaSeguinte, tz).from.getTime(),
+      );
+    }
+  });
+});
+
 describe('monthMatrix — segunda-start, 6×7', () => {
   it('julho/2026 começa numa quarta → 2 dias de junho antes', () => {
     const m = monthMatrix(2026, 7);

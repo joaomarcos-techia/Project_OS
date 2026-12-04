@@ -7,6 +7,8 @@
  * saem como instantes UTC (Date) para a query; o agrupamento por dia usa o
  * fuso da clínica (um atendimento às 23h SP não "vaza" para o dia seguinte UTC).
  */
+import { clinicDayBoundsOf } from '@/contexts/financial/logic';
+
 export type AgendaView = 'month' | 'week' | 'day';
 
 export function isAgendaView(v: string | undefined): v is AgendaView {
@@ -81,22 +83,19 @@ export interface DateRange {
 /** Faixa [from, to) da view a partir de um `ymd` de referência, no fuso da clínica. */
 export function rangeFor(view: AgendaView, ymd: string, tz: string): DateRange {
   const { y, m, d } = parseYmd(ymd);
-  if (view === 'day') {
-    const from = clinicMidnightUtc(y, m, d, tz);
-    return { from, to: new Date(from.getTime() + DAY_MS) };
-  }
+  // Dia e semana: bordas no 1º instante de cada dia civil (helper F2/D2). Somar 24 h
+  // erra 1 h nos dias de 23/25 h da troca de horário (TEMPO-D3).
+  if (view === 'day') return clinicDayBoundsOf(tz, ymd);
   if (view === 'week') {
     // Segunda-feira da semana que contém y-m-d.
     const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0=Dom..6=Sáb
     const lead = (wd + 6) % 7; // dias desde segunda
     const mon = new Date(Date.UTC(y, m - 1, d - lead));
-    const from = clinicMidnightUtc(
-      mon.getUTCFullYear(),
-      mon.getUTCMonth() + 1,
-      mon.getUTCDate(),
-      tz,
-    );
-    return { from, to: new Date(from.getTime() + 7 * DAY_MS) };
+    const nextMon = new Date(Date.UTC(y, m - 1, d - lead + 7));
+    return {
+      from: clinicDayBoundsOf(tz, ymdOfUtc(mon)).from,
+      to: clinicDayBoundsOf(tz, ymdOfUtc(nextMon)).from,
+    };
   }
   // month
   const from = clinicMidnightUtc(y, m, 1, tz);
