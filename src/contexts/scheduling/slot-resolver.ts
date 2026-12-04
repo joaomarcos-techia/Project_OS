@@ -224,6 +224,9 @@ export function wallClockExists(
  * Convert a wall-clock time in `timeZone` to the corresponding UTC instant, pela política de
  * `recurrence-policy.ts`: hora ambígua → PRIMEIRA ocorrência; hora inexistente → depois da virada,
  * deslocada pelo tamanho do salto (02:30 no dia do salto em Nova York vira 03:30).
+ *
+ * O deslocamento é das ocorrências seguintes da série. Escolha direta (consulta, ausência) confere
+ * `wallClockExists` antes; vaga ordinária usa `localSlotInstants`.
  */
 export function zonedWallToUtc(
   year: number,
@@ -237,6 +240,25 @@ export function zonedWallToUtc(
   if (matches.length > 0) return new Date(matches[0]!);
   // Inexistente: com o offset de antes da virada, o instante já cai depois dela.
   return new Date(guess - tzOffsetMs(new Date(guess - ONE_DAY_MS), timeZone));
+}
+
+/**
+ * Instantes UTC de uma vaga de `computeSlots`, sem o deslocamento da recorrência. Início local
+ * inexistente (salto do horário de verão) não vira vaga; hora repetida fica na primeira ocorrência.
+ * O fim é o início mais a duração da vaga: início < fim, e o intervalo real tem os minutos que a
+ * vaga promete, também quando o fim local cai no salto ou na hora repetida.
+ */
+export function localSlotInstants(
+  slot: Pick<LocalSlot, 'date' | 'startMin' | 'endMin'>,
+  timeZone: string,
+): { startAt: Date; endAt: Date } | null {
+  const durationMin = slot.endMin - slot.startMin;
+  if (durationMin <= 0) return null;
+  const [year, month, day] = slot.date.split('-').map(Number) as [number, number, number];
+  const hour = Math.floor(slot.startMin / 60);
+  const [start] = wallClockInstants(year, month, day, hour, slot.startMin % 60, timeZone).matches;
+  if (start === undefined) return null;
+  return { startAt: new Date(start), endAt: new Date(start + durationMin * 60_000) };
 }
 
 function pad2(n: number): string {

@@ -36,8 +36,8 @@ import {
   eachLocalDayInRange,
   filterSlotsFrom,
   localDateMinutes,
+  localSlotInstants,
   parseTimeToMinutes,
-  zonedWallToUtc,
   type LocalAvailability,
   type LocalBusy,
   type LocalHoliday,
@@ -1115,24 +1115,20 @@ export async function getAvailableSlots(opts: GetAvailableSlotsOpts): Promise<Sl
       ? filterSlotsFrom(computed, localDateMinutes(opts.notBefore, timeZone))
       : computed;
 
-    return localSlots.map((s): Slot => {
-      const [y, m, d] = s.date.split('-').map(Number);
-      const startAt = zonedWallToUtc(
-        y!,
-        m!,
-        d!,
-        Math.floor(s.startMin / 60),
-        s.startMin % 60,
-        timeZone,
-      );
-      const endAt = zonedWallToUtc(y!, m!, d!, Math.floor(s.endMin / 60), s.endMin % 60, timeZone);
-      return {
-        doctorId: s.doctorId,
-        unitId: s.unitId,
-        startAt: startAt.toISOString(),
-        endAt: endAt.toISOString(),
-        durationMin: s.endMin - s.startMin,
-      };
+    // Vaga ordinária, sem o deslocamento da recorrência: início inexistente no salto do horário
+    // de verão não é oferecido, e toda vaga sai com início < fim (fim = início + duração).
+    return localSlots.flatMap((s): Slot[] => {
+      const at = localSlotInstants(s, timeZone);
+      if (!at) return [];
+      return [
+        {
+          doctorId: s.doctorId,
+          unitId: s.unitId,
+          startAt: at.startAt.toISOString(),
+          endAt: at.endAt.toISOString(),
+          durationMin: s.endMin - s.startMin,
+        },
+      ];
     });
   });
 }
