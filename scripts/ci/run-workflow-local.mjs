@@ -25,7 +25,10 @@ import path from 'node:path';
 const root = process.cwd();
 const args = process.argv.slice(2);
 const wf = args[0];
-if (!wf) throw new Error('uso: run-workflow-local.mjs <workflow.yml> --out <dir> [--only re] [--skip re] [--with-install]');
+if (!wf)
+  throw new Error(
+    'uso: run-workflow-local.mjs <workflow.yml> --out <dir> [--only re] [--skip re] [--with-install]',
+  );
 const opt = (name) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
@@ -56,7 +59,9 @@ function translate(cmd) {
         .replace(/\bpnpm (?!audit\b|install\b|exec\b)([a-z][\w:.-]*)/gu, (m, name) => {
           const s = scripts[name];
           if (!s) return m;
-          return s.replace(/^cross-env\s+/u, 'npx cross-env ').replace(/^(tsx|tsc|vitest|eslint|madge|playwright|next)\b/u, 'npx $1');
+          return s
+            .replace(/^cross-env\s+/u, 'npx cross-env ')
+            .replace(/^(tsx|tsc|vitest|eslint|madge|playwright|next)\b/u, 'npx $1');
         }),
     )
     .join('\n');
@@ -71,10 +76,16 @@ const envKey = (name) => (process.platform === 'win32' ? name.toUpperCase() : na
 /** Junta camadas de ambiente: a última vence, também quando só a caixa do nome difere no Windows. */
 function mergeEnv(...layers) {
   const merged = new Map();
-  for (const layer of layers) for (const [name, value] of Object.entries(layer ?? {})) merged.set(envKey(name), [name, String(value)]);
+  for (const layer of layers)
+    for (const [name, value] of Object.entries(layer ?? {}))
+      merged.set(envKey(name), [name, String(value)]);
   return { env: Object.fromEntries(merged.values()), nodeEnv: merged.get('NODE_ENV')?.[1] ?? null };
 }
-const shellEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !['NODE_ENV', 'VERCEL_ENV'].includes(envKey(name))));
+const shellEnv = Object.fromEntries(
+  Object.entries(process.env).filter(
+    ([name]) => !['NODE_ENV', 'VERCEL_ENV'].includes(envKey(name)),
+  ),
+);
 for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
   let n = 0;
   for (const step of job.steps ?? []) {
@@ -82,7 +93,13 @@ for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
     const name = step.name ?? step.uses ?? `passo ${n}`;
     if (!step.run) continue;
     if (!withInstall && /^Install dependencies$|Install Playwright/u.test(name)) {
-      results.push({ job: jobId, step: name, status: 'SKIPPED (instalação local já presente)', code: null, seconds: 0 });
+      results.push({
+        job: jobId,
+        step: name,
+        status: 'SKIPPED (instalação local já presente)',
+        code: null,
+        seconds: 0,
+      });
       continue;
     }
     if (/^Upload /u.test(name)) continue;
@@ -94,7 +111,12 @@ for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
     const { env, nodeEnv } = mergeEnv(shellEnv, doc.env, job.env, step.env, { CI: '' });
     const cmd = translate(step.run);
     const t0 = Date.now();
-    const r = spawnSync('bash', ['-e', '-c', cmd], { cwd: root, env, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
+    const r = spawnSync('bash', ['-e', '-c', cmd], {
+      cwd: root,
+      env,
+      encoding: 'utf8',
+      maxBuffer: 512 * 1024 * 1024,
+    });
     const seconds = Math.round((Date.now() - t0) / 1000);
     const file = `${String(results.length + 1).padStart(2, '0')}-${name.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 60)}.log`;
     writeFileSync(path.join(out, file), `$ ${cmd}\n\n${r.stdout ?? ''}\n${r.stderr ?? ''}\n`);
@@ -104,14 +126,32 @@ for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
   }
 }
 const sha = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
-const summary = { workflow: wf, sha, startedAt: new Date(started).toISOString(), totalSeconds: Math.round((Date.now() - started) / 1000), results };
+const summary = {
+  workflow: wf,
+  sha,
+  startedAt: new Date(started).toISOString(),
+  totalSeconds: Math.round((Date.now() - started) / 1000),
+  results,
+};
 writeFileSync(path.join(out, 'resumo.json'), JSON.stringify(summary, null, 1));
 writeFileSync(
   path.join(out, 'resumo.md'),
-  [`# ${wf} — execução LOCAL (sem GitHub Actions)`, '', `SHA \`${sha}\` · ${summary.startedAt} · ${summary.totalSeconds}s`, '', '| Passo | Resultado | Código | Duração | NODE_ENV | Log |', '| --- | --- | --- | --- | --- | --- |',
-    ...results.map((r) => `| ${r.step} | ${r.status} | ${r.code ?? '-'} | ${r.seconds}s | ${r.nodeEnv ?? (r.log ? 'ausente' : '-')} | ${r.log ?? '-'} |`)].join('\n') + '\n',
+  [
+    `# ${wf} — execução LOCAL (sem GitHub Actions)`,
+    '',
+    `SHA \`${sha}\` · ${summary.startedAt} · ${summary.totalSeconds}s`,
+    '',
+    '| Passo | Resultado | Código | Duração | NODE_ENV | Log |',
+    '| --- | --- | --- | --- | --- | --- |',
+    ...results.map(
+      (r) =>
+        `| ${r.step} | ${r.status} | ${r.code ?? '-'} | ${r.seconds}s | ${r.nodeEnv ?? (r.log ? 'ausente' : '-')} | ${r.log ?? '-'} |`,
+    ),
+  ].join('\n') + '\n',
 );
 const failed = results.filter((r) => r.status === 'FAIL');
-console.log(`\n${results.filter((r) => r.status === 'PASS').length} PASS, ${failed.length} FAIL, ${results.filter((r) => r.status.startsWith('SKIPPED')).length} SKIPPED em ${summary.totalSeconds}s → ${path.relative(root, out)}`);
+console.log(
+  `\n${results.filter((r) => r.status === 'PASS').length} PASS, ${failed.length} FAIL, ${results.filter((r) => r.status.startsWith('SKIPPED')).length} SKIPPED em ${summary.totalSeconds}s → ${path.relative(root, out)}`,
+);
 if (!existsSync(out)) process.exit(2);
 process.exit(failed.length ? 1 : 0);
