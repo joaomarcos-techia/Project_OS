@@ -116,7 +116,14 @@ describe('FinanceiroPage', () => {
     };
     mocks.listLancamentosPage.mockResolvedValue({
       items: [
-        { ...base, id: 'l-op', descricao: 'Guia de convênio', valor: 150, valorGlosado: 30, sourceHiGuideId: 'g-1' },
+        {
+          ...base,
+          id: 'l-op',
+          descricao: 'Guia de convênio',
+          valor: 150,
+          valorGlosado: 30,
+          sourceHiGuideId: 'g-1',
+        },
         { ...base, id: 'l-pac', descricao: 'Particular', valor: 200, sourceHiGuideId: null },
       ],
       total: 2,
@@ -136,7 +143,9 @@ describe('FinanceiroPage', () => {
     });
 
     const { container } = render(
-      await FinanceiroPage({ searchParams: Promise.resolve({ tipo: 'receber', origem: 'operadora' }) }),
+      await FinanceiroPage({
+        searchParams: Promise.resolve({ tipo: 'receber', origem: 'operadora' }),
+      }),
     );
 
     expect(mocks.listLancamentosPage).toHaveBeenCalledWith('clinic-a', {
@@ -149,10 +158,14 @@ describe('FinanceiroPage', () => {
       /Pacientes R\$\s200,00 · Operadoras R\$\s120,00/u,
     );
     expect(container.querySelectorAll('[data-origin="operadora"]')).toHaveLength(1);
-    const origem = screen.getByRole('combobox', { name: 'Filtrar por origem' }) as HTMLSelectElement;
+    const origem = screen.getByRole('combobox', {
+      name: 'Filtrar por origem',
+    }) as HTMLSelectElement;
     expect(origem.value).toBe('operadora');
     // A troca de tipo preserva a origem filtrada.
-    expect(screen.getByRole('link', { name: 'A pagar' }).getAttribute('href')).toBe('/financeiro?tipo=pagar&origem=operadora');
+    expect(screen.getByRole('link', { name: 'A pagar' }).getAttribute('href')).toBe(
+      '/financeiro?tipo=pagar&origem=operadora',
+    );
   });
 
   it('F2: em Nova York, 20/03/2027, a faixa do mês é março inteiro e a consulta recebe as bordas civis', async () => {

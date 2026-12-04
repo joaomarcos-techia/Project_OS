@@ -390,6 +390,13 @@ export type AppointmentImportBatchRow = typeof appointmentImportBatches.$inferSe
 
 // --- appointments ----------------------------------------------------------
 
+/**
+ * Teto de `appointments.duration_min` no CHECK `appointments_duration_chk` (abaixo e na migration
+ * 0015). A disponibilidade usa-o como piso de índice (queries.ts); available-slots-overlap.test.ts
+ * confere que o CHECK renderizado e esta constante coincidem. Mudar um exige mudar o outro.
+ */
+export const APPOINTMENT_MAX_DURATION_MIN = 480;
+
 export const appointments = pgTable(
   'appointments',
   {
@@ -502,6 +509,7 @@ export const appointments = pgTable(
     importReferenceUniq: uniqueIndex('appointments_import_reference_uniq')
       .on(t.importBatchId, t.importSourceReference)
       .where(sql`${t.importSourceReference} IS NOT NULL`),
+    // 480 = APPOINTMENT_MAX_DURATION_MIN (teste de coincidência em available-slots-overlap.test.ts).
     durationChk: check(
       'appointments_duration_chk',
       sql`${t.durationMin} > 0 AND ${t.durationMin} <= 480`,
