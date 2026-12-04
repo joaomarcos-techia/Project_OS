@@ -182,10 +182,48 @@ function tzOffsetMs(instant: Date, timeZone: string): number {
   return asUtc - instant.getTime();
 }
 
+const ONE_DAY_MS = 86_400_000;
+
+/** Instantes UTC em que o relógio de `timeZone` marca exatamente esta hora, em ordem. */
+function wallClockInstants(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  timeZone: string,
+): { guess: number; matches: number[] } {
+  const guess = Date.UTC(year, month - 1, day, hour, minute);
+  // Offsets de antes e de depois de uma virada próxima: a mesma hora pode valer 0, 1 ou 2 instantes.
+  const offsets = new Set(
+    [guess - ONE_DAY_MS, guess, guess + ONE_DAY_MS].map((at) => tzOffsetMs(new Date(at), timeZone)),
+  );
+  const matches = [...offsets]
+    .map((offset) => guess - offset)
+    .filter((at) => {
+      const p = zonedParts(new Date(at), timeZone);
+      return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) === guess;
+    })
+    .sort((a, b) => a - b);
+  return { guess, matches: [...new Set(matches)] };
+}
+
+/** A hora de parede existe no fuso nesse dia (falso só dentro do salto do horário de verão). */
+export function wallClockExists(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  timeZone: string,
+): boolean {
+  return wallClockInstants(year, month, day, hour, minute, timeZone).matches.length > 0;
+}
+
 /**
- * Convert a wall-clock time in `timeZone` to the corresponding UTC instant.
- * Two-pass to settle DST boundaries (Brazil has no DST since 2019, but kept
- * general for correctness/longevity).
+ * Convert a wall-clock time in `timeZone` to the corresponding UTC instant, pela política de
+ * `recurrence-policy.ts`: hora ambígua → PRIMEIRA ocorrência; hora inexistente → depois da virada,
+ * deslocada pelo tamanho do salto (02:30 no dia do salto em Nova York vira 03:30).
  */
 export function zonedWallToUtc(
   year: number,
@@ -195,12 +233,10 @@ export function zonedWallToUtc(
   minute: number,
   timeZone: string,
 ): Date {
-  const guess = Date.UTC(year, month - 1, day, hour, minute);
-  const off1 = tzOffsetMs(new Date(guess), timeZone);
-  let utc = guess - off1;
-  const off2 = tzOffsetMs(new Date(utc), timeZone);
-  if (off2 !== off1) utc = guess - off2;
-  return new Date(utc);
+  const { guess, matches } = wallClockInstants(year, month, day, hour, minute, timeZone);
+  if (matches.length > 0) return new Date(matches[0]!);
+  // Inexistente: com o offset de antes da virada, o instante já cai depois dela.
+  return new Date(guess - tzOffsetMs(new Date(guess - ONE_DAY_MS), timeZone));
 }
 
 function pad2(n: number): string {

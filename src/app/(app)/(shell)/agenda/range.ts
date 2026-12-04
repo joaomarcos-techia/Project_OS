@@ -35,10 +35,19 @@ function tzOffsetMs(date: Date, tz: string): number {
   return asUtc - date.getTime();
 }
 
-/** Instante UTC da meia-noite local (fuso da clínica) de um dia calendário. */
+/**
+ * Primeiro instante do dia calendário no fuso da clínica. Tenta os offsets de antes e de depois de
+ * uma virada próxima e fica com o menor candidato que já cai no dia: com a meia-noite existente é
+ * ela; se a virada pula a meia-noite (o horário de verão brasileiro até 2019), é a 01:00.
+ */
 function clinicMidnightUtc(y: number, m: number, d: number, tz: string): Date {
   const guess = Date.UTC(y, m - 1, d, 0, 0, 0);
-  return new Date(guess - tzOffsetMs(new Date(guess), tz));
+  const target = ymdOfUtc(new Date(guess));
+  const candidates = [guess - DAY_MS, guess, guess + DAY_MS]
+    .map((at) => guess - tzOffsetMs(new Date(at), tz))
+    .filter((at) => todayYmd(tz, new Date(at)) === target)
+    .sort((a, b) => a - b);
+  return new Date(candidates[0] ?? guess - tzOffsetMs(new Date(guess), tz));
 }
 
 /** 'YYYY-MM-DD' de uma Date pelos componentes UTC (dias calendário puros). */
@@ -68,10 +77,27 @@ function parseYmd(ymd: string): { y: number; m: number; d: number } {
   return { y: y!, m: m!, d: d! };
 }
 
-/** Normaliza a entrada `?date=`: aceita 'YYYY-MM-DD' ou 'YYYY-MM'; fallback hoje. */
+/** 'YYYY-MM-DD' que existe no calendário: 31/09 e 29/02 fora de ano bissexto não passam. */
+export function isCalendarYmd(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return (
+    y >= 1000 &&
+    date.getUTCFullYear() === y &&
+    date.getUTCMonth() === m - 1 &&
+    date.getUTCDate() === d
+  );
+}
+
+/**
+ * Normaliza a entrada `?date=`: aceita 'YYYY-MM-DD' ou 'YYYY-MM' existentes; senão, hoje no fuso
+ * da clínica. Uma data inexistente não pode virar outro dia na consulta nem no formulário.
+ */
 export function normalizeDateParam(raw: string | undefined, tz: string): string {
-  if (raw && /^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-  if (raw && /^\d{4}-\d{2}$/.test(raw)) return `${raw}-01`;
+  if (raw && isCalendarYmd(raw)) return raw;
+  if (raw && /^\d{4}-\d{2}$/.test(raw) && isCalendarYmd(`${raw}-01`)) return `${raw}-01`;
   return todayYmd(tz);
 }
 

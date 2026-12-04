@@ -29,7 +29,7 @@ import { toast } from '@/components/ui/use-toast';
 import { buscarPacientes, criarAtendimento, type CriarAtendimentoInput } from './actions';
 import { QuickPatientForm } from './quick-patient-form';
 import type { AgendaData } from './data';
-import { todayYmd } from './range';
+import { isCalendarYmd, todayYmd } from './range';
 import {
   emptyBilling,
   InsuranceBillingFields,
@@ -111,12 +111,18 @@ export function NewAppointmentDrawer({ data }: { data: AgendaData }) {
   // digitadas. O dia do navegador divergia depois das 21h e para quem atende
   // de outro fuso.
   const hojeISODate = () => todayYmd(data.tz);
+  // Quem abre o formulário vendo um dia futuro está agendando para ele. Calculada a cada abertura:
+  // a gaveta continua montada quando a recepção troca de dia na agenda.
+  const dataInicial = () => {
+    const hoje = hojeISODate();
+    return data.view === 'day' && isCalendarYmd(data.ymd) && data.ymd > hoje ? data.ymd : hoje;
+  };
 
   const [modo, setModo] = useState<Modo>('agendar');
   const [paciente, setPaciente] = useState<ComboboxItem | null>(null);
   const [procedureId, setProcedureId] = useState('');
   const [doctorId, setDoctorId] = useState(data.selfDoctorId ?? '');
-  const [date, setDate] = useState(hojeISODate());
+  const [date, setDate] = useState(dataInicial);
   const [time, setTime] = useState('09:00');
   const [urgencia, setUrgencia] = useState(false);
   const [observacoes, setObservacoes] = useState('');
@@ -149,7 +155,7 @@ export function NewAppointmentDrawer({ data }: { data: AgendaData }) {
     setPaciente(null);
     setProcedureId('');
     setDoctorId(data.selfDoctorId ?? '');
-    setDate(hojeISODate());
+    setDate(dataInicial());
     setTime('09:00');
     setUrgencia(false);
     setObservacoes('');
@@ -263,7 +269,8 @@ export function NewAppointmentDrawer({ data }: { data: AgendaData }) {
       open={open}
       onOpenChange={(v) => {
         setOpen(v);
-        if (!v) reset();
+        if (v) setDate(dataInicial());
+        else reset();
       }}
     >
       <DrawerTrigger asChild>
