@@ -158,40 +158,84 @@ export function tzOffsetMs(tz: string, at: Date): number {
 
 // --- janelas financeiras por dia civil (F2, QORO-1202-07) -------------------
 //
-// Cada borda é o PRIMEIRO instante do seu próprio dia civil no fuso da clínica, com precisão de ms. Não se
-// reaproveita o offset de "agora" (errava em dia de 23/25 h e herdava a fração de segundo de `now`). Meia-noite
-// repetida (ex.: Asia/Amman, 29/10/2021) começa na PRIMEIRA ocorrência; meia-noite inexistente começa no primeiro
-// instante do dia. O dia D vai do primeiro instante a partir do qual o relógio marca D ou depois, sem voltar, até o
-// mesmo ponto do dia seguinte: dias consecutivos formam uma partição sem buraco nem sobreposição. Diferente de
-// `startOfDayInTimeZone` (lib/datetime), que escolhe a segunda meia-noite e cai no fuso padrão se o fuso for
-// inválido; aqui um fuso inválido lança o RangeError do Intl, como antes.
+// Cada borda é o PRIMEIRO instante civil do seu próprio dia no fuso da clínica, com precisão de ms. Não se
+// reaproveita o offset de "agora" (errava em dia de 23/25 h e herdava a fração de segundo de `now`).
+// - Meia-noite: candidatos `meia-noite de parede − offset`, com os offsets de antes e de depois dela; vale o
+//   PRIMEIRO candidato em que o relógio marca exatamente 00:00:00.000 do dia (meia-noite repetida → primeira
+//   ocorrência: Asia/Amman 29/10/2021, America/St_Johns 01/11/2009).
+// - Meia-noite inexistente (salto ou dia pulado): busca binária delimitada (±15 h/13 h, ~27 passos) do primeiro
+//   instante em que o relógio já marca o dia ou depois.
+// Ressalva: se o relógio volta para a véspera depois da primeira meia-noite (St_Johns, 02:31Z–03:30Z de
+// 01/11/2009), esse trecho fica dentro de [from, to) do novo dia; o intervalo contínuo não o exclui.
+// Diferente de `startOfDayInTimeZone` (lib/datetime), que escolhe a segunda meia-noite e cai no fuso padrão se o
+// fuso for inválido; aqui um fuso inválido lança o RangeError do Intl, como antes.
 
-const CIVIL_SCAN_STEP_MS = 15 * 60_000; // menor que qualquer intervalo entre duas transições de um fuso
-const CIVIL_SCAN_REACH_MS = 26 * 60 * 60_000; // offsets −12h…+14h e saltos de até um dia (Samoa, 2011)
+const HOUR_MS = 3_600_000;
 
-/** Formatador `YYYY-MM-DD` no fuso; fuso inválido lança RangeError (sem fallback). */
-function civilDateFormat(tz: string): Intl.DateTimeFormat {
-  return new Intl.DateTimeFormat('en-CA', {
+interface CivilDay {
+  y: number;
+  m: number; // 1–12
+  d: number;
+}
+
+/** Formatador de campos de parede no fuso; fuso inválido lança RangeError (sem fallback). */
+function wallFormat(tz: string): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat('en-US', {
     timeZone: tz,
+    hourCycle: 'h23',
     year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
   });
 }
 
-/** Primeiro instante (ms) a partir do qual o relógio do fuso marca `ymd` ou depois, para sempre. */
-function civilDayStartMs(format: Intl.DateTimeFormat, ymd: string): number {
-  const [y, m, d] = ymd.split('-').map(Number);
-  const wallMidnight = Date.UTC(y!, m! - 1, d!);
-  const reached = (t: number) => format.format(new Date(t)) >= ymd; // YYYY-MM-DD ordena como data
-  // Desce em passos até o último instante ainda antes de `ymd` (garantido em wallMidnight − 26 h).
-  let hi = wallMidnight + CIVIL_SCAN_REACH_MS;
-  let lo = hi - CIVIL_SCAN_STEP_MS;
-  while (reached(lo)) {
-    hi = lo;
-    lo -= CIVIL_SCAN_STEP_MS;
-  }
-  // Entre lo (antes) e hi (já em `ymd`) há uma única virada: busca binária até o ms.
+/** Instante UTC (ms) com os campos dados, sem o mapeamento de anos 0–99 do `Date.UTC`. */
+function utcFields(y: number, m: number, d: number, h = 0, mi = 0, s = 0, ms = 0): number {
+  const date = new Date(0);
+  date.setUTCFullYear(y, m - 1, d);
+  date.setUTCHours(h, mi, s, ms);
+  return date.getTime();
+}
+
+/** Relógio de parede do fuso no instante `t`, como ms "UTC" (campos numéricos, com os ms de `t`). */
+function wallMs(format: Intl.DateTimeFormat, t: number): number {
+  const f: Record<string, number> = {};
+  for (const p of format.formatToParts(new Date(t)))
+    if (p.type !== 'literal') f[p.type] = Number(p.value);
+  return utcFields(
+    f.year!,
+    f.month!,
+    f.day!,
+    f.hour!,
+    f.minute!,
+    f.second!,
+    ((t % 1000) + 1000) % 1000,
+  );
+}
+
+function civilDayAt(format: Intl.DateTimeFormat, t: number): CivilDay {
+  const w = new Date(wallMs(format, t));
+  return { y: w.getUTCFullYear(), m: w.getUTCMonth() + 1, d: w.getUTCDate() };
+}
+
+/** Primeiro instante civil (ms) do dia `day` no fuso. */
+function civilDayStartMs(format: Intl.DateTimeFormat, day: CivilDay): number {
+  const wallMidnight = utcFields(day.y, day.m, day.d);
+  // A meia-noite real cai em [parede − 14 h, parede + 12 h]; offsets de antes e de depois dela.
+  const offsets = [wallMidnight - 15 * HOUR_MS, wallMidnight + 13 * HOUR_MS].map(
+    (t) => wallMs(format, t) - t,
+  );
+  const midnights = [...new Set(offsets.map((off) => wallMidnight - off))]
+    .filter((t) => wallMs(format, t) === wallMidnight)
+    .sort((a, b) => a - b);
+  if (midnights.length > 0) return midnights[0]!;
+  // Sem meia-noite: primeiro instante já no dia ou depois, por busca binária delimitada.
+  const reached = (t: number) => wallMs(format, t) >= wallMidnight;
+  let lo = wallMidnight - 15 * HOUR_MS; // relógio ainda na véspera (offset ≤ +14 h)
+  let hi = wallMidnight + 13 * HOUR_MS; // relógio já no dia (offset ≥ −12 h)
   while (hi - lo > 1) {
     const mid = Math.floor((lo + hi) / 2);
     if (reached(mid)) hi = mid;
@@ -200,29 +244,29 @@ function civilDayStartMs(format: Intl.DateTimeFormat, ymd: string): number {
   return hi;
 }
 
-function nextCivilDay(ymd: string): string {
-  const [y, m, d] = ymd.split('-').map(Number);
-  return new Date(Date.UTC(y!, m! - 1, d! + 1)).toISOString().slice(0, 10);
+/** Dia civil deslocado (aritmética de calendário normalizada, sem fuso). */
+function shiftCivilDay(day: CivilDay, days: number, months = 0): CivilDay {
+  const w = new Date(utcFields(day.y, day.m + months, day.d + days));
+  return { y: w.getUTCFullYear(), m: w.getUTCMonth() + 1, d: w.getUTCDate() };
 }
 
 /** Janela [from, to) do dia atual na timezone da clínica, como instantes UTC. */
 export function clinicDayBounds(tz: string, now: Date = new Date()): { from: Date; to: Date } {
-  const format = civilDateFormat(tz);
-  const today = format.format(now);
+  const format = wallFormat(tz);
+  const today = civilDayAt(format, now.getTime());
   return {
     from: new Date(civilDayStartMs(format, today)),
-    to: new Date(civilDayStartMs(format, nextCivilDay(today))),
+    to: new Date(civilDayStartMs(format, shiftCivilDay(today, 1))),
   };
 }
 
 /** Janela [1º do mês 00:00, 1º do mês seguinte 00:00) no fuso da clínica (UTC). */
 export function clinicMonthBounds(tz: string, now: Date = new Date()): { from: Date; to: Date } {
-  const format = civilDateFormat(tz);
-  const [y, m] = format.format(now).split('-').map(Number);
-  const first = (year: number, month: number) =>
-    `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-01`;
+  const format = wallFormat(tz);
+  const today = civilDayAt(format, now.getTime());
+  const first = { y: today.y, m: today.m, d: 1 };
   return {
-    from: new Date(civilDayStartMs(format, first(y!, m!))),
-    to: new Date(civilDayStartMs(format, m === 12 ? first(y! + 1, 1) : first(y!, m! + 1))),
+    from: new Date(civilDayStartMs(format, first)),
+    to: new Date(civilDayStartMs(format, shiftCivilDay(first, 0, 1))),
   };
 }

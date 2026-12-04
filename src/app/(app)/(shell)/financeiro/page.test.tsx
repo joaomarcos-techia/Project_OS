@@ -155,6 +155,31 @@ describe('FinanceiroPage', () => {
     expect(screen.getByRole('link', { name: 'A pagar' }).getAttribute('href')).toBe('/financeiro?tipo=pagar&origem=operadora');
   });
 
+  it('F2: em Nova York, 20/03/2027, a faixa do mês é março inteiro e a consulta recebe as bordas civis', async () => {
+    // Só o relógio de Date é simulado: depois da mudança de horário de 14/03, o offset de "agora" (−4 h)
+    // não vale para 01/03 (−5 h). A borda de março precisa ser 01/03 05h00Z, não 28/02 às 23h.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-03-20T12:00:00Z'));
+    try {
+      mocks.getClinicTimezone.mockResolvedValue('America/New_York');
+      mocks.requireUser.mockResolvedValue({
+        clinicId: 'clinic-a',
+        permissions: [PERMISSIONS.VIEW_FINANCIAL],
+      });
+
+      render(await FinanceiroPage({ searchParams: Promise.resolve({}) }));
+
+      expect(screen.getByText('01/03/2027 – 31/03/2027')).toBeTruthy();
+      expect(mocks.getCashFlowToday).toHaveBeenCalledWith(
+        'clinic-a',
+        new Date('2027-03-01T05:00:00.000Z'),
+        new Date('2027-04-01T04:00:00.000Z'),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('P10.6: origem desconhecida é ignorada e, sem recebível de operadora, a divisão não aparece', async () => {
     mocks.requireUser.mockResolvedValue({
       clinicId: 'clinic-a',

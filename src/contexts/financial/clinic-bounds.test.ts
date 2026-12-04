@@ -5,7 +5,7 @@
  * fração de segundo de `now`, sem reaproveitar o offset de agora em dias de 23/25 h e começando na primeira
  * meia-noite quando ela se repete. Fusos IANA reais, datas sintéticas; nenhum dado de clínica.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { clinicDayBounds, clinicMonthBounds } from './logic';
 
@@ -95,23 +95,7 @@ describe('clinicDayBounds / clinicMonthBounds — Nova York (dias de 23 h e 25 h
       '2027-12-01T05:00:00.000Z',
     ]);
   });
-
-  it('rótulo do mês da página Financeiro (derivado de `from`) mostra março inteiro', () => {
-    const tz = 'America/New_York';
-    const { from } = clinicMonthBounds(tz, new Date('2027-03-20T12:00:00Z'));
-    // Mesma expressão de financeiro/page.tsx (faixa a partir do mês de `from`).
-    const [ano, mes] = new Intl.DateTimeFormat('en-CA', {
-      timeZone: tz,
-      year: 'numeric',
-      month: '2-digit',
-    })
-      .format(from)
-      .split('-')
-      .map(Number);
-    const mm = String(mes).padStart(2, '0');
-    const ultimo = new Date(Date.UTC(ano!, mes!, 0)).getUTCDate();
-    expect(`01/${mm}/${ano} – ${ultimo}/${mm}/${ano}`).toBe('01/03/2027 – 31/03/2027');
-  });
+  // O rótulo do mês é conferido na página real: financeiro/page.test.tsx.
 });
 
 describe('meia-noite repetida começa na PRIMEIRA ocorrência; dias formam partição', () => {
@@ -128,6 +112,67 @@ describe('meia-noite repetida começa na PRIMEIRA ocorrência; dias formam parti
     expect(clinicDayBounds('America/Havana', new Date('2020-10-31T16:00:00Z')).to).toEqual(
       day.from,
     );
+  });
+
+  it('America/St_Johns 01/11/2009: às 02h30min30Z o dia e o mês já começaram (primeira meia-noite 02h30Z)', () => {
+    const now = new Date('2009-11-01T02:30:30Z');
+    const day = clinicDayBounds('America/St_Johns', now);
+    expect(iso(day)).toEqual(['2009-11-01T02:30:00.000Z', '2009-11-02T03:30:00.000Z']);
+    expect(inWindow(day, now.toISOString())).toBe(true);
+    expect(clinicMonthBounds('America/St_Johns', now).from.toISOString()).toBe(
+      '2009-11-01T02:30:00.000Z',
+    );
+    // A véspera termina na primeira meia-noite. O relógio volta a 31/10 entre 02h31Z e 03h30Z;
+    // esse trecho fica dentro de [from, to) de 01/11, porque o intervalo é contínuo.
+    expect(clinicDayBounds('America/St_Johns', new Date('2009-10-31T15:00:00Z')).to).toEqual(
+      day.from,
+    );
+  });
+});
+
+describe('anos com menos de quatro dígitos', () => {
+  it('UTC 0999-01-15: dia e mês exatos, sem laço sem limite', () => {
+    const now = new Date('0999-01-15T12:00:00Z');
+    expect(iso(clinicDayBounds('UTC', now))).toEqual([
+      '0999-01-15T00:00:00.000Z',
+      '0999-01-16T00:00:00.000Z',
+    ]);
+    expect(iso(clinicMonthBounds('UTC', now))).toEqual([
+      '0999-01-01T00:00:00.000Z',
+      '0999-02-01T00:00:00.000Z',
+    ]);
+  });
+
+  it('UTC 0050-06-10: ano 50 não vira 1950', () => {
+    expect(iso(clinicDayBounds('UTC', new Date('0050-06-10T12:00:00Z')))).toEqual([
+      '0050-06-10T00:00:00.000Z',
+      '0050-06-11T00:00:00.000Z',
+    ]);
+  });
+});
+
+describe('custo delimitado', () => {
+  /** Chamadas a formatToParts durante `run` (o algoritmo só usa formatToParts). */
+  function intlCalls(run: () => void): number {
+    const spy = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+    try {
+      run();
+      return spy.mock.calls.length;
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it('dia comum: poucas chamadas; salto sem meia-noite: busca limitada', () => {
+    expect(
+      intlCalls(() => clinicDayBounds('America/Sao_Paulo', new Date('2026-12-03T15:00:00.625Z'))),
+    ).toBeLessThanOrEqual(12);
+    expect(
+      intlCalls(() => clinicDayBounds('UTC', new Date('0999-01-15T12:00:00Z'))),
+    ).toBeLessThanOrEqual(12);
+    expect(
+      intlCalls(() => clinicDayBounds('America/Sao_Paulo', new Date('2018-11-04T16:00:00Z'))),
+    ).toBeLessThanOrEqual(48);
   });
 });
 
