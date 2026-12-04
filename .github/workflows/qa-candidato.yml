@@ -56,7 +56,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          # Q e até 5 commits de CI acima do candidato, mais o próprio candidato.
+          fetch-depth: 7
 
       - name: Procedência do run (GITHUB_*) e do runner
         run: |
@@ -116,9 +117,18 @@ jobs:
           cand=$(jq -r .sha_codigo "$MANIFESTO")
           q=$(git rev-parse HEAD)
           [ "$q" = "$GITHUB_SHA" ] || { echo "HEAD ($q) diferente de GITHUB_SHA"; exit 1; }
-          [ "$(git rev-list --parents -n 1 HEAD | wc -w)" = 2 ] || { echo "Q precisa ter exatamente um pai"; exit 1; }
-          [ "$(git rev-parse HEAD^)" = "$cand" ] || { echo "o pai de Q não é o SHA do manifesto"; exit 1; }
           esperado=$'.github/qa/candidato.json\n.github/workflows/qa-candidato.yml\nvercel.json'
+          # Q = candidato + 1 a 5 commits de CI em linha direta, sem merge, cada um só nos 3 caminhos permitidos
+          # (as correções da revisão entram como commits novos, sem reescrever o histórico).
+          git merge-base --is-ancestor "$cand" HEAD || { echo "o SHA do manifesto não é ancestral de Q"; exit 1; }
+          n_ci=$(git rev-list --count "$cand..HEAD")
+          [ "$n_ci" -ge 1 ] && [ "$n_ci" -le 5 ] || { echo "Q precisa de 1 a 5 commits de CI sobre o candidato ($n_ci)"; exit 1; }
+          [ -z "$(git rev-list --min-parents=2 "$cand..HEAD")" ] || { echo "há merge entre o candidato e Q"; exit 1; }
+          [ "$(git rev-parse "HEAD~$n_ci")" = "$cand" ] || { echo "o candidato não está na linha direta de Q"; exit 1; }
+          while read -r c; do
+            fora=$(git diff-tree --no-commit-id --name-only -r "$c" | grep -vxF -f <(printf '%s\n' "$esperado") || true)
+            [ -z "$fora" ] || { echo "o commit $c altera caminho fora dos 3 permitidos"; exit 1; }
+          done < <(git rev-list "$cand..HEAD")
           obtido=$(git diff --name-only "$cand" HEAD | LC_ALL=C sort)
           [ "$obtido" = "$esperado" ] || { echo "diff de Q fora dos 3 caminhos permitidos:"; echo "$obtido"; exit 1; }
           # vercel.json de Q = o do candidato + só a exclusão das branches qoro-qa/** (C1).
@@ -140,6 +150,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           {
             echo "sha_codigo=$cand"
+            echo "n_commits_ci=$n_ci"
             echo "sha_pai=$(jq -r .sha_pai_controle "$MANIFESTO")"
             echo "sha_base=$(jq -r .base_publicacao "$MANIFESTO")"
             echo "n_focal=$(jq '.focal | length' "$MANIFESTO")"
@@ -150,7 +161,7 @@ jobs:
             done
             echo "veredito_identidade=PASS"
           } >> "$RUNNER_TEMP/resumo.kv"
-          echo "identidade: Q=$q pai=$cand diff=3 caminhos; vercel.json com qoro-qa/** desativado"
+          echo "identidade: Q=$q candidato=$cand commits_ci=$n_ci diff=3 caminhos; vercel.json com qoro-qa/** desativado"
 
       - name: Resumo do job
         id: resumo
