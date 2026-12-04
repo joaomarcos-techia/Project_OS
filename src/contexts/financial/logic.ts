@@ -156,26 +156,73 @@ export function tzOffsetMs(tz: string, at: Date): number {
   return asUtc - at.getTime();
 }
 
+// --- janelas financeiras por dia civil (F2, QORO-1202-07) -------------------
+//
+// Cada borda é o PRIMEIRO instante do seu próprio dia civil no fuso da clínica, com precisão de ms. Não se
+// reaproveita o offset de "agora" (errava em dia de 23/25 h e herdava a fração de segundo de `now`). Meia-noite
+// repetida (ex.: Asia/Amman, 29/10/2021) começa na PRIMEIRA ocorrência; meia-noite inexistente começa no primeiro
+// instante do dia. O dia D vai do primeiro instante a partir do qual o relógio marca D ou depois, sem voltar, até o
+// mesmo ponto do dia seguinte: dias consecutivos formam uma partição sem buraco nem sobreposição. Diferente de
+// `startOfDayInTimeZone` (lib/datetime), que escolhe a segunda meia-noite e cai no fuso padrão se o fuso for
+// inválido; aqui um fuso inválido lança o RangeError do Intl, como antes.
+
+const CIVIL_SCAN_STEP_MS = 15 * 60_000; // menor que qualquer intervalo entre duas transições de um fuso
+const CIVIL_SCAN_REACH_MS = 26 * 60 * 60_000; // offsets −12h…+14h e saltos de até um dia (Samoa, 2011)
+
+/** Formatador `YYYY-MM-DD` no fuso; fuso inválido lança RangeError (sem fallback). */
+function civilDateFormat(tz: string): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+}
+
+/** Primeiro instante (ms) a partir do qual o relógio do fuso marca `ymd` ou depois, para sempre. */
+function civilDayStartMs(format: Intl.DateTimeFormat, ymd: string): number {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const wallMidnight = Date.UTC(y!, m! - 1, d!);
+  const reached = (t: number) => format.format(new Date(t)) >= ymd; // YYYY-MM-DD ordena como data
+  // Desce em passos até o último instante ainda antes de `ymd` (garantido em wallMidnight − 26 h).
+  let hi = wallMidnight + CIVIL_SCAN_REACH_MS;
+  let lo = hi - CIVIL_SCAN_STEP_MS;
+  while (reached(lo)) {
+    hi = lo;
+    lo -= CIVIL_SCAN_STEP_MS;
+  }
+  // Entre lo (antes) e hi (já em `ymd`) há uma única virada: busca binária até o ms.
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (reached(mid)) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}
+
+function nextCivilDay(ymd: string): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d! + 1)).toISOString().slice(0, 10);
+}
+
 /** Janela [from, to) do dia atual na timezone da clínica, como instantes UTC. */
 export function clinicDayBounds(tz: string, now: Date = new Date()): { from: Date; to: Date } {
-  const off = tzOffsetMs(tz, now);
-  const localNow = new Date(now.getTime() + off); // wall-clock local em campos UTC
-  const localMidnight = Date.UTC(
-    localNow.getUTCFullYear(),
-    localNow.getUTCMonth(),
-    localNow.getUTCDate(),
-  );
-  const from = new Date(localMidnight - off);
-  return { from, to: new Date(from.getTime() + 86_400_000) };
+  const format = civilDateFormat(tz);
+  const today = format.format(now);
+  return {
+    from: new Date(civilDayStartMs(format, today)),
+    to: new Date(civilDayStartMs(format, nextCivilDay(today))),
+  };
 }
 
 /** Janela [1º do mês 00:00, 1º do mês seguinte 00:00) no fuso da clínica (UTC). */
 export function clinicMonthBounds(tz: string, now: Date = new Date()): { from: Date; to: Date } {
-  const off = tzOffsetMs(tz, now);
-  const localNow = new Date(now.getTime() + off);
-  const y = localNow.getUTCFullYear();
-  const m = localNow.getUTCMonth();
-  const from = new Date(Date.UTC(y, m, 1) - off);
-  const to = new Date(Date.UTC(m === 11 ? y + 1 : y, m === 11 ? 0 : m + 1, 1) - off);
-  return { from, to };
+  const format = civilDateFormat(tz);
+  const [y, m] = format.format(now).split('-').map(Number);
+  const first = (year: number, month: number) =>
+    `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-01`;
+  return {
+    from: new Date(civilDayStartMs(format, first(y!, m!))),
+    to: new Date(civilDayStartMs(format, m === 12 ? first(y! + 1, 1) : first(y!, m! + 1))),
+  };
 }
