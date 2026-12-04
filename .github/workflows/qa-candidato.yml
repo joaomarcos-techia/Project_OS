@@ -6,7 +6,8 @@
 # - permissions: {} no topo; contents: read por job. Sem secrets, environments, id-token ou token persistido.
 # - Actions fixadas por SHA completo do upstream (tag no comentário). Runner hospedado padrão ubuntu-24.04.
 # - Aquisição (checkout, setup, pnpm install, audit, git fetch) com rede. Execução (tsc, ESLint, Prettier, gates,
-#   Vitest) num namespace de rede só com loopback (unshare --net), como o usuário do runner, com sentinela.
+#   Vitest) num namespace de rede só com loopback (unshare --net), como o usuário do runner sem grupos suplementares
+#   (sem docker.sock) e sem GITHUB_*/ACTIONS_*, com sentinela. Cada chave do resumo tem uma única linha.
 #   Exceção: o build oficial roda com rede, porque next/font/google (src/app/layout.tsx) baixa as fontes no build.
 # - Valores do manifesto só entram como dados (arquivo/variável), nunca interpolados em script.
 # - Cancelado, pulado ou com falha nunca vira PASS; o relatório só sobe uma lista permitida, com retenção de 7 dias.
@@ -157,9 +158,14 @@ jobs:
         run: |
           set -euo pipefail
           touch "$RUNNER_TEMP/resumo.kv"
-          j=$(jq -Rn -c '[inputs | capture("^(?<k>[a-z0-9_]{1,40})=(?<v>[^\n]*)$")? | {(.k): .v}] | add // {}' \
+          # Uma linha por chave: o código testado roda com o mesmo usuário e poderia acrescentar linhas ao resumo.
+          chaves=$(grep -oE '^[a-z0-9_]{1,40}=' "$RUNNER_TEMP/resumo.kv" || true)
+          dup=$(printf '%s' "$chaves" | LC_ALL=C sort | uniq -d | wc -l)
+          j=$(jq -Rn -c --arg d "$dup" '[inputs | capture("^(?<k>[a-z0-9_]{1,40})=(?<v>[^\n]*)$")? | {(.k): .v}] | add // {}
+            | . + {n_chaves_duplicadas: $d} | if $d == "0" then . else . + {veredito_resumo: "BLOCKED"} end' \
             < "$RUNNER_TEMP/resumo.kv")
           echo "resumo=$j" >> "$GITHUB_OUTPUT"
+          [ "$dup" = 0 ] || { echo "resumo: BLOCKED ($dup chave(s) com mais de uma linha)"; exit 1; }
 
   estatica:
     name: estatica
@@ -211,11 +217,15 @@ jobs:
           set -euo pipefail
           cat > "$RUNNER_TEMP/sem-rede" <<'EOF'
           #!/usr/bin/env bash
-          # sem-rede <cmd...>: roda como o usuário do runner num namespace de rede novo, só com loopback.
+          # sem-rede <cmd...>: roda como o usuário do runner num namespace de rede novo, só com loopback. Sem grupos
+          # suplementares e com o grupo nogroup (65534): o grupo docker dá acesso ao docker.sock, e o daemon tem rede.
+          # Sem as variáveis GITHUB_*/ACTIONS_*, que apontam para os arquivos de comando do runner (GITHUB_ENV etc.).
           set -euo pipefail
-          exec sudo -E env "PATH=$PATH" "HOME=$HOME" "QA_UID=$(id -u)" "QA_GID=$(id -g)" \
+          tira=()
+          while IFS= read -r v; do case $v in GITHUB_* | ACTIONS_*) tira+=(-u "$v") ;; esac; done < <(compgen -e)
+          exec sudo -E env "${tira[@]}" "PATH=$PATH" "HOME=$HOME" "QA_UID=$(id -u)" "QA_GID=65534" \
             unshare --net -- bash -c \
-            'ip link set lo up && exec setpriv --reuid="$QA_UID" --regid="$QA_GID" --init-groups -- "$@"' sem-rede "$@"
+            'ip link set lo up && exec setpriv --reuid="$QA_UID" --regid="$QA_GID" --clear-groups -- "$@"' sem-rede "$@"
           EOF
           cat > "$RUNNER_TEMP/gate" <<'EOF'
           #!/usr/bin/env bash
@@ -254,7 +264,16 @@ jobs:
             [ "$(id -u)" = "$QA_UID" ] || { echo "sentinela: usuário diferente do runner"; exit 1; }
             [ "${NEXT_PUBLIC_SENTRY_DSN+x}" = x ] && [ -z "$NEXT_PUBLIC_SENTRY_DSN" ] || { echo "sentinela: DSN"; exit 1; }
             [ -z "${NODE_ENV+x}" ] || { echo "sentinela: NODE_ENV herdado"; exit 1; }
-            echo "sentinela: loopback ok; registry.npmjs.org e 1.1.1.1 recusados; usuário do runner"'
+            [ "$(id -G)" = "$QA_GID" ] || { echo "sentinela: grupos além de $QA_GID"; exit 1; }
+            for s in /var/run/docker.sock /run/docker.sock /run/containerd/containerd.sock; do
+              if [ -e "$s" ] && { [ -r "$s" ] || [ -w "$s" ]; }; then echo "sentinela: socket acessível ($s)"; exit 1; fi
+            done
+            if curl -sS -o /dev/null --max-time 3 --unix-socket /var/run/docker.sock http://localhost/_ping 2> /dev/null; then
+              echo "sentinela: docker.sock respondeu"; exit 1
+            fi
+            if compgen -e | grep -qE "^(GITHUB|ACTIONS)_"; then echo "sentinela: GITHUB_*/ACTIONS_* no ambiente"; exit 1; fi
+            echo "sentinela: loopback ok; registry.npmjs.org e 1.1.1.1 recusados; usuário do runner sem grupos;"
+            echo "sentinela: sockets de contêiner inacessíveis; sem GITHUB_*/ACTIONS_*"'
           echo "veredito_sentinela_rede=PASS" >> "$RUNNER_TEMP/resumo.kv"
 
       - name: Gates estáticos (cada um com saída própria)
@@ -269,7 +288,10 @@ jobs:
           # Execução, sem saída externa.
           "$G" typecheck sem-rede env NODE_OPTIONS=--max-old-space-size=4096 pnpm typecheck
           "$G" lint sem-rede pnpm lint
+          # Informativo, sem gate: a base já reprova o format:check global (~360 arquivos fora do diff), e o ci.yml não o
+          # roda. O gate de formatação é o format_diff.
           "$G" format_global sem-rede pnpm format:check
+          sed -i 's/^rc_format_global=/n_saida_format_global=/' "$RUNNER_TEMP/resumo.kv"
           "$G" format_diff sem-rede bash -c \
             'git diff --name-only -z --diff-filter=ACMR "$1" HEAD | xargs -0 -r pnpm exec prettier --check --ignore-unknown' \
             format-diff "$BASE"
@@ -293,17 +315,26 @@ jobs:
         run: |
           set -euo pipefail
           touch "$RUNNER_TEMP/resumo.kv"
-          j=$(jq -Rn -c '[inputs | capture("^(?<k>[a-z0-9_]{1,40})=(?<v>[^\n]*)$")? | {(.k): .v}] | add // {}' \
+          # Uma linha por chave: o código testado roda com o mesmo usuário e poderia acrescentar linhas ao resumo.
+          chaves=$(grep -oE '^[a-z0-9_]{1,40}=' "$RUNNER_TEMP/resumo.kv" || true)
+          dup=$(printf '%s' "$chaves" | LC_ALL=C sort | uniq -d | wc -l)
+          j=$(jq -Rn -c --arg d "$dup" '[inputs | capture("^(?<k>[a-z0-9_]{1,40})=(?<v>[^\n]*)$")? | {(.k): .v}] | add // {}
+            | . + {n_chaves_duplicadas: $d} | if $d == "0" then . else . + {veredito_resumo: "BLOCKED"} end' \
             < "$RUNNER_TEMP/resumo.kv")
           echo "resumo=$j" >> "$GITHUB_OUTPUT"
+          [ "$dup" = 0 ] || { echo "resumo: BLOCKED ($dup chave(s) com mais de uma linha)"; exit 1; }
 
-      - name: Veredito do job (qualquer gate com saída diferente de 0 reprova)
+      - name: Veredito do job (cada gate uma única vez e com saída 0; format_global é informativo)
         run: |
           set -euo pipefail
-          n=$(grep -c '^rc_' "$RUNNER_TEMP/resumo.kv" || true)
-          [ "$n" -ge 11 ] || { echo "faltam gates no resumo ($n de 11)"; exit 1; }
-          if grep -E '^rc_' "$RUNNER_TEMP/resumo.kv" | grep -vE '=0$'; then echo "estatica: FAIL"; exit 1; fi
-          echo "estatica: PASS ($n gates)"
+          kv="$RUNNER_TEMP/resumo.kv"
+          esperado=$(printf 'rc_%s\n' audit_prod typecheck lint format_diff arch_check arch_db_check check_migrations \
+            check_observability check_registry_strict security_inventory arvore_limpa | LC_ALL=C sort)
+          obtido=$({ grep -oE '^rc_[a-z0-9_]+=' "$kv" || true; } | sed 's/=$//' | LC_ALL=C sort)
+          [ "$obtido" = "$esperado" ] || { echo "estatica: BLOCKED (gate ausente, extra ou com mais de uma linha)"; exit 1; }
+          [ "$(grep -c '^n_saida_format_global=' "$kv")" = 1 ] || { echo "estatica: BLOCKED (format_global)"; exit 1; }
+          if grep -E '^rc_' "$kv" | grep -vE '=0$'; then echo "estatica: FAIL"; exit 1; fi
+          echo "estatica: PASS (10 gates e árvore limpa; format_global informativo, saída $(sed -n 's/^n_saida_format_global=//p' "$kv"))"
 
   focal:
     name: focal
@@ -362,11 +393,15 @@ jobs:
           set -euo pipefail
           cat > "$RUNNER_TEMP/sem-rede" <<'EOF'
           #!/usr/bin/env bash
-          # sem-rede <cmd...>: roda como o usuário do runner num namespace de rede novo, só com loopback.
+          # sem-rede <cmd...>: roda como o usuário do runner num namespace de rede novo, só com loopback. Sem grupos
+          # suplementares e com o grupo nogroup (65534): o grupo docker dá acesso ao docker.sock, e o daemon tem rede.
+          # Sem as variáveis GITHUB_*/ACTIONS_*, que apontam para os arquivos de comando do runner (GITHUB_ENV etc.).
           set -euo pipefail
-          exec sudo -E env "PATH=$PATH" "HOME=$HOME" "QA_UID=$(id -u)" "QA_GID=$(id -g)" \
+          tira=()
+          while IFS= read -r v; do case $v in GITHUB_* | ACTIONS_*) tira+=(-u "$v") ;; esac; done < <(compgen -e)
+          exec sudo -E env "${tira[@]}" "PATH=$PATH" "HOME=$HOME" "QA_UID=$(id -u)" "QA_GID=65534" \
             unshare --net -- bash -c \
-            'ip link set lo up && exec setpriv --reuid="$QA_UID" --regid="$QA_GID" --init-groups -- "$@"' sem-rede "$@"
+            'ip link set lo up && exec setpriv --reuid="$QA_UID" --regid="$QA_GID" --clear-groups -- "$@"' sem-rede "$@"
           EOF
           cat > "$RUNNER_TEMP/gate" <<'EOF'
           #!/usr/bin/env bash
@@ -405,7 +440,16 @@ jobs:
             [ "$(id -u)" = "$QA_UID" ] || { echo "sentinela: usuário diferente do runner"; exit 1; }
             [ "${NEXT_PUBLIC_SENTRY_DSN+x}" = x ] && [ -z "$NEXT_PUBLIC_SENTRY_DSN" ] || { echo "sentinela: DSN"; exit 1; }
             [ -z "${NODE_ENV+x}" ] || { echo "sentinela: NODE_ENV herdado"; exit 1; }
-            echo "sentinela: loopback ok; registry.npmjs.org e 1.1.1.1 recusados; usuário do runner"'
+            [ "$(id -G)" = "$QA_GID" ] || { echo "sentinela: grupos além de $QA_GID"; exit 1; }
+            for s in /var/run/docker.sock /run/docker.sock /run/containerd/containerd.sock; do
+              if [ -e "$s" ] && { [ -r "$s" ] || [ -w "$s" ]; }; then echo "sentinela: socket acessível ($s)"; exit 1; fi
+            done
+            if curl -sS -o /dev/null --max-time 3 --unix-socket /var/run/docker.sock http://localhost/_ping 2> /dev/null; then
+              echo "sentinela: docker.sock respondeu"; exit 1
+            fi
+            if compgen -e | grep -qE "^(GITHUB|ACTIONS)_"; then echo "sentinela: GITHUB_*/ACTIONS_* no ambiente"; exit 1; fi
+            echo "sentinela: loopback ok; registry.npmjs.org e 1.1.1.1 recusados; usuário do runner sem grupos;"
+            echo "sentinela: sockets de contêiner inacessíveis; sem GITHUB_*/ACTIONS_*"'
           echo "veredito_sentinela_rede=PASS" >> "$RUNNER_TEMP/resumo.kv"
 
       - name: Vitest focal no candidato (só a lista do manifesto)
@@ -529,15 +573,23 @@ jobs:
         run: |
           set -euo pipefail
           touch "$RUNNER_TEMP/resumo.kv"
-          j=$(jq -Rn -c '[inputs | capture("^(?<k>[a-z0-9_]{1,40})=(?<v>[^\n]*)$")? | {(.k): .v}] | add // {}' \
+          # Uma linha por chave: o código testado roda com o mesmo usuário e poderia acrescentar linhas ao resumo.
+          chaves=$(grep -oE '^[a-z0-9_]{1,40}=' "$RUNNER_TEMP/resumo.kv" || true)
+          dup=$(printf '%s' "$chaves" | LC_ALL=C sort | uniq -d | wc -l)
+          j=$(jq -Rn -c --arg d "$dup" '[inputs | capture("^(?<k>[a-z0-9_]{1,40})=(?<v>[^\n]*)$")? | {(.k): .v}] | add // {}
+            | . + {n_chaves_duplicadas: $d} | if $d == "0" then . else . + {veredito_resumo: "BLOCKED"} end' \
             < "$RUNNER_TEMP/resumo.kv")
           echo "resumo=$j" >> "$GITHUB_OUTPUT"
+          [ "$dup" = 0 ] || { echo "resumo: BLOCKED ($dup chave(s) com mais de uma linha)"; exit 1; }
 
       - name: Veredito do job (focal e controle precisam de PASS)
         run: |
           set -euo pipefail
-          grep -qx 'veredito_focal=PASS' "$RUNNER_TEMP/resumo.kv" || { echo "focal sem PASS"; exit 1; }
-          grep -qx 'veredito_controle=PASS' "$RUNNER_TEMP/resumo.kv" || { echo "controle sem PASS"; exit 1; }
+          kv="$RUNNER_TEMP/resumo.kv"
+          for k in veredito_focal veredito_controle; do
+            [ "$(grep -c "^$k=" "$kv")" = 1 ] || { echo "$k: BLOCKED (ausente ou com mais de uma linha)"; exit 1; }
+            grep -qx "$k=PASS" "$kv" || { echo "$k sem PASS"; exit 1; }
+          done
           echo "focal + controle: PASS"
 
   build:
@@ -634,9 +686,14 @@ jobs:
         run: |
           set -euo pipefail
           touch "$RUNNER_TEMP/resumo.kv"
-          j=$(jq -Rn -c '[inputs | capture("^(?<k>[a-z0-9_]{1,40})=(?<v>[^\n]*)$")? | {(.k): .v}] | add // {}' \
+          # Uma linha por chave: o código testado roda com o mesmo usuário e poderia acrescentar linhas ao resumo.
+          chaves=$(grep -oE '^[a-z0-9_]{1,40}=' "$RUNNER_TEMP/resumo.kv" || true)
+          dup=$(printf '%s' "$chaves" | LC_ALL=C sort | uniq -d | wc -l)
+          j=$(jq -Rn -c --arg d "$dup" '[inputs | capture("^(?<k>[a-z0-9_]{1,40})=(?<v>[^\n]*)$")? | {(.k): .v}] | add // {}
+            | . + {n_chaves_duplicadas: $d} | if $d == "0" then . else . + {veredito_resumo: "BLOCKED"} end' \
             < "$RUNNER_TEMP/resumo.kv")
           echo "resumo=$j" >> "$GITHUB_OUTPUT"
+          [ "$dup" = 0 ] || { echo "resumo: BLOCKED ($dup chave(s) com mais de uma linha)"; exit 1; }
 
   suite-completa:
     name: suite-completa
@@ -694,11 +751,15 @@ jobs:
           set -euo pipefail
           cat > "$RUNNER_TEMP/sem-rede" <<'EOF'
           #!/usr/bin/env bash
-          # sem-rede <cmd...>: roda como o usuário do runner num namespace de rede novo, só com loopback.
+          # sem-rede <cmd...>: roda como o usuário do runner num namespace de rede novo, só com loopback. Sem grupos
+          # suplementares e com o grupo nogroup (65534): o grupo docker dá acesso ao docker.sock, e o daemon tem rede.
+          # Sem as variáveis GITHUB_*/ACTIONS_*, que apontam para os arquivos de comando do runner (GITHUB_ENV etc.).
           set -euo pipefail
-          exec sudo -E env "PATH=$PATH" "HOME=$HOME" "QA_UID=$(id -u)" "QA_GID=$(id -g)" \
+          tira=()
+          while IFS= read -r v; do case $v in GITHUB_* | ACTIONS_*) tira+=(-u "$v") ;; esac; done < <(compgen -e)
+          exec sudo -E env "${tira[@]}" "PATH=$PATH" "HOME=$HOME" "QA_UID=$(id -u)" "QA_GID=65534" \
             unshare --net -- bash -c \
-            'ip link set lo up && exec setpriv --reuid="$QA_UID" --regid="$QA_GID" --init-groups -- "$@"' sem-rede "$@"
+            'ip link set lo up && exec setpriv --reuid="$QA_UID" --regid="$QA_GID" --clear-groups -- "$@"' sem-rede "$@"
           EOF
           cat > "$RUNNER_TEMP/gate" <<'EOF'
           #!/usr/bin/env bash
@@ -737,7 +798,16 @@ jobs:
             [ "$(id -u)" = "$QA_UID" ] || { echo "sentinela: usuário diferente do runner"; exit 1; }
             [ "${NEXT_PUBLIC_SENTRY_DSN+x}" = x ] && [ -z "$NEXT_PUBLIC_SENTRY_DSN" ] || { echo "sentinela: DSN"; exit 1; }
             [ -z "${NODE_ENV+x}" ] || { echo "sentinela: NODE_ENV herdado"; exit 1; }
-            echo "sentinela: loopback ok; registry.npmjs.org e 1.1.1.1 recusados; usuário do runner"'
+            [ "$(id -G)" = "$QA_GID" ] || { echo "sentinela: grupos além de $QA_GID"; exit 1; }
+            for s in /var/run/docker.sock /run/docker.sock /run/containerd/containerd.sock; do
+              if [ -e "$s" ] && { [ -r "$s" ] || [ -w "$s" ]; }; then echo "sentinela: socket acessível ($s)"; exit 1; fi
+            done
+            if curl -sS -o /dev/null --max-time 3 --unix-socket /var/run/docker.sock http://localhost/_ping 2> /dev/null; then
+              echo "sentinela: docker.sock respondeu"; exit 1
+            fi
+            if compgen -e | grep -qE "^(GITHUB|ACTIONS)_"; then echo "sentinela: GITHUB_*/ACTIONS_* no ambiente"; exit 1; fi
+            echo "sentinela: loopback ok; registry.npmjs.org e 1.1.1.1 recusados; usuário do runner sem grupos;"
+            echo "sentinela: sockets de contêiner inacessíveis; sem GITHUB_*/ACTIONS_*"'
           echo "veredito_sentinela_rede=PASS" >> "$RUNNER_TEMP/resumo.kv"
 
       - name: Suíte completa com cobertura e harnesses de banco, e isolamento entre clínicas (Postgres do runner)
@@ -754,16 +824,23 @@ jobs:
         run: |
           set -euo pipefail
           touch "$RUNNER_TEMP/resumo.kv"
-          j=$(jq -Rn -c '[inputs | capture("^(?<k>[a-z0-9_]{1,40})=(?<v>[^\n]*)$")? | {(.k): .v}] | add // {}' \
+          # Uma linha por chave: o código testado roda com o mesmo usuário e poderia acrescentar linhas ao resumo.
+          chaves=$(grep -oE '^[a-z0-9_]{1,40}=' "$RUNNER_TEMP/resumo.kv" || true)
+          dup=$(printf '%s' "$chaves" | LC_ALL=C sort | uniq -d | wc -l)
+          j=$(jq -Rn -c --arg d "$dup" '[inputs | capture("^(?<k>[a-z0-9_]{1,40})=(?<v>[^\n]*)$")? | {(.k): .v}] | add // {}
+            | . + {n_chaves_duplicadas: $d} | if $d == "0" then . else . + {veredito_resumo: "BLOCKED"} end' \
             < "$RUNNER_TEMP/resumo.kv")
           echo "resumo=$j" >> "$GITHUB_OUTPUT"
+          [ "$dup" = 0 ] || { echo "resumo: BLOCKED ($dup chave(s) com mais de uma linha)"; exit 1; }
 
       - name: Veredito do job (os dois gates precisam de saída 0)
         run: |
           set -euo pipefail
-          n=$(grep -c '^rc_' "$RUNNER_TEMP/resumo.kv" || true)
-          [ "$n" -ge 2 ] || { echo "faltam gates no resumo ($n de 2)"; exit 1; }
-          if grep -E '^rc_' "$RUNNER_TEMP/resumo.kv" | grep -vE '=0$'; then echo "suite-completa: FAIL"; exit 1; fi
+          kv="$RUNNER_TEMP/resumo.kv"
+          obtido=$({ grep -oE '^rc_[a-z0-9_]+=' "$kv" || true; } | sed 's/=$//' | LC_ALL=C sort)
+          [ "$obtido" = $'rc_security_tenant\nrc_vitest_cobertura_db' ] \
+            || { echo "suite-completa: BLOCKED (gate ausente, extra ou com mais de uma linha)"; exit 1; }
+          if grep -E '^rc_' "$kv" | grep -vE '=0$'; then echo "suite-completa: FAIL"; exit 1; fi
           echo "suite-completa: PASS"
 
   relatorio:
