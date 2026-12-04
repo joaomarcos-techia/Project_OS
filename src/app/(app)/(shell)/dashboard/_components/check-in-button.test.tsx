@@ -2,13 +2,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { checkInPatient, refresh, success } = vi.hoisted(() => ({
+const { checkInPatient, refresh, success, info } = vi.hoisted(() => ({
   checkInPatient: vi.fn(),
   refresh: vi.fn(),
   success: vi.fn(),
+  info: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
-vi.mock('@/components/ui/use-toast', () => ({ toast: { success } }));
+vi.mock('@/components/ui/use-toast', () => ({ toast: { success, info } }));
 vi.mock('../../consultorio/actions', () => ({ checkInPatient }));
 
 import { CheckInButton } from './check-in-button';
@@ -50,6 +51,21 @@ describe('CheckInButton', () => {
     );
     expect(refresh).not.toHaveBeenCalled();
     expect(success).not.toHaveBeenCalled();
+  });
+
+  it('chegada já registrada por outra chamada: segue como sucesso, sem alerta de erro', async () => {
+    checkInPatient.mockResolvedValue({
+      ok: false,
+      code: 'already_checked_in',
+      message: 'A chegada já foi registrada.',
+    });
+    fireEvent.click(botao());
+
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(info).toHaveBeenCalledWith('A chegada de Ana Lima já foi registrada');
+    expect(success).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Agenda' }));
   });
 
   it.each([

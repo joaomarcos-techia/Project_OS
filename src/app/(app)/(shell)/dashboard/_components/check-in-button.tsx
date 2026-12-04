@@ -37,18 +37,25 @@ export function CheckInButton({
     if (pending) return;
     const button = event.currentTarget;
     setError(null);
+    let jaRegistrada = false;
     try {
       const result = await checkIn();
       if (!result) return;
       if (!result.ok) {
-        setError(result.message);
-        return;
+        // Outra chamada já registrou esta chegada e a lista só está atrasada: é o
+        // estado pedido, então segue como sucesso, sem novo efeito no servidor.
+        if (result.code !== 'already_checked_in') {
+          setError(result.message);
+          return;
+        }
+        jaRegistrada = true;
       }
     } catch {
       setError('Não foi possível confirmar. Verifique a conexão e tente de novo.');
       return;
     }
-    toast.success(`Chegada de ${nome} registrada`);
+    if (jaRegistrada) toast.info(`A chegada de ${nome} já foi registrada`);
+    else toast.success(`Chegada de ${nome} registrada`);
     // Os botões desta consulta somem quando a lista atualiza; o foco que está num
     // deles fica no bloco, não no topo da página. Quem já navegou continua onde está.
     const focused = document.activeElement;

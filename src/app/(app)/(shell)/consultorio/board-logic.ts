@@ -49,20 +49,80 @@ export function ok<T>(data: T): { ok: true; data: T } {
   return { ok: true, data };
 }
 
+/** Formato canônico de UUID (8-4-4-4-12 hex), o mesmo que o banco devolve nos ids. */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Id que pode ir ao banco: fora do formato, o 22P02 do Postgres traria o SQL na mensagem. */
+export function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID_RE.test(value);
+}
+
+/**
+ * Espera de bloqueio estourada (SQLSTATE 55P03). A tradução de `idempotentMutation`
+ * só cobre o INSERT da chave; o `FOR UPDATE` da transição chega aqui embrulhado pelo
+ * Drizzle, com o código em `.cause`. Mesmo critério de `isLockTimeout` (lib/outbox),
+ * repetido aqui para este módulo continuar puro (aquele importa `env`).
+ */
+function isLockTimeout(err: unknown): boolean {
+  let current: unknown = err;
+  for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth++) {
+    const { code, message, cause } = current as {
+      code?: unknown;
+      message?: unknown;
+      cause?: unknown;
+    };
+    if (code === '55P03') return true;
+    if (typeof message === 'string' && /canceling statement due to lock timeout/i.test(message)) {
+      return true;
+    }
+    current = cause;
+  }
+  return false;
+}
+
+/** Erros de domínio cuja mensagem já é escrita para o usuário: seguem como antes. */
+const USER_MESSAGE_ERRORS = new Set([
+  'ClinicalValidationError',
+  'SchedulingValidationError',
+  'ProntuarioImutavelError',
+]);
+
+const IN_FLIGHT = {
+  ok: false,
+  code: 'in_flight',
+  message: 'Esta ação ainda está sendo processada. Aguarde alguns segundos e atualize a tela.',
+} as const;
+
 /**
  * Traduz um erro de domínio para `ActionResult` (sem redirect). O `name` do erro
  * é o contrato — as actions de C6/C7 lançam erros nomeados; aqui viram código +
- * mensagem em pt-BR para o usuário. Desconhecido → `error` genérico.
+ * mensagem em pt-BR para o usuário. Desconhecido → `error` genérico: o texto cru
+ * (que pode trazer SQL e parâmetros) fica só no log do servidor, sem a mensagem.
  */
 export function fail(err: unknown): { ok: false; code: string; message: string } {
   const name =
     err && typeof err === 'object' && 'name' in err ? String((err as { name?: string }).name) : '';
   switch (name) {
-    case 'InvalidTransitionError':
+    case 'InvalidTransitionError': {
+      // chegou→chegou: outra chamada já registrou a chegada (2º clique depois do
+      // sucesso, resposta perdida). Nada mudou agora; o núcleo segue estrito.
+      const { from, to } = err as { from?: unknown; to?: unknown };
+      if (from === 'chegou' && to === 'chegou') {
+        return { ok: false, code: 'already_checked_in', message: 'A chegada já foi registrada.' };
+      }
       return {
         ok: false,
         code: 'invalid_transition',
         message: 'Esta ação não é mais possível — o paciente já mudou de etapa.',
+      };
+    }
+    case 'IdempotencyInFlightError':
+      return { ...IN_FLIGHT };
+    case 'IdempotencyPurgedError':
+      return {
+        ok: false,
+        code: 'already_done',
+        message: 'Esta ação já foi concluída. Atualize a tela para ver a situação atual.',
       };
     case 'SchedulingConflictError':
       return { ok: false, code: 'conflict', message: 'Conflito de estado. Recarregue o quadro.' };
@@ -82,12 +142,29 @@ export function fail(err: unknown): { ok: false; code: string; message: string }
         code: 'conflict',
         message: 'O prontuário foi alterado em outra janela. Recarregue.',
       };
-    default:
+    default: {
+      if (USER_MESSAGE_ERRORS.has(name) && err instanceof Error) {
+        return { ok: false, code: 'error', message: err.message };
+      }
+      if (isLockTimeout(err)) return { ...IN_FLIGHT };
+      // Sem a mensagem no log: no erro do Drizzle ela carrega o SQL e os parâmetros.
+      console.error('[consultorio] erro não mapeado:', {
+        name: name || typeof err,
+        // Só os quadros `at …`: a mensagem pode ter várias linhas e abrir a pilha.
+        stack:
+          err instanceof Error
+            ? err.stack
+                ?.split('\n')
+                .filter((line) => /^\s+at /.test(line))
+                .join('\n')
+            : undefined,
+      });
       return {
         ok: false,
         code: 'error',
-        message: err instanceof Error ? err.message : 'Erro inesperado.',
+        message: 'Não foi possível concluir a ação. Tente novamente.',
       };
+    }
   }
 }
 
