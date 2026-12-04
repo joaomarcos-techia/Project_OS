@@ -150,6 +150,56 @@ describe('board-logic — clinicDayBounds / tzOffsetMs', () => {
   });
 });
 
+describe('board-logic — clinicDayBounds em dia de 23 h e 25 h (TEMPO-D1)', () => {
+  const H = 60 * 60 * 1000;
+  const iso = (b: { from: Date; to: Date }) => [b.from.toISOString(), b.to.toISOString()];
+
+  it.each([
+    // [fuso, agora, início, fim exclusivo, horas]
+    [
+      'America/New_York',
+      '2027-03-14T16:00:00Z',
+      '2027-03-14T05:00:00.000Z',
+      '2027-03-15T04:00:00.000Z',
+      23,
+    ],
+    [
+      'America/New_York',
+      '2027-11-07T16:00:00Z',
+      '2027-11-07T04:00:00.000Z',
+      '2027-11-08T05:00:00.000Z',
+      25,
+    ],
+    // 04/11/2018: a meia-noite não existe (00h → 01h); o dia começa no 1º instante, 01h00 local.
+    [
+      'America/Sao_Paulo',
+      '2018-11-04T16:00:00Z',
+      '2018-11-04T03:00:00.000Z',
+      '2018-11-05T02:00:00.000Z',
+      23,
+    ],
+    [
+      'America/Sao_Paulo',
+      '2019-02-16T16:00:00Z',
+      '2019-02-16T02:00:00.000Z',
+      '2019-02-17T03:00:00.000Z',
+      25,
+    ],
+  ])('%s em %s: [%s, %s), %i h', (tz, now, from, to, hours) => {
+    const day = clinicDayBounds(tz, new Date(now));
+    expect(iso(day)).toEqual([from, to]);
+    expect(day.to.getTime() - day.from.getTime()).toBe(hours * H);
+  });
+
+  it('dias consecutivos formam partição: o fim de um é o início do seguinte', () => {
+    const sabado = clinicDayBounds('America/New_York', new Date('2027-03-13T16:00:00Z'));
+    const domingo = clinicDayBounds('America/New_York', new Date('2027-03-14T16:00:00Z'));
+    const segunda = clinicDayBounds('America/New_York', new Date('2027-03-15T16:00:00Z'));
+    expect(sabado.to).toEqual(domingo.from);
+    expect(domingo.to).toEqual(segunda.from);
+  });
+});
+
 // --- montagem dos cards -----------------------------------------------------
 
 type Appt = Parameters<typeof buildCard>[0];

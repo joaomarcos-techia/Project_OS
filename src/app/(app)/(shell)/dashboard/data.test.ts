@@ -7,9 +7,78 @@ vi.mock('@/lib/db/tenant', () => ({
   ),
 }));
 
+// Leituras do pulso do dia: só a janela enviada a `listAppointments` importa aqui (TEMPO-D1).
+const reads = vi.hoisted(() => ({
+  listAppointments: vi.fn(),
+  getCheckInTimes: vi.fn(),
+  listPatientCards: vi.fn(),
+}));
+vi.mock('@/contexts/scheduling/queries', () => ({
+  listAppointments: reads.listAppointments,
+  getCheckInTimes: reads.getCheckInTimes,
+}));
+vi.mock('@/contexts/patient/queries', () => ({ listPatientCards: reads.listPatientCards }));
+
 import { withTenant } from '@/lib/db/tenant';
 
-import { buildActivationChecklist, getWhatsappSendAlert } from './data';
+import { buildActivationChecklist, getDashboard, getWhatsappSendAlert } from './data';
+
+describe('getDashboard — janela do dia civil no fuso da clínica (TEMPO-D1)', () => {
+  const CLINIC = '22222222-2222-4222-8222-222222222222';
+
+  /** Bordas que `getDashboard` envia a `listAppointments` com o relógio parado em `at`. */
+  async function windowAt(tz: string, at: string): Promise<string[]> {
+    reads.listAppointments.mockResolvedValueOnce([]);
+    reads.getCheckInTimes.mockResolvedValueOnce({});
+    reads.listPatientCards.mockResolvedValueOnce([]);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(at));
+    try {
+      await getDashboard(CLINIC, tz);
+    } finally {
+      vi.useRealTimers();
+    }
+    const [clinicId, opts] = reads.listAppointments.mock.calls.at(-1)!;
+    expect(clinicId).toBe(CLINIC);
+    return [opts.from.toISOString(), opts.to.toISOString()];
+  }
+
+  it.each([
+    // [fuso, agora, início, fim exclusivo]
+    [
+      'America/Sao_Paulo',
+      '2026-12-03T15:00:00.625Z',
+      '2026-12-03T03:00:00.000Z',
+      '2026-12-04T03:00:00.000Z',
+    ],
+    [
+      'America/New_York',
+      '2027-03-14T16:00:00Z',
+      '2027-03-14T05:00:00.000Z',
+      '2027-03-15T04:00:00.000Z',
+    ],
+    [
+      'America/New_York',
+      '2027-11-07T16:00:00Z',
+      '2027-11-07T04:00:00.000Z',
+      '2027-11-08T05:00:00.000Z',
+    ],
+    [
+      'America/Sao_Paulo',
+      '2018-11-04T16:00:00Z',
+      '2018-11-04T03:00:00.000Z',
+      '2018-11-05T02:00:00.000Z',
+    ],
+    [
+      'America/Sao_Paulo',
+      '2019-02-16T16:00:00Z',
+      '2019-02-16T02:00:00.000Z',
+      '2019-02-17T03:00:00.000Z',
+    ],
+  ])('%s em %s: [%s, %s)', async (tz, at, from, to) => {
+    expect(await windowAt(tz, at)).toEqual([from, to]);
+  });
+});
 
 describe('buildActivationChecklist', () => {
   it('só considera a clínica pronta para agendar quando há procedimento ativo', () => {

@@ -2,6 +2,7 @@ import 'server-only';
 
 import { sql } from 'drizzle-orm';
 
+import { clinicDayBounds } from '@/contexts/financial/logic';
 import { practitionerSql, profiles } from '@/contexts/identity';
 import { describeMessagingHealth } from '@/contexts/messaging';
 import { listPatientCards } from '@/contexts/patient/queries';
@@ -70,40 +71,9 @@ const STATUSES: AppointmentStatusDTO[] = [
   'cancelado',
 ];
 
-function tzOffsetMs(date: Date, tz: string): number {
-  const dtf = new Intl.DateTimeFormat('en-US', {
-    timeZone: tz,
-    // hourCycle:'h23' (não hour12:false): evita o bug do ICU que renderiza meia-noite como "24".
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-  const map: Record<string, number> = {};
-  for (const p of dtf.formatToParts(date)) if (p.type !== 'literal') map[p.type] = Number(p.value);
-  const asUtc = Date.UTC(map.year!, map.month! - 1, map.day!, map.hour!, map.minute!, map.second!);
-  return asUtc - date.getTime();
-}
-
-/** Janela [00:00, 24:00) de hoje no fuso da clínica, em instantes UTC. */
-function clinicDayBounds(tz: string): { from: Date; to: Date } {
-  const now = new Date();
-  const ymd = new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now);
-  const [y, m, d] = ymd.split('-').map(Number);
-  const utcGuess = Date.UTC(y!, m! - 1, d!, 0, 0, 0);
-  const from = new Date(utcGuess - tzOffsetMs(new Date(utcGuess), tz));
-  return { from, to: new Date(from.getTime() + 24 * 60 * 60 * 1000) };
-}
-
 export async function getDashboard(clinicId: string, timezone: string): Promise<DashboardDTO> {
+  // Dia civil no fuso da clínica: do 1º instante de hoje ao 1º de amanhã (23/25 h em mudança de horário),
+  // pelo mesmo helper que a página do dashboard e o Caixa já usam.
   const { from, to } = clinicDayBounds(timezone);
   const appts = await listAppointments(clinicId, { from, to, status: STATUSES, limit: 200 });
 

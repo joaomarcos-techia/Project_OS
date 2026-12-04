@@ -8,6 +8,7 @@
  * idade e a montagem/bucketização dos cards. Nada toca o banco.
  */
 import { ageOnDate, todayInTimeZone } from '@/lib/datetime/clinic-calendar';
+import { clinicDayBounds as civilDayBounds } from '@/contexts/financial/logic';
 import { allowedTransitions, type AppointmentState } from '@/contexts/scheduling/state-machine';
 import type { AppointmentStatusDTO, AppointmentSummary } from '@/contexts/scheduling/types';
 
@@ -115,20 +116,13 @@ export function tzOffsetMs(date: Date, tz: string): number {
   return asUtc - date.getTime();
 }
 
-/** Janela [00:00, 24:00) de HOJE no timezone da clínica, como instantes UTC. */
+/**
+ * Janela [from, to) de HOJE no timezone da clínica, como instantes UTC: do 1º instante do dia civil ao
+ * 1º instante do dia seguinte (23 h ou 25 h em dia de mudança de horário, não 24 h fixas). Delega ao
+ * helper do Financeiro (F2), que resolve meia-noite repetida ou inexistente.
+ */
 export function clinicDayBounds(tz: string, now: Date = new Date()): { from: Date; to: Date } {
-  const ymd = new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now);
-  const [y, m, d] = ymd.split('-').map(Number);
-  const utcGuess = Date.UTC(y!, m! - 1, d!, 0, 0, 0);
-  const off = tzOffsetMs(new Date(utcGuess), tz);
-  const from = new Date(utcGuess - off);
-  const to = new Date(from.getTime() + 24 * 60 * 60 * 1000);
-  return { from, to };
+  return civilDayBounds(tz, now);
 }
 
 // --- demografia do card -----------------------------------------------------
