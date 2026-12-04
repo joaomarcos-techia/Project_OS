@@ -85,6 +85,8 @@ const USER_MESSAGE_ERRORS = new Set([
   'ClinicalValidationError',
   'SchedulingValidationError',
   'ProntuarioImutavelError',
+  'PremiumAccessError',
+  'OperationalAccessError',
 ]);
 
 const IN_FLIGHT = {
@@ -142,6 +144,15 @@ export function fail(err: unknown): { ok: false; code: string; message: string }
         code: 'conflict',
         message: 'O prontuário foi alterado em outra janela. Recarregue.',
       };
+    case 'ClinicAccessError':
+      // Escrita bloqueada pela cobrança (o servidor já barrou): não é falha passageira.
+      // Texto fixo, sem o status cru da clínica. Texto provisório, sujeito a revisão.
+      return {
+        ok: false,
+        code: 'clinic_blocked',
+        message:
+          'As alterações estão bloqueadas pela situação da assinatura da clínica. Fale com o responsável pela conta.',
+      };
     default: {
       if (USER_MESSAGE_ERRORS.has(name) && err instanceof Error) {
         return { ok: false, code: 'error', message: err.message };
@@ -150,11 +161,14 @@ export function fail(err: unknown): { ok: false; code: string; message: string }
       // Sem a mensagem no log: no erro do Drizzle ela carrega o SQL e os parâmetros.
       console.error('[consultorio] erro não mapeado:', {
         name: name || typeof err,
-        // Só os quadros `at …`: a mensagem pode ter várias linhas e abrir a pilha.
+        // Só os quadros `at …`: a pilha abre com "<nome>: <mensagem>", e a mensagem pode
+        // ter várias linhas (até uma de SQL começando por "at"). Descarta o cabeçalho
+        // inteiro antes de filtrar.
         stack:
           err instanceof Error
             ? err.stack
                 ?.split('\n')
+                .slice(String(err.message).split('\n').length)
                 .filter((line) => /^\s+at /.test(line))
                 .join('\n')
             : undefined,

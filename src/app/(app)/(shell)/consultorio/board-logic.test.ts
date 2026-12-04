@@ -88,6 +88,46 @@ describe('board-logic — fail (erro de domínio → ActionResult)', () => {
       expect(fail('x')).toEqual(GENERICA);
       expect(fail(null)).toEqual(GENERICA);
     });
+
+    it('SQL multilinha com linha iniciada por "at" não entra no log; os quadros entram', () => {
+      const err = new Error(
+        'Failed query: select scheduled_at\n  at time zone \'America/Sao_Paulo\' from "appointments"\nparams: segredo',
+      );
+      err.name = 'DrizzleQueryError';
+      expect(fail(err)).toEqual(GENERICA);
+      const logado = JSON.stringify(log.mock.calls);
+      expect(logado).not.toMatch(/time zone|segredo|Failed query/);
+      expect(logado).toMatch(/ at /);
+    });
+  });
+
+  it('bloqueio por cobrança → clinic_blocked com texto fixo, sem o status cru', () => {
+    const err = Object.assign(new Error("[billing] escrita bloqueada: clínica está 'suspended'"), {
+      name: 'ClinicAccessError',
+      status: 'suspended',
+    });
+    const r = fail(err);
+    expect(r).toEqual({
+      ok: false,
+      code: 'clinic_blocked',
+      message:
+        'As alterações estão bloqueadas pela situação da assinatura da clínica. Fale com o responsável pela conta.',
+    });
+    expect(r.message).not.toMatch(/suspended|billing/);
+  });
+
+  it.each([
+    ['PremiumAccessError', 'Este recurso faz parte do plano Premium.'],
+    [
+      'OperationalAccessError',
+      'Este recurso exige uma assinatura paga e ativa, incluída no seu plano.',
+    ],
+  ])('%s mantém a própria mensagem, já escrita para o usuário', (nome, texto) => {
+    expect(fail(Object.assign(new Error(texto), { name: nome }))).toEqual({
+      ok: false,
+      code: 'error',
+      message: texto,
+    });
   });
 
   it('erros de validação com mensagem para o usuário continuam como antes', () => {
