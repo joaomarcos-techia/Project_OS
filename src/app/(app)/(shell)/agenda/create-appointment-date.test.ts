@@ -31,6 +31,7 @@ vi.mock('@/lib/auth/tenant-context', () => ({
 import { getPatientSummaryById } from '@/contexts/patient/queries';
 import {
   createAppointment,
+  createDoctorAbsence,
   createRecurringAppointments,
   createWalkInAppointment,
 } from '@/contexts/scheduling/actions';
@@ -38,7 +39,7 @@ import { getProcedure, listAppointments } from '@/contexts/scheduling/queries';
 import { getClinicTimezone } from '@/contexts/tenancy/queries';
 import { requireCachedPermission, requireClinicId, requireUser } from '@/lib/auth/tenant-context';
 
-import { criarAtendimento } from './actions';
+import { criarAtendimento, criarAusenciaMedicaAction } from './actions';
 
 const base = {
   patientId: 'paciente-ficticio',
@@ -196,4 +197,66 @@ describe('hora que o fuso pula na virada do horário de verão', () => {
       expect.any(String),
     );
   });
+});
+
+describe('ausência médica com hora que o fuso pula (QORO-1202-08 D1)', () => {
+  const ausencia = (startsAt: string, endsAt: string) => {
+    const form = new FormData();
+    form.set('doctorId', 'profissional-ficticio');
+    form.set('startsAt', startsAt);
+    form.set('endsAt', endsAt);
+    form.set('reason', 'Motivo fictício');
+    form.set('strategy', 'cancel');
+    form.set('idempotencyKey', 'chave-ficticia');
+    return criarAusenciaMedicaAction(null, form);
+  };
+
+  beforeEach(() => {
+    vi.mocked(getClinicTimezone).mockResolvedValue('America/New_York');
+    vi.mocked(createDoctorAbsence).mockResolvedValue({
+      affected: 0,
+      cancelled: 0,
+      transferred: 0,
+    } as never);
+  });
+
+  it.each([
+    ['início às 02:30', '2027-03-14T02:30', '2027-03-14T04:00', 'O início da ausência'],
+    ['fim às 02:30', '2027-03-14T01:00', '2027-03-14T02:30', 'O fim da ausência'],
+  ])(
+    '%s de 14/03/2027 em Nova York é recusado antes de cancelar ou transferir consultas',
+    async (_case, startsAt, endsAt, quem) => {
+      await expect(ausencia(startsAt, endsAt)).resolves.toEqual({
+        ok: false,
+        message: `${quem} não existe no fuso da clínica por causa da mudança de horário.`,
+      });
+      expect(createDoctorAbsence).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [
+      'atravessando o salto, 01:00 → 04:00',
+      '2027-03-14T01:00',
+      '2027-03-14T04:00',
+      '2027-03-14T06:00:00.000Z',
+      '2027-03-14T08:00:00.000Z',
+    ],
+    [
+      '01:30 repetida fica na primeira ocorrência',
+      '2027-11-07T01:30',
+      '2027-11-07T03:00',
+      '2027-11-07T05:30:00.000Z',
+      '2027-11-07T08:00:00.000Z',
+    ],
+  ])(
+    'controle: %s entrega o intervalo UTC esperado',
+    async (_case, start, end, startsAt, endsAt) => {
+      await expect(ausencia(start, end)).resolves.toMatchObject({ ok: true });
+      expect(createDoctorAbsence).toHaveBeenCalledWith(
+        expect.objectContaining({ startsAt, endsAt }),
+        'chave-ficticia',
+      );
+    },
+  );
 });

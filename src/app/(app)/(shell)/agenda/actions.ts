@@ -120,19 +120,34 @@ function messageFrom(err: unknown): string {
 
 const INVALID_DATE_TIME = 'Informe data e hora válidas.';
 
+/** Hora que o fuso da clínica pula na virada do horário de verão, escolhida diretamente. */
+const horaInexistente = (quem = 'Esse horário') =>
+  `${quem} não existe no fuso da clínica por causa da mudança de horário.`;
+
 /** Data que existe no calendário e hora de 00:00 a 23:59: o conversor aceitaria 31/09 como 01/10. */
 function isValidDateTime(date: string, time: string): boolean {
   const t = /^(\d{2}):(\d{2})$/.exec(time.trim());
   return isCalendarYmd(date.trim()) && !!t && Number(t[1]) < 24 && Number(t[2]) < 60;
 }
 
-async function scheduledAtIso(clinicId: string, date: string, time: string): Promise<string> {
+/**
+ * Escolha direta (consulta, 1ª ocorrência da série, ausência) → instante UTC. A hora que o fuso
+ * pula é recusada aqui; só as ocorrências seguintes da série são deslocadas (recurrence-policy.ts).
+ */
+async function scheduledAtIso(
+  clinicId: string,
+  date: string,
+  time: string,
+  quem?: string,
+): Promise<string> {
   const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
   const t = /^(\d{2}):(\d{2})$/.exec(time.trim());
   if (!d || !t || !isValidDateTime(date, time)) throw new Error(INVALID_DATE_TIME);
   const tz = (await getClinicTimezone(clinicId)) ?? 'America/Sao_Paulo';
   // Interpreta a hora informada como hora de PAREDE da clínica → instante UTC.
-  return zonedWallToUtc(+d[1]!, +d[2]!, +d[3]!, +t[1]!, +t[2]!, tz).toISOString();
+  const wall = [+d[1]!, +d[2]!, +d[3]!, +t[1]!, +t[2]!] as const;
+  if (!wallClockExists(...wall, tz)) throw new Error(horaInexistente(quem));
+  return zonedWallToUtc(...wall, tz).toISOString();
 }
 
 function todayYmd(tz: string): string {
@@ -241,12 +256,7 @@ export async function criarAtendimento(
     if (input.modo === 'agendar') {
       const [y, m, d] = input.date.trim().split('-').map(Number) as [number, number, number];
       const [hh, mm] = input.time.trim().split(':').map(Number) as [number, number];
-      if (!wallClockExists(y, m, d, hh, mm, tz)) {
-        return {
-          ok: false,
-          message: 'Esse horário não existe no fuso da clínica por causa da mudança de horário.',
-        };
-      }
+      if (!wallClockExists(y, m, d, hh, mm, tz)) return { ok: false, message: horaInexistente() };
     }
     const diaAlvo = input.modo === 'agendar' ? input.date.trim() : todayYmd(tz);
     if (await findDuplicadoNoDia(clinicId, input, diaAlvo)) {
@@ -363,10 +373,14 @@ export async function cancelarSerieRecorrenteAction(
   }
 }
 
-function localDateTimeToIso(clinicId: string, value: FormDataEntryValue | null): Promise<string> {
+function localDateTimeToIso(
+  clinicId: string,
+  value: FormDataEntryValue | null,
+  quem: string,
+): Promise<string> {
   const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/.exec(String(value ?? '').trim());
   if (!match) throw new Error('Informe data e hora válidas.');
-  return scheduledAtIso(clinicId, match[1]!, match[2]!);
+  return scheduledAtIso(clinicId, match[1]!, match[2]!, quem);
 }
 
 export async function criarAusenciaMedicaAction(
@@ -377,8 +391,13 @@ export async function criarAusenciaMedicaAction(
     await requireUser();
     await requireCachedPermission(PERMISSIONS.MANAGE_AVAILABILITY);
     const clinicId = await requireClinicId();
-    const startsAt = await localDateTimeToIso(clinicId, formData.get('startsAt'));
-    const endsAt = await localDateTimeToIso(clinicId, formData.get('endsAt'));
+    // As duas horas existem no fuso da clínica antes de tocar em qualquer consulta (D1).
+    const startsAt = await localDateTimeToIso(
+      clinicId,
+      formData.get('startsAt'),
+      'O início da ausência',
+    );
+    const endsAt = await localDateTimeToIso(clinicId, formData.get('endsAt'), 'O fim da ausência');
     const replacementDoctorId = String(formData.get('replacementDoctorId') ?? '').trim();
     const result = await createDoctorAbsence(
       {
