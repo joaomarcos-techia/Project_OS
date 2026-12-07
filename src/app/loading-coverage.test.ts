@@ -8,21 +8,45 @@
  * Por que há exceções: a HTTP-001 (`not-found-status.test.ts`) proíbe `loading.tsx` em qualquer segmento acima de
  * uma página que chama `notFound()`, porque o Suspense faz o shell sair com status 200 antes do 404. Essas rotas
  * ficam sem esqueleto até uma reestruturação que isole a página de lista do detalhe (fora desta fatia).
+ *
+ * E1-ERR-2: "chama `notFound()`" inclui o 404 dado por um helper (ex.: `guardAdminAccess()`, chamado no topo de
+ * toda página do admin), descoberto por ponto fixo em `src/lib/test/not-found-graph.ts`, sem comentários. Por isso
+ * todo o admin está bloqueado e não recebe `loading.tsx`. Um `layout.tsx` que dá 404 abaixo da rota também bloqueia.
+ * Limites (escapam da detecção): reexportação, import de namespace com chamada por membro e chamada dinâmica
+ * (`import()`, função guardada em variável). Alias de import é seguido.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-const APP_DIR = resolve(process.cwd(), 'src/app');
+import { analisar404, lerFontes } from '@/lib/test/not-found-graph';
 
-/** Bloqueadas pela HTTP-001: a própria página ou uma descendente chama `notFound()`. */
+const APP_DIR = resolve(process.cwd(), 'src/app');
+const analise = analisar404(lerFontes(resolve(process.cwd(), 'src')));
+/** Arquivos de rota (page/layout) que dão 404, relativos a `src/app`. */
+const rotas404 = [...analise.modulos]
+  .filter((m) => /^app\/.*(^|\/)(page|layout)\.tsx$/u.test(m))
+  .map((m) => m.slice('app/'.length));
+
+/**
+ * Bloqueadas pela HTTP-001: a própria página ou uma descendente dá 404 (direto ou por helper), ou um layout
+ * abaixo da rota dá 404.
+ */
 const BLOQUEADAS_HTTP_001 = [
   '(admin)/admin',
+  '(admin)/admin/audit',
+  '(admin)/admin/billing',
+  '(admin)/admin/billing/operacao',
   '(admin)/admin/clinicas',
   '(admin)/admin/clinicas/[id]',
+  '(admin)/admin/config',
+  '(admin)/admin/conversas-ia',
+  '(admin)/admin/documento',
   '(admin)/admin/feedbacks',
   '(admin)/admin/feedbacks/[id]',
+  '(admin)/admin/metricas',
+  '(admin)/admin/saude',
   '(app)/(shell)/convenios',
   '(app)/(shell)/convenios/autorizacoes',
   '(app)/(shell)/convenios/autorizacoes/[authorizationId]',
@@ -41,21 +65,6 @@ const BLOQUEADAS_HTTP_001 = [
   '(app)/(shell)/pacientes',
   '(app)/(shell)/pacientes/[id]',
   '(app)/(shell)/pacientes/[id]/prontuarios/[pid]',
-];
-
-/**
- * Admin ainda sem esqueleto (próxima fatia). O guarda do admin dá `notFound()` no layout; falta provar que o
- * esqueleto abaixo dele mantém o 404 para quem não é super_admin AAL2.
- */
-const PENDENTES_ADMIN = [
-  '(admin)/admin/audit',
-  '(admin)/admin/billing',
-  '(admin)/admin/billing/operacao',
-  '(admin)/admin/config',
-  '(admin)/admin/conversas-ia',
-  '(admin)/admin/documento',
-  '(admin)/admin/metricas',
-  '(admin)/admin/saude',
 ];
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -87,21 +96,28 @@ describe('E1-ERR — cobertura de loading.tsx no shell e no admin', () => {
     expect(pageDirs.length).toBeGreaterThan(40);
   });
 
-  it('as rotas sem esqueleto são exatamente as bloqueadas pela HTTP-001 e as pendentes do admin', () => {
+  it('a descoberta de helpers encontra o guardAdminAccess (a busca não quebrou em silêncio)', () => {
+    expect([...analise.helpers]).toContain('guardAdminAccess');
+    expect(rotas404).toContain('(admin)/admin/audit/page.tsx');
+  });
+
+  it('as rotas sem esqueleto são exatamente as bloqueadas pela HTTP-001', () => {
     const sem = pageDirs
       .filter((d) => !temLoadingAcima(d))
       .map(rel)
       .sort();
-    expect(sem).toEqual([...BLOQUEADAS_HTTP_001, ...PENDENTES_ADMIN].sort());
+    expect(sem).toEqual([...BLOQUEADAS_HTTP_001].sort());
   });
 
   it.each(BLOQUEADAS_HTTP_001)('%s continua de fato bloqueada pela HTTP-001', (rota) => {
-    // Se a rota deixar de ter `notFound()` abaixo dela, sai da lista e ganha esqueleto.
-    const raiz = join(APP_DIR, rota);
-    const comNotFound = walk(raiz).filter(
-      (f) => f.endsWith(`${sep}page.tsx`) && readFileSync(f, 'utf8').includes('notFound()'),
-    );
-    expect(comNotFound.length).toBeGreaterThan(0);
+    // Se a rota deixar de ter 404 abaixo dela, sai da lista e ganha esqueleto. Página: na própria rota ou abaixo.
+    // Layout: só ABAIXO da rota (o layout da própria rota envolve o loading.tsx dela).
+    const bloqueios = rotas404.filter((r) => {
+      const seg = r.split('/').slice(0, -1).join('/');
+      const ehLayout = r.endsWith('/layout.tsx');
+      return ehLayout ? seg.startsWith(`${rota}/`) : seg === rota || seg.startsWith(`${rota}/`);
+    });
+    expect(bloqueios.length).toBeGreaterThan(0);
   });
 
   it.each([
