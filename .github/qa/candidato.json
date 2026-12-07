@@ -1,0 +1,288 @@
+{
+  "versao": 1,
+  "unidade": "QORO-EVOL01-int01b",
+  "sha_codigo": "5fc597077c74f904ab3e4ea559f72885f037bc1c",
+  "sha_pai_controle": "d1399f59b7ad53fcae38a6fbddc59677748f739f",
+  "base_publicacao": "79577d3a50621d74253ad4c66914f6c1544a5eb4",
+  "focal": [
+    "src/app/(app)/(shell)/agenda/actions-dia-civil.test.ts",
+    "src/app/(app)/(shell)/agenda/create-appointment-date.test.ts",
+    "src/app/(app)/(shell)/agenda/delivery-failure-copy.test.ts",
+    "src/app/(app)/(shell)/agenda/new-appointment-drawer.test.tsx",
+    "src/app/(app)/(shell)/agenda/range.test.ts",
+    "src/app/(app)/(shell)/configuracoes/assinatura/page.test.tsx",
+    "src/app/(app)/(shell)/consultorio/actions.checkin.test.ts",
+    "src/app/(app)/(shell)/consultorio/board-logic.test.ts",
+    "src/app/(app)/(shell)/dashboard/_components/check-in-button.test.tsx",
+    "src/app/(app)/(shell)/dashboard/data.test.ts",
+    "src/app/(app)/(shell)/dashboard/format.test.ts",
+    "src/app/(app)/(shell)/dashboard/next-action.test.ts",
+    "src/app/(app)/(shell)/dashboard/page.test.tsx",
+    "src/app/(app)/(shell)/financeiro/lancamento-actions.test.ts",
+    "src/app/(app)/(shell)/financeiro/page.test.tsx",
+    "src/app/(app)/(shell)/relatorios/capacity-civil-day.test.ts",
+    "src/contexts/ai-agent/tools/list-slots.test.ts",
+    "src/contexts/ai-agent/tools/long-procedure-lookup.test.ts",
+    "src/contexts/ai-agent/tools/slot-floor.test.ts",
+    "src/contexts/billing/internal/central-assinatura-notices.test.ts",
+    "src/contexts/billing/internal/central-assinatura-store.test.ts",
+    "src/contexts/billing/internal/central-assinatura.test.ts",
+    "src/contexts/financial/clinic-bounds.test.ts",
+    "src/contexts/financial/types.test.ts",
+    "src/contexts/scheduling/available-slots-dst.test.ts",
+    "src/contexts/scheduling/available-slots-overlap.test.ts",
+    "src/contexts/scheduling/recurrence-policy.test.ts",
+    "src/contexts/scheduling/slot-resolver.test.ts",
+    "src/lib/test/run-workflow-local.test.ts",
+    "src/lib/test/vitest-environment.test.ts"
+  ],
+  "controle": {
+    "testes_sobrepostos": [
+      "src/app/(app)/(shell)/consultorio/board-logic.test.ts",
+      "src/app/(app)/(shell)/relatorios/capacity-civil-day.test.ts",
+      "src/contexts/ai-agent/tools/list-slots.test.ts",
+      "src/contexts/ai-agent/tools/long-procedure-lookup.test.ts",
+      "src/contexts/ai-agent/tools/slot-floor.test.ts",
+      "src/contexts/scheduling/available-slots-overlap.test.ts",
+      "src/contexts/scheduling/slot-resolver.test.ts"
+    ],
+    "ausentes_no_pai": ["busyLocalSegments", "slotLookupWindow", "isUuid"],
+    "falhas_esperadas": [
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-overlap.test.ts",
+        "nome": "getAvailableSlots — A1: ocupação sobreposta à busca > consulta em andamento quando a busca começa bloqueia 09h; só 09h30 (Orion A1, caso 1)",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-overlap.test.ts",
+        "nome": "getAvailableSlots — A1: ocupação sobreposta à busca > fronteira: horário que começa exatamente no fim da consulta segue livre",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-overlap.test.ts",
+        "nome": "getAvailableSlots — A1: ocupação sobreposta à busca > consulta que atravessa a meia-noite bloqueia 00h de segunda; só 00h30 (Orion A1, caso 2)",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-overlap.test.ts",
+        "nome": "getAvailableSlots — A1: ocupação sobreposta à busca > busca que começa na segunda encontra a consulta iniciada no domingo",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-overlap.test.ts",
+        "nome": "getAvailableSlots — A1: ocupação sobreposta à busca > o filtro enviado ao banco é de sobreposição e mantém clínica, profissional e ocupação",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-overlap.test.ts",
+        "nome": "getAvailableSlots — A2: cada oferta cabe no período pedido > expediente 13h30–15h30, busca 14h–15h, blocos de 30 min: só 14h e 14h30 (Orion A2, caso 1)",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-overlap.test.ts",
+        "nome": "getAvailableSlots — A2: cada oferta cabe no período pedido > segunda até 00h de terça não oferece horário de terça (Orion A2, caso 2)",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-overlap.test.ts",
+        "nome": "getAvailableSlots — A2: cada oferta cabe no período pedido > bloco que começa antes do período ou termina depois dele fica de fora",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-overlap.test.ts",
+        "nome": "getAvailableSlots — A2: cada oferta cabe no período pedido > piso de antecedência anterior ao período não faz o início recuar",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-overlap.test.ts",
+        "nome": "getAvailableSlots — A2: cada oferta cabe no período pedido > piso de antecedência dentro do período corta separadamente",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-overlap.test.ts",
+        "nome": "getAvailableSlots — A2: cada oferta cabe no período pedido > a proteção A1 continua: ocupação 13h45–14h15 bloqueia 14h dentro do período",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-overlap.test.ts",
+        "nome": "getAvailableSlots — A2: cada oferta cabe no período pedido > Relatórios: janela passada de dia inteiro, sem piso, mantém a capacidade do dia e só dele",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/available-slots-overlap.test.ts",
+        "nome": "APPOINTMENT_MAX_DURATION_MIN — coincide com o CHECK do schema (QA1 D2) > o CHECK appointments_duration_chk usa exatamente o teto da constante",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/slot-resolver.test.ts",
+        "nome": "busyLocalSegments — ocupação por dia local (QORO-1202-07 A1) > no mesmo dia, um trecho com a conta de sempre (início + duração)",
+        "erro": "funcao_ausente"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/slot-resolver.test.ts",
+        "nome": "busyLocalSegments — ocupação por dia local (QORO-1202-07 A1) > atravessando a meia-noite, um trecho em cada dia local",
+        "erro": "funcao_ausente"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/slot-resolver.test.ts",
+        "nome": "busyLocalSegments — ocupação por dia local (QORO-1202-07 A1) > terminando exatamente à meia-noite, nada no dia seguinte (fim exclusivo)",
+        "erro": "funcao_ausente"
+      },
+      {
+        "arquivo": "src/contexts/scheduling/slot-resolver.test.ts",
+        "nome": "busyLocalSegments — ocupação por dia local (QORO-1202-07 A1) > o trecho da segunda bloqueia 00:00 e libera 00:30 em computeSlots",
+        "erro": "funcao_ausente"
+      },
+      {
+        "arquivo": "src/contexts/ai-agent/tools/list-slots.test.ts",
+        "nome": "slotLookupWindow (A2) > SLOT_MAX_DURATION_MIN é o teto do CHECK de duração do CATÁLOGO, que dá a duração do slot",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/ai-agent/tools/list-slots.test.ts",
+        "nome": "slotLookupWindow (A2) > vai de 1 min antes do menor instante ao maior instante + duração + 1 min",
+        "erro": "funcao_ausente"
+      },
+      {
+        "arquivo": "src/contexts/ai-agent/tools/list-slots.test.ts",
+        "nome": "slotLookupWindow (A2) > duração ausente ou inválida usa o teto do catálogo",
+        "erro": "funcao_ausente"
+      },
+      {
+        "arquivo": "src/contexts/ai-agent/tools/long-procedure-lookup.test.ts",
+        "nome": "procedimento de 90 min > prepare, instante: acha o slot que começa no horário pedido",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/ai-agent/tools/long-procedure-lookup.test.ts",
+        "nome": "procedimento de 90 min > prepare, candidatos: só um existe na agenda → prepara esse",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/ai-agent/tools/long-procedure-lookup.test.ts",
+        "nome": "procedimento de 90 min > prepare, candidatos: os dois existem → pergunta",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/ai-agent/tools/long-procedure-lookup.test.ts",
+        "nome": "procedimento de 90 min > reschedule, instante: acha o slot que começa no horário pedido",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/ai-agent/tools/long-procedure-lookup.test.ts",
+        "nome": "procedimento de 90 min > reschedule, candidatos: só um existe na agenda → prepara esse",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/ai-agent/tools/long-procedure-lookup.test.ts",
+        "nome": "procedimento de 90 min > reschedule, candidatos: os dois existem → pergunta",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/ai-agent/tools/long-procedure-lookup.test.ts",
+        "nome": "procedimento de 480 min > prepare, instante: acha o slot que começa no horário pedido",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/ai-agent/tools/long-procedure-lookup.test.ts",
+        "nome": "procedimento de 480 min > prepare, candidatos: só um existe na agenda → prepara esse",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/ai-agent/tools/long-procedure-lookup.test.ts",
+        "nome": "procedimento de 480 min > prepare, candidatos: os dois existem → pergunta",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/ai-agent/tools/long-procedure-lookup.test.ts",
+        "nome": "procedimento de 480 min > reschedule, instante: acha o slot que começa no horário pedido",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/ai-agent/tools/long-procedure-lookup.test.ts",
+        "nome": "procedimento de 480 min > reschedule, candidatos: só um existe na agenda → prepara esse",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/ai-agent/tools/long-procedure-lookup.test.ts",
+        "nome": "procedimento de 480 min > reschedule, candidatos: os dois existem → pergunta",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/ai-agent/tools/long-procedure-lookup.test.ts",
+        "nome": "tolerância de início (< 60 s) com procedimento de 90 min > slot 30 s antes do horário pedido ainda casa (prepare e reschedule)",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/ai-agent/tools/slot-floor.test.ts",
+        "nome": "prepare_appointment pede o piso nos DOIS caminhos > F-04: a frase do paciente vence o scheduled_at do modelo",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/consultorio/board-logic.test.ts",
+        "nome": "board-logic — fail (erro de domínio → ActionResult) > erro desconhecido: mensagem genérica, sem texto técnico > Error qualquer → genérica; a mensagem crua não volta nem vai ao log",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/consultorio/board-logic.test.ts",
+        "nome": "board-logic — fail (erro de domínio → ActionResult) > erro desconhecido: mensagem genérica, sem texto técnico > id fora de UUID no banco (22P02): o SQL e os parâmetros não chegam ao cliente",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/consultorio/board-logic.test.ts",
+        "nome": "board-logic — fail (erro de domínio → ActionResult) > erro desconhecido: mensagem genérica, sem texto técnico > valor não-Error → genérica",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/consultorio/board-logic.test.ts",
+        "nome": "board-logic — fail (erro de domínio → ActionResult) > erro desconhecido: mensagem genérica, sem texto técnico > SQL multilinha com linha iniciada por \"at\" não entra no log; os quadros entram",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/consultorio/board-logic.test.ts",
+        "nome": "board-logic — fail (erro de domínio → ActionResult) > bloqueio por cobrança → clinic_blocked com texto fixo, sem o status cru",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/consultorio/board-logic.test.ts",
+        "nome": "board-logic — fail no check-in (respostas ao usuário) > chegou→chegou: a chegada já foi registrada (2ª chamada depois do sucesso)",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/consultorio/board-logic.test.ts",
+        "nome": "board-logic — fail no check-in (respostas ao usuário) > pedido ainda em processamento (mesma chave) → português, sem a chave",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/consultorio/board-logic.test.ts",
+        "nome": "board-logic — fail no check-in (respostas ao usuário) > espera de bloqueio estourada no FOR UPDATE (55P03 embrulhado pelo Drizzle)",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/consultorio/board-logic.test.ts",
+        "nome": "board-logic — fail no check-in (respostas ao usuário) > resposta apagada de chave já concluída → português, sem a chave",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/consultorio/board-logic.test.ts",
+        "nome": "board-logic — isUuid (fronteira da action) > aceita o formato canônico, em qualquer caixa",
+        "erro": "funcao_ausente"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/consultorio/board-logic.test.ts",
+        "nome": "board-logic — isUuid (fronteira da action) > recusa o que viraria 22P02 no banco",
+        "erro": "funcao_ausente"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/relatorios/capacity-civil-day.test.ts",
+        "nome": "getRelatorios — capacidade do dia civil da clínica (A2, QA1 D1) > domingo de 25 h (07/11/2027): conta o bloco 23h–23h30 do próprio dia",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/relatorios/capacity-civil-day.test.ts",
+        "nome": "getRelatorios — capacidade do dia civil da clínica (A2, QA1 D1) > domingo de 23 h (14/03/2027): conta só o domingo, sem o 00h–00h30 de segunda",
+        "erro": "assercao"
+      }
+    ]
+  }
+}
