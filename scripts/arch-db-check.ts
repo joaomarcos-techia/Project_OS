@@ -81,6 +81,11 @@ const ALLOWED_POSTGRES_IMPORTS = new Set([
   // P15.8/P15.9: monitor do piloto TISS, ferramenta do operador SÓ LEITURA (cada bloco em sql.begin('READ ONLY'), sem
   // SET de sessão, ref do projeto conferido por --expected-ref, nenhuma escrita no banco).
   'scripts/ops/tiss-pilot-monitor.ts',
+  // Hotfix 0176 (Feedback): recuo guardado do operador. Uma transação com lock 3 s e statement 60 s, --expected-ref
+  // conferido na URL própria (FEEDBACK_0176_ROLLBACK_DATABASE_URL), ensaio por padrão; só confirma se o estado final for
+  // igual à impressão digital de antes. O módulo de impressão digital é só leitura e só usa o tipo `Sql`.
+  'scripts/security/feedback-0176-rollback.ts',
+  'scripts/security/feedback-0176-state.ts',
 ]);
 // O migrador guardado do DEV usa o migrador do Drizzle (o mesmo código do `drizzle-kit migrate`).
 const ALLOWED_DRIZZLE_PG_IMPORTS = new Set([
@@ -91,6 +96,9 @@ const ALLOWED_DRIZZLE_PG_IMPORTS = new Set([
   'scripts/security/abacatepay-pix-release-db.ts',
   // O migrador do Drizzle com limites de sessão, usado pelo db-migrate-dev-limited e pelo db-migrate-prod.
   'scripts/migrate-session-limits.ts',
+  // Prova da 0176 num PostgreSQL descartável (scratch-schema, loopback e porta efêmera): o migrador real do Drizzle
+  // conectado como o migrador sintético sem superusuário.
+  'scripts/security/feedback-migrator-role-db.ts',
 ]);
 const ALLOWED_DB_VALUE_IMPORTS: Record<string, Set<string>> = {
   db: new Set(['src/lib/db/tenant.ts']),

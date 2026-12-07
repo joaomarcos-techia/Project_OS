@@ -10,7 +10,16 @@
  *   controle               `FEEDBACK_0176_SQL=<arquivo>` (a 0176 de ff09be44): recusa ESPECÍFICA do
  *                          `ALTER ROLE feedback_command` (42501, atributo BYPASSRLS/CREATEDB), sem resto;
  *   preexistente:<caso>    `feedback_command` criado antes da 0176 (compativel, sem-autoridade,
- *                          atributo-proibido, admin-adicional): recusa explícita da 0176 (42501), sem resto.
+ *                          atributo-proibido, admin-adicional): recusa explícita da 0176 (42501), sem resto;
+ *   controle-paridade      `FEEDBACK_0176_SQL=<arquivo>` (a 0176 de 67fd1e65, 8313e847…) no ponto de partida
+ *                          do Supabase: aplica, mas o `qoro_runtime` continua lendo `admin_notes` e inserindo
+ *                          direto (o defeito que a 0176 corrigida fecha);
+ *   rollback               paridade → 0176 → recuo (`feedback-0176-rollback.ts`) → igual ao antes e o
+ *                          INSERT direto da `main` volta a funcionar → reaplicar → igual à primeira aplicação.
+ * Ponto de partida (`FEEDBACK_0176_PRE`): `atual` (padrão, ACL que as migrations deixam) ou `supabase`
+ * (ACL de DEV/PROD: `authenticated` arwdm, `qoro_runtime` arwd e membro de `authenticated` com SET e
+ * INHERIT; a impressão digital de antes tem de bater com a do pré-voo de PROD, com o dono normalizado).
+ * `controle-paridade` e `rollback` exigem `supabase`.
  * Dados fictícios. Não toca DEV nem produção. Uso:
  *   FEEDBACK_0176_MODE=corrigido TSX_TSCONFIG_PATH=tsconfig.scripts.json node --import tsx scripts/security/feedback-migrator-role-db.ts
  */
@@ -25,6 +34,14 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 
+import {
+  SUPABASE_BEFORE_0176,
+  SUPABASE_PARITY_GRANTS,
+  fingerprint0176,
+  fingerprintDiff,
+  normalizeOwner,
+} from './feedback-0176-state';
+import { RollbackRefused, rollback0176 } from './feedback-0176-rollback';
 import { connectScratch, readMigrations, startScratchSchema } from './scratch-schema';
 
 const TAG = '0176_feedback_least_privilege';
@@ -37,14 +54,22 @@ const PREEXISTING = [
   'atributo-proibido',
   'admin-adicional',
 ] as const;
+const PRE = process.env.FEEDBACK_0176_PRE ?? 'atual';
 const preexisting = MODE.startsWith('preexistente:') ? MODE.slice('preexistente:'.length) : null;
+const isControl = MODE === 'controle' || MODE === 'controle-paridade';
+assert.ok(PRE === 'atual' || PRE === 'supabase', `ponto de partida inválido: ${PRE}`);
 assert.ok(
   MODE === 'corrigido' ||
-    (MODE === 'controle' && override) ||
+    MODE === 'rollback' ||
+    (isControl && override) ||
     (preexisting !== null && (PREEXISTING as readonly string[]).includes(preexisting)),
   `modo inválido: ${MODE}`,
 );
-assert.ok(MODE === 'controle' || !override, 'FEEDBACK_0176_SQL só no controle');
+assert.ok(isControl || !override, 'FEEDBACK_0176_SQL só nos controles');
+assert.ok(
+  (MODE !== 'controle-paridade' && MODE !== 'rollback') || PRE === 'supabase',
+  `${MODE} exige FEEDBACK_0176_PRE=supabase`,
+);
 
 /** Porta efêmera livre em 127.0.0.1 (nunca as reservadas de outros agentes). */
 const port = await new Promise<number>((resolve, reject) => {
@@ -121,6 +146,47 @@ try {
   for (const entry of plan.slice(0, -1))
     await sql`insert into drizzle.__drizzle_migrations (hash, created_at) values (${entry.hash}, ${entry.folderMillis})`;
 
+  if (PRE === 'supabase') {
+    // ACL de DEV/PROD, concedido pelo dono das tabelas (como lá, onde o concedente é o dono).
+    await sql.unsafe(`SET ROLE ${MIGRATOR}; ${SUPABASE_PARITY_GRANTS} RESET ROLE;`);
+    const [link] = await sql`select set_option, inherit_option from pg_auth_members
+      where roleid = 'authenticated'::regrole and member = 'qoro_runtime'::regrole`;
+    assert.deepEqual({ ...link }, { set_option: true, inherit_option: true });
+    const start = await fingerprint0176(sql);
+    record('paridade (antes da 0176)', start);
+    const reference = {
+      ...SUPABASE_BEFORE_0176,
+      table_acl: normalizeOwner(SUPABASE_BEFORE_0176.table_acl, SUPABASE_BEFORE_0176.owner),
+    };
+    assert.deepEqual(
+      {
+        ledger: start.ledger,
+        ledger_last: start.ledger_last,
+        ledger_last_hash: start.ledger_last_hash,
+        marker: start.marker,
+        command_role: start.command_role,
+        functions: start.functions,
+        policies: start.policies,
+        table_acl: normalizeOwner(start.table_acl, MIGRATOR),
+        column_acl: start.column_acl,
+      },
+      {
+        ledger: reference.ledger,
+        ledger_last: reference.ledger_last,
+        ledger_last_hash: reference.ledger_last_hash,
+        marker: reference.marker,
+        command_role: reference.command_role,
+        functions: reference.functions,
+        policies: reference.policies,
+        table_acl: reference.table_acl,
+        column_acl: reference.column_acl,
+      },
+    );
+    pass(
+      'paridade: ledger, políticas, ACL de tabela e de coluna iguais ao pré-voo de PROD (dono normalizado); qoro_runtime membro de authenticated com SET e INHERIT',
+    );
+  }
+
   const [identity] =
     await sql`select version() server, r.rolname, r.rolsuper, r.rolcreaterole, r.rolbypassrls,
       r.rolcreatedb, r.rolinherit, has_schema_privilege(r.rolname, 'public', 'CREATE WITH GRANT OPTION') schema_grant
@@ -182,6 +248,8 @@ try {
   }
   const before = await fingerprint();
   record('antes', before);
+  // Impressão digital no formato do recuo (entrada de `feedback-0176-rollback.ts`).
+  const beforePrint = await fingerprint0176(sql);
 
   migratorSql = connectScratch(cluster.url.replace('postgres@', `${MIGRATOR}@`), 1, {
     prepare: false,
@@ -193,7 +261,33 @@ try {
   );
   record('aplicação', outcome);
 
-  if (MODE === 'controle') {
+  if (MODE === 'controle-paridade') {
+    // A 0176 antiga só revogava de PUBLIC, anon e authenticated: no ponto de partida do Supabase ela
+    // aplica, mas o runtime segue com o grant direto.
+    assert.equal(
+      outcome.code,
+      'aceito',
+      `0176 antiga recusada: ${outcome.code} ${outcome.message}`,
+    );
+    const [runtime] = await sql`select
+        has_column_privilege('qoro_runtime', 'public.feedback_suggestions', 'admin_notes', 'SELECT') runtime_notes,
+        has_table_privilege('qoro_runtime', 'public.feedback_suggestions', 'INSERT') runtime_insert,
+        has_column_privilege('qoro_runtime', 'public.feedback_history', 'note', 'SELECT') runtime_history_note,
+        has_table_privilege('authenticated', 'public.feedback_suggestions', 'INSERT') authenticated_insert`;
+    record('controle-paridade', runtime);
+    assert.deepEqual(
+      { ...runtime },
+      {
+        runtime_notes: true,
+        runtime_insert: true,
+        runtime_history_note: true,
+        authenticated_insert: false,
+      },
+    );
+    pass(
+      'controle-paridade: a 0176 antiga aplica no ponto de partida do Supabase, mas o qoro_runtime segue lendo admin_notes/note e inserindo direto (runtime_notes e runtime_insert reprovariam)',
+    );
+  } else if (MODE === 'controle') {
     // Só vale a falha prevista da 0176 antiga: o ALTER ROLE incondicional sem BYPASSRLS/CREATEDB.
     assert.equal(outcome.code, '42501', `recusa diferente da prevista: ${JSON.stringify(outcome)}`);
     assert.match(
@@ -220,6 +314,77 @@ try {
     pass(
       `recusa sem resto (${preexisting}): papel, atributos e vínculos dele, ledger, funções, políticas e ACLs iguais`,
     );
+  } else if (MODE === 'rollback') {
+    assert.equal(outcome.code, 'aceito', `aplicação recusada: ${outcome.code} ${outcome.message}`);
+    const applied = await fingerprint0176(sql);
+    assert.equal(applied.marker, 1);
+    pass('rollback: 0176 aplicada pelo migrador sem superusuário no ponto de partida do Supabase');
+    const mainInsert = (label: string) =>
+      sqlState(() =>
+        sql.begin(async (tx) => {
+          const clinicId = randomUUID();
+          const userId = randomUUID();
+          await tx`insert into public.clinics (id, slug, nome, status)
+            values (${clinicId}::uuid, ${`rb-${clinicId.slice(0, 8)}`}, ${`Clínica Fictícia ${label}`}, 'active')`;
+          await tx`insert into auth.users (id, email) values (${userId}::uuid, ${`${userId}@example.invalid`})`;
+          await tx`insert into public.profiles (id, clinic_id, nome, role, ativo, invite_accepted_at)
+            values (${userId}::uuid, ${clinicId}::uuid, 'Pessoa Fictícia', 'owner', true, now())`;
+          await tx`set local role authenticated`;
+          await tx`select set_config('app.current_clinic', ${clinicId}, true), set_config('app.current_user', ${userId}, true)`;
+          // Mesmo INSERT direto que o envio da `main` faz pela sessão de withTenant.
+          await tx`insert into public.feedback_suggestions (clinic_id, user_id, title, description, category, priority)
+            values (${clinicId}::uuid, ${userId}::uuid, 'Relato fictício', 'Descrição fictícia.', 'bug', 'low')`;
+        }),
+      );
+    assert.equal((await mainInsert('Com 0176')).code, '42501');
+
+    // Recusas antes de qualquer mudança.
+    await assert.rejects(
+      rollback0176(
+        migratorSql!,
+        { ...beforePrint, ledger: beforePrint.ledger + 5 },
+        { commit: true },
+      ),
+      RollbackRefused,
+    );
+    await assert.rejects(
+      rollback0176(migratorSql!, { ...beforePrint, marker: 1 }, { commit: true }),
+      RollbackRefused,
+    );
+    assert.deepEqual(fingerprintDiff(await fingerprint0176(sql), applied), []);
+    pass('rollback: impressão de outro alvo ou de estado com a 0176 é recusada sem mudar nada');
+
+    const dry = await rollback0176(migratorSql!, beforePrint, { commit: false });
+    assert.equal(dry.committed, false);
+    assert.deepEqual(fingerprintDiff(dry.after, beforePrint), []);
+    assert.deepEqual(fingerprintDiff(await fingerprint0176(sql), applied), []);
+    pass('rollback: o ensaio sem --commit chega ao estado de antes e desfaz tudo (0176 intacta)');
+
+    const done = await rollback0176(migratorSql!, beforePrint, { commit: true });
+    assert.equal(done.committed, true);
+    const reverted = await fingerprint0176(sql);
+    record('depois do recuo', reverted);
+    assert.deepEqual(fingerprintDiff(reverted, beforePrint), []);
+    const [noRole] =
+      await sql`select count(*)::int n from pg_roles where rolname = 'feedback_command'`;
+    assert.equal(noRole!.n, 0);
+    pass(
+      'rollback: com o migrador sem superusuário, o estado final é igual à impressão de antes (ACL exato, 4 políticas da 0072, sem papel, sem funções, ledger e marcador)',
+    );
+    assert.equal((await mainInsert('Depois do recuo')).code, 'aceito');
+    pass('rollback: o INSERT direto como authenticated (envio da main) volta a funcionar');
+
+    const reapply = await sqlState(() =>
+      migrate(drizzle(migratorSql!), { migrationsFolder: folder }),
+    );
+    assert.equal(
+      reapply.code,
+      'aceito',
+      `reaplicação recusada: ${reapply.code} ${reapply.message}`,
+    );
+    assert.deepEqual(fingerprintDiff(await fingerprint0176(sql), applied), []);
+    assert.equal((await mainInsert('Reaplicada')).code, '42501');
+    pass('rollback: reaplicar a 0176 chega à mesma impressão da primeira aplicação');
   } else {
     assert.equal(outcome.code, 'aceito', `aplicação recusada: ${outcome.code} ${outcome.message}`);
     pass('migrador sem superusuário aplica a 0176 pelo Drizzle, numa transação');

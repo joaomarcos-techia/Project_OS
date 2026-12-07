@@ -6,16 +6,66 @@
  * tentativas diretas que o contrato precisa recusar.
  *
  * A sessão é a única parte trocada: o ator entra por `actor`, porque aqui não há requisição.
+ * Ponto de partida antes da 0176 (`FEEDBACK_0176_PRE`): `atual` (padrão, o ACL que as migrations
+ * deixam) ou `supabase` (o de DEV/PROD: `authenticated` arwdm e `qoro_runtime` arwd; conferido contra
+ * o pré-voo de PROD). Controle: `FEEDBACK_0176_SQL=<arquivo>` troca a 0176 (a de 67fd1e65) e o harness
+ * só aprova se o catálogo reprovar exatamente `runtime_notes` e `runtime_insert`.
  * Não toca DEV nem produção. Uso:
  *   NODE_OPTIONS="--import ./scripts/security/server-only-hook.mjs" npx tsx --tsconfig tsconfig.scripts.json scripts/security/feedback-submission-db.ts
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 
 import type { FeedbackSubmission } from '../../src/contexts/feedback/internal/submission';
-import { grantPaidSubscription, startScratchSchema } from './scratch-schema';
+import { SUPABASE_BEFORE_0176, SUPABASE_PARITY_GRANTS } from './feedback-0176-state';
+import { grantPaidSubscription, readMigrations, startScratchSchema } from './scratch-schema';
 
-const cluster = await startScratchSchema({ port: 55531, maxConnections: 4 });
+const FILE_0176 = '0176_feedback_least_privilege.sql';
+const PRE = process.env.FEEDBACK_0176_PRE ?? 'atual';
+const override = process.env.FEEDBACK_0176_SQL;
+assert.ok(PRE === 'atual' || PRE === 'supabase', `ponto de partida inválido: ${PRE}`);
+assert.ok(!override || PRE === 'supabase', 'o controle só vale no ponto de partida do Supabase');
+const migrations = await readMigrations();
+assert.equal(migrations.at(-1)!.file, FILE_0176, 'a 0176 precisa ser a última migration');
+if (override) migrations.at(-1)!.body = await readFile(override, 'utf8');
+/** Fim antecipado do controle (não é falha). */
+class ControlDone extends Error {}
+
+const cluster = await startScratchSchema({
+  port: 55531,
+  maxConnections: 4,
+  migrations,
+  ...(PRE === 'supabase' && {
+    beforeMigration: {
+      file: FILE_0176,
+      run: async (db) => {
+        await db.unsafe(SUPABASE_PARITY_GRANTS);
+        const [start] = await db`select
+                (select string_agg(relname || '=' || coalesce(relacl::text, ''), '|' order by relname)
+                   from pg_class where oid in ('public.feedback_suggestions'::regclass, 'public.feedback_history'::regclass)) table_acl,
+                (select count(*)::int from pg_attribute where attacl is not null
+                   and attrelid in ('public.feedback_suggestions'::regclass, 'public.feedback_history'::regclass)) column_acls,
+                (select string_agg(policyname || ':' || cmd || ':' || array_to_string(roles, ',') || ':'
+                    || md5(coalesce(qual, '') || '/' || coalesce(with_check, '')), '|' order by tablename, policyname)
+                   from pg_policies where tablename in ('feedback_suggestions', 'feedback_history')) policies,
+                (select row(set_option, inherit_option)::text from pg_auth_members
+                  where roleid = 'authenticated'::regrole and member = 'qoro_runtime'::regrole) runtime_link`;
+        // Aqui o dono das tabelas é `postgres`, como em PROD: o ACL bate sem normalizar.
+        assert.deepEqual(
+          { ...start },
+          {
+            table_acl: SUPABASE_BEFORE_0176.table_acl,
+            column_acls: 0,
+            policies: SUPABASE_BEFORE_0176.policies,
+            runtime_link: '(t,t)',
+          },
+        );
+        console.log('REG paridade: ACL, políticas e vínculo do runtime iguais ao pré-voo de PROD');
+      },
+    },
+  }),
+});
 const { sql } = cluster;
 process.env.DATABASE_URL = cluster.url;
 delete process.env.DATABASE_URL_RUNTIME;
@@ -318,6 +368,36 @@ try {
     has_column_privilege('anon', 'public.feedback_suggestions', 'title', 'SELECT') anon_title,
     has_column_privilege('authenticated', 'public.feedback_suggestions', 'title', 'SELECT') own_title,
     has_column_privilege('authenticated', 'public.feedback_history', 'to_status', 'SELECT') own_status`;
+  const expectedGrants = {
+    sug_insert: false,
+    sug_update: false,
+    sug_delete: false,
+    his_insert: false,
+    his_update: false,
+    admin_notes: false,
+    description: false,
+    browser: false,
+    note: false,
+    changed_by: false,
+    runtime_notes: false,
+    runtime_insert: false,
+    anon_select: false,
+    anon_title: false,
+    own_title: true,
+    own_status: true,
+  };
+  if (override) {
+    // Controle: o catálogo da 0176 substituída diverge EXATAMENTE em runtime_notes e runtime_insert.
+    console.log(`REG controle: ${JSON.stringify(grants)}`);
+    assert.deepEqual(
+      { ...grants },
+      { ...expectedGrants, runtime_notes: true, runtime_insert: true },
+    );
+    pass(
+      'controle: com a 0176 substituída, o catálogo reprova exatamente runtime_notes e runtime_insert',
+    );
+    throw new ControlDone();
+  }
   assert.deepEqual(
     { ...grants },
     {
@@ -569,8 +649,13 @@ try {
 
   console.log(`\n${passed} provas aprovadas`);
 } catch (error) {
-  console.error(error);
-  process.exitCode = 1;
+  if (error instanceof ControlDone) {
+    console.log(`
+${passed} provas aprovadas (controle)`);
+  } else {
+    console.error(error);
+    process.exitCode = 1;
+  }
 } finally {
   await cluster.stop();
 }

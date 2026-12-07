@@ -8,6 +8,8 @@
  *   - `--expect-to <tag>` é obrigatório para migrar: a última pendente tem de ser EXATAMENTE essa. Pendente além dela
  *     (ou alvo que não está pendente) recusa antes do backup e de novo dentro do lock, sem escrever nada.
  *   - 0169–0174 exigem o GO TISS do dia UTC; a 0175 exige estar sozinha e ter seu GO comercial próprio.
+ *   - 0176 (hotfix de Feedback com privilégio mínimo, aprovado pelo fundador, mestre §59.5) exige estar sozinha e ter
+ *     seu GO do dia; migration posterior à 0176 exige gate próprio.
  *
  * Funções puras, testadas em `src/lib/operations/prod-migration-target.test.ts`.
  */
@@ -16,6 +18,7 @@
 export const RELEASE_GATED_FROM_IDX = 169;
 export const RELEASE_GATED_LAST_IDX = 174;
 export const RECEIPT_MIGRATION = { idx: 175, tag: '0175_saas_payment_receipt_reference' } as const;
+export const FEEDBACK_MIGRATION = { idx: 176, tag: '0176_feedback_least_privilege' } as const;
 
 export interface PendingEntry {
   idx: number;
@@ -41,6 +44,14 @@ export function receiptGoFor(now: Date): string {
 
 export function receiptRecoveryAcceptanceFor(now: Date): string {
   return `accept-receipt-no-restored-backup-${now.toISOString().slice(0, 10)}`;
+}
+
+export function feedbackGoFor(now: Date): string {
+  return `hotfix-feedback-0176-${now.toISOString().slice(0, 10)}`;
+}
+
+export function feedbackRecoveryAcceptanceFor(now: Date): string {
+  return `accept-0176-ddl-rollback-${now.toISOString().slice(0, 10)}`;
 }
 
 /** Recusa (lança) se o pendente não terminar exatamente no alvo ou se tocar a faixa protegida sem o GO do dia. */
@@ -84,9 +95,17 @@ export function assertPendingWithinTarget(
       throw new Error(`0175 exige ABACATEPAY_RECEIPT_PRODUCTION_DDL_GO=${receiptGoFor(now)}`);
     }
   }
-  if (pending.some((p) => p.idx > RECEIPT_MIGRATION.idx)) {
+  if (pending.some((p) => p.idx === FEEDBACK_MIGRATION.idx)) {
+    if (pending.length !== 1 || pending[0]?.tag !== FEEDBACK_MIGRATION.tag) {
+      throw new Error('0176 exige a 0175 já aplicada e a 0176 como única pendente');
+    }
+    if (env.FEEDBACK_0176_PRODUCTION_DDL_GO !== feedbackGoFor(now)) {
+      throw new Error(`0176 exige FEEDBACK_0176_PRODUCTION_DDL_GO=${feedbackGoFor(now)}`);
+    }
+  }
+  if (pending.some((p) => p.idx > FEEDBACK_MIGRATION.idx)) {
     throw new Error(
-      'migration posterior à 0175 exige gate próprio antes de executar em Production',
+      'migration posterior à 0176 exige gate próprio antes de executar em Production',
     );
   }
 }
@@ -105,10 +124,13 @@ export function assertPendingWithinTarget(
  *   - `PROD_MANAGED_BACKUP_CONFIRMED_AT` = instante UTC (ISO) do backup físico COMPLETED confirmado, com até 36 h.
  *
  * A 0175 tem modo gerenciado próprio, restrito a ela, backup recente e aceite específico do risco de recuperação.
+ * A 0176 também (`managed-feedback-0176`): só ela pendente, backup físico gerenciado COMPLETED de até 36 h e o aceite
+ * do dia do recuo por DDL (`scripts/security/feedback-0176-rollback.ts`), não por restauração.
  * Sem a variável de modo, o dump local continua obrigatório.
  */
 export const B2_BACKUP_MODE = 'managed-b2-0169-0174';
 export const RECEIPT_BACKUP_MODE = 'managed-receipt-0175';
+export const FEEDBACK_BACKUP_MODE = 'managed-feedback-0176';
 export const B2_RELEASE_TAGS = [
   '0169_hi_historical_coverages',
   '0170_auth_password_history',
@@ -122,7 +144,8 @@ const B2_MAX_BACKUP_AGE_MS = 36 * 60 * 60 * 1000;
 export type BackupDecision =
   | { mode: 'local-dump' }
   | { mode: 'managed-b2'; managedBackupAt: string }
-  | { mode: 'managed-receipt'; managedBackupAt: string };
+  | { mode: 'managed-receipt'; managedBackupAt: string }
+  | { mode: 'managed-feedback-0176'; managedBackupAt: string };
 
 export function decideBackupMode(
   env: Readonly<Record<string, string | undefined>>,
@@ -131,7 +154,7 @@ export function decideBackupMode(
 ): BackupDecision {
   const raw = env.PROD_MIGRATION_BACKUP_MODE;
   if (raw === undefined || raw === '') return { mode: 'local-dump' };
-  if (raw !== B2_BACKUP_MODE && raw !== RECEIPT_BACKUP_MODE) {
+  if (raw !== B2_BACKUP_MODE && raw !== RECEIPT_BACKUP_MODE && raw !== FEEDBACK_BACKUP_MODE) {
     throw new Error(`PROD_MIGRATION_BACKUP_MODE desconhecido: ${raw}`);
   }
   const tags = pending.map((p) => p.tag);
@@ -157,6 +180,20 @@ export function decideBackupMode(
       );
     }
   }
+  if (raw === FEEDBACK_BACKUP_MODE) {
+    if (
+      pending.length !== 1 ||
+      pending[0]?.idx !== FEEDBACK_MIGRATION.idx ||
+      tags[0] !== FEEDBACK_MIGRATION.tag
+    ) {
+      throw new Error(`o modo ${FEEDBACK_BACKUP_MODE} vale só com a 0176 como única pendente`);
+    }
+    if (env.FEEDBACK_0176_RECOVERY_ACCEPTED !== feedbackRecoveryAcceptanceFor(now)) {
+      throw new Error(
+        `0176 sem dump local exige FEEDBACK_0176_RECOVERY_ACCEPTED=${feedbackRecoveryAcceptanceFor(now)}`,
+      );
+    }
+  }
   const at = env.PROD_MANAGED_BACKUP_CONFIRMED_AT ?? '';
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$/u.test(at) || Number.isNaN(Date.parse(at))) {
     throw new Error(
@@ -169,8 +206,8 @@ export function decideBackupMode(
       `backup gerenciado confirmado fora da janela (até 36 h antes da execução): ${at}`,
     );
   }
-  return {
-    mode: raw === B2_BACKUP_MODE ? 'managed-b2' : 'managed-receipt',
-    managedBackupAt: new Date(Date.parse(at)).toISOString(),
-  };
+  const managedBackupAt = new Date(Date.parse(at)).toISOString();
+  if (raw === B2_BACKUP_MODE) return { mode: 'managed-b2', managedBackupAt };
+  if (raw === RECEIPT_BACKUP_MODE) return { mode: 'managed-receipt', managedBackupAt };
+  return { mode: 'managed-feedback-0176', managedBackupAt };
 }
