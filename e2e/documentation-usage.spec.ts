@@ -49,14 +49,14 @@ test.describe('central de ajuda para usuários da Qoro', () => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/documentação');
       await expect(page.getByRole('heading', { name: 'Central de ajuda' })).toBeVisible();
-      await expect(page.locator('[data-testid="doc-topics"] a')).toHaveCount(19);
+      await expect(page.locator('[data-testid="doc-topics"] a')).toHaveCount(DOC_TOPICS.length);
       await expect(page.getByRole('main')).not.toContainText(/ClinicaOS|Mintlify|outbox|webhook/iu);
       await page.getByRole('searchbox').fill('MEDICO CRM');
       await expect(page.getByRole('link', { name: /Planos, médicos e acessos/u })).toBeVisible();
       await page.getByRole('searchbox').fill('palavra-sem-resultado-123');
       await expect(page.getByRole('heading', { name: 'Nenhum guia encontrado' })).toBeVisible();
       await page.getByRole('button', { name: 'Limpar busca' }).click();
-      await expect(page.locator('[data-testid="doc-topics"] a')).toHaveCount(19);
+      await expect(page.locator('[data-testid="doc-topics"] a')).toHaveCount(DOC_TOPICS.length);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
       ).toBe(true);
