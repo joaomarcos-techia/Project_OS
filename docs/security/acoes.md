@@ -6,7 +6,7 @@ Escopo: AST de arquivos JS/TS de runtime sob `src` (test/spec excluídos); leitu
 
 **Limite da evidência:** `session` significa caminho de chamadas resolvido até `requireUser`, não prova de que esse guard precede todo efeito em todo ramo. Exceções públicas listam a chamada revisada; presença não substitui teste de rejeição. Props indiretas por estado/spread, dispatch dinâmico e chamadas por reflexão exigem teste de runtime. `REVIEW_REQUIRED` bloqueia o check; não equivale automaticamente a vulnerabilidade.
 
-Contagem: 301 actions (0 inline); 78 métodos em 74 handlers; 97 props com referência de action; 1288 acessos diretos a process.env; 10 nomes NEXT_PUBLIC.
+Contagem: 301 actions (0 inline); 78 métodos em 74 handlers; 97 props com referência de action; 1292 acessos diretos a process.env; 10 nomes NEXT_PUBLIC.
 
 O snapshot `inventory-before.json` registra o estado bruto inicial desta subfase. Não é regravado por `--write`. Correções de outras subfases podem preceder essa captura; não é apresentado como snapshot do HEAD original.
 
@@ -956,6 +956,10 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `scripts/security/auth-password-history-db.ts:44`                                       | `DATABASE_URL_RUNTIME`                 | `process.env.DATABASE_URL_RUNTIME`                                          |
 | `scripts/security/auth-password-history-db.ts:45`                                       | `NEXT_PUBLIC_SUPABASE_URL`             | `process.env.NEXT_PUBLIC_SUPABASE_URL`                                      |
 | `scripts/security/auth-password-history-db.ts:46`                                       | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`                          |
+| `scripts/security/available-slots-overlap-db.ts:29`                                     | `A1_PG_MODE`                           | `process.env.A1_PG_MODE`                                                    |
+| `scripts/security/available-slots-overlap-db.ts:45`                                     | `<object>`                             | `process.env`                                                               |
+| `scripts/security/available-slots-overlap-db.ts:46`                                     | `<dynamic>`                            | `process.env[key]`                                                          |
+| `scripts/security/available-slots-overlap-db.ts:48`                                     | `<object>`                             | `process.env`                                                               |
 | `scripts/security/db-coverage/agent-insurance-conversation-db.db.test.ts:6`             | `SECURITY_PG_BIN`                      | `process.env.SECURITY_PG_BIN`                                               |
 | `scripts/security/db-coverage/agent-insurance-journeys-db.db.test.ts:6`                 | `SECURITY_PG_BIN`                      | `process.env.SECURITY_PG_BIN`                                               |
 | `scripts/security/db-coverage/agent-insurance-tools-db.db.test.ts:6`                    | `SECURITY_PG_BIN`                      | `process.env.SECURITY_PG_BIN`                                               |
