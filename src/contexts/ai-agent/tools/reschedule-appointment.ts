@@ -22,7 +22,7 @@ import {
   reconcileRequestedTime,
   resolveRequestedDateTime,
 } from '../internal/relative-datetime';
-import { agentSlotFloor } from './list-slots';
+import { agentSlotFloor, SLOT_MAX_DURATION_MIN, slotLookupWindow } from './list-slots';
 import { registerTool } from './registry';
 
 const InputSchema = z.object({
@@ -48,7 +48,6 @@ const OutputSchema = z.discriminatedUnion('status', [
   }),
 ]);
 
-const HOUR_MS = 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 
 /**
@@ -128,15 +127,15 @@ registerTool({
     const window =
       requested.mode === 'search'
         ? { from: new Date(requested.fromIso), to: new Date(requested.toIso) }
-        : (() => {
-            const instants = (
-              requested.mode === 'instant' ? [requested.atIso] : requested.candidatesIso
-            ).map((iso) => new Date(iso).getTime());
-            return {
-              from: new Date(Math.min(...instants) - HOUR_MS),
-              to: new Date(Math.max(...instants) + HOUR_MS),
-            };
-          })();
+        : // A duração do slot ofertado (a do procedimento no catálogo) não está à mão aqui: usa o
+          // teto do catálogo, conservador. A confirmação preserva a duração antiga da consulta
+          // (appointment-core); alinhar as duas é anterior à A2 e fica fora desta correção.
+          slotLookupWindow(
+            (requested.mode === 'instant' ? [requested.atIso] : requested.candidatesIso).map(
+              (iso) => new Date(iso),
+            ),
+            SLOT_MAX_DURATION_MIN,
+          );
     const slots = (
       await schedulingApiV1.listSlots({
         clinicId: ctx.clinicId,

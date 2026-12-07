@@ -14,6 +14,11 @@ import {
   getAvailableSlots,
 } from '@/contexts/scheduling/queries';
 import { getClinicTimezone } from '@/contexts/tenancy/queries';
+import {
+  addDaysToYmd,
+  startOfDayInTimeZone,
+  todayInTimeZone,
+} from '@/lib/datetime/clinic-calendar';
 
 /**
  * Dados de Relatórios (painéis Solo: faturamento · no-show · ocupação). Tudo de
@@ -151,7 +156,8 @@ function weekStartsBetween(from: Date, to: Date, tz: string): string[] {
   const backToMonday = (cursor.getUTCDay() + 6) % 7;
   cursor.setUTCDate(cursor.getUTCDate() - backToMonday);
 
-  const lastYmd = localYmd(new Date(to.getTime() - DAY_MS), tz);
+  // Dia civil do último instante do período (`to` é exclusivo); independe do tamanho do dia.
+  const lastYmd = localYmd(new Date(to.getTime() - 1), tz);
   const out: string[] = [];
   for (let guard = 0; guard < 60; guard += 1) {
     const iso = cursor.toISOString().split('T')[0]!;
@@ -199,9 +205,11 @@ export async function getRelatorios(
   opts: { includeFaturamento: boolean },
 ): Promise<RelatoriosDTO> {
   const tz = await getClinicTimezone(clinicId);
-  const todayStart = clinicTodayStart(tz);
-  const to = new Date(todayStart.getTime() + DAY_MS); // fim de hoje (exclusivo)
-  const from = new Date(todayStart.getTime() - (days - 1) * DAY_MS);
+  // A2 (QORO-1202-07): fronteiras CIVIS. Somar 24 h erra nos dias de 23 h/25 h, e a busca de
+  // disponibilidade agora recorta no instante exato de `to` (exclusivo = início de amanhã).
+  const todayYmd = todayInTimeZone(tz);
+  const from = startOfDayInTimeZone(addDaysToYmd(todayYmd, -(days - 1)), tz);
+  const to = startOfDayInTimeZone(addDaysToYmd(todayYmd, 1), tz); // fim de hoje (exclusivo)
 
   const [stats, freeSlots, faturamento, semanasFin, semanasAgd] = await Promise.all([
     getAppointmentStats(clinicId, from, to),
@@ -263,7 +271,8 @@ export async function getRelatorios(
     ocupacao: { busyMinutes: stats.busyMinutes, freeMinutes, taxa: taxaOcupacao },
     semanas,
     fromLabel: fmt(from),
-    toLabel: fmt(new Date(to.getTime() - DAY_MS)),
+    // Último instante do período: `to - 24 h` cairia em ontem num dia de 23 h.
+    toLabel: fmt(new Date(to.getTime() - 1)),
     timezone: tz,
     accountingMonth: currentMonthInTimeZone(tz),
   };

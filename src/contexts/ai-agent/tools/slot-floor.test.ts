@@ -185,14 +185,17 @@ describe('prepare_appointment pede o piso nos DOIS caminhos', () => {
       { ...ctx, currentMessage: 'depois de amanhã às 14' },
     );
     const call = listSlots.mock.calls.at(-1)![0] as { from: Date; to: Date };
-    // Janela de ±1h em torno do horário RESOLVIDO pelo servidor, não do modelo.
-    const centro = new Date((call.from.getTime() + call.to.getTime()) / 2);
+    // A janela acompanha o horário RESOLVIDO pelo servidor, não o do modelo (A2: do instante
+    // menos a tolerância de 1 min até o fim do slot de 60 min mais 1 min).
+    const at = new Date(call.from.getTime() + 60_000);
     const local = new Intl.DateTimeFormat('pt-BR', {
       timeZone: 'America/Sao_Paulo',
       hour: '2-digit',
+      minute: '2-digit',
       hourCycle: 'h23',
-    }).format(centro);
-    expect(local).toBe('14');
+    }).format(at);
+    expect(local).toBe('14:00');
+    expect(call.to.getTime() - at.getTime()).toBe((60 + 1) * 60_000);
   });
 
   /**
