@@ -9,6 +9,7 @@
 #   Vitest) num namespace de rede só com loopback (unshare --net), como o usuário do runner sem grupos suplementares
 #   (sem docker.sock) e sem GITHUB_*/ACTIONS_*, com sentinela. Cada chave do resumo tem uma única linha.
 #   Exceção: o build oficial roda com rede, porque next/font/google (src/app/layout.tsx) baixa as fontes no build.
+#   Exceção 2: o job e2e roda com rede e docker (pilha Supabase local da CLI e Chromium), sem secrets nem environment.
 # - Valores do manifesto só entram como dados (arquivo/variável), nunca interpolados em script.
 # - Cancelado, pulado ou com falha nunca vira PASS; o relatório só sobe uma lista permitida, com retenção de 7 dias.
 name: qa-candidato
@@ -858,9 +859,378 @@ jobs:
           if grep -E '^rc_' "$kv" | grep -vE '=0$'; then echo "suite-completa: FAIL"; exit 1; fi
           echo "suite-completa: PASS"
 
+  # EVOL01-E2E-01 · e2e de navegador sem secrets, sem vars e sem environment. Pilha Supabase local da CLI (Postgres,
+  # GoTrue e gateway em contêineres efêmeros deste runner), migrations do zero, seed sintético criado aqui, build
+  # oficial e `next start` em localhost. Chaves da pilha: as locais da CLI; chaves do app: aleatórias por run.
+  # Duas pernas: "normal" (tudo verde; só os 2 pulos do Turnstile declarados abaixo) e "controle" (a página
+  # /configuracoes quebrada de propósito; só o teste que a cobre pode e deve falhar). Exceção registrada: este job
+  # roda com rede e com docker (a pilha e o Chromium vêm de fora); do repositório, só lê o SHA do candidato.
+  e2e:
+    name: e2e (${{ matrix.modo }})
+    needs: identidade
+    if: github.repository == 'joaomarcos-techia/Project_OS' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/qoro-qa/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        modo: [normal, controle]
+    env:
+      MODO: ${{ matrix.modo }}
+      SUPABASE_CLI: 'supabase@2.122.0'
+      # Os 3 specs do escopo mínimo; a CI-AUT acrescenta os dela aqui.
+      E2E_SPECS: 'e2e/login-and-navigation.spec.ts e2e/documentation-usage.spec.ts e2e/public-surface.spec.ts'
+      # Únicos pulos aceitos: dependem das chaves do Turnstile (Cloudflare, fora do runner). Qualquer outro pulo reprova.
+      E2E_PULOS_PERMITIDOS: |-
+        public-surface.spec.ts › cabeçalhos de segurança da página pública › a secret do Turnstile NUNCA chega ao navegador
+        public-surface.spec.ts › integridade estrutural do formulário de login › o desafio resolve e entrega token — não fica preso em "loading"
+      # Perna "controle": o único teste que pode (e deve) falhar.
+      E2E_FALHA_CONTROLE: 'login-and-navigation.spec.ts › navegação autenticada › links principais levam aos módulos sem erro de renderização'
+    steps:
+      - name: Checkout explícito do SHA do candidato, sem credencial persistida
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.identidade.outputs.sha_codigo }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Confere o checkout, os specs e o script oficial de build
+        env:
+          SHA_CODIGO: ${{ needs.identidade.outputs.sha_codigo }}
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD)" = "$SHA_CODIGO" ] || { echo "checkout fora do SHA do manifesto"; exit 1; }
+          [ -z "$(git status --porcelain)" ] || { echo "árvore suja após o checkout"; exit 1; }
+          for f in $E2E_SPECS; do [ -f "$f" ] || { echo "spec ausente no SHA: $f"; exit 1; }; done
+          jq -e '.scripts.build == "next build --webpack"' package.json > /dev/null \
+            || { echo "script build diferente do oficial (next build --webpack)"; exit 1; }
+          # G4: nenhum segredo nem credencial chega por ambiente.
+          [ -z "${SENTRY_AUTH_TOKEN+x}" ] || { echo "SENTRY_AUTH_TOKEN não pode existir"; exit 1; }
+          if compgen -e | grep -qE '^(SUPABASE_(SECRET|SERVICE_ROLE)_KEY|DATABASE_URL|E2E_USER_|VERCEL_AUTOMATION_BYPASS_SECRET|UPSTASH_|TURNSTILE_)'; then
+            echo "variável de credencial herdada do ambiente"; exit 1
+          fi
+          echo "e2e ($MODO): SHA $SHA_CODIGO; specs: $E2E_SPECS"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSAO }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_MAJOR }}
+          package-manager-cache: false
+
+      - name: Versões, instalação congelada e Chromium (aquisição, com rede)
+        run: |
+          set -euo pipefail
+          [[ "$(node -v)" == "v$NODE_MAJOR."* ]] || { echo "Node fora da $NODE_MAJOR.x"; exit 1; }
+          [ "$(pnpm -v)" = "$PNPM_VERSAO" ] || { echo "pnpm diferente de $PNPM_VERSAO"; exit 1; }
+          pnpm install --frozen-lockfile
+          [ -z "$(git status --porcelain)" ] || { echo "instalação alterou arquivos rastreados"; exit 1; }
+          pnpm exec playwright install --with-deps chromium
+          echo "node=$(node -v) pnpm=$(pnpm -v) playwright=$(pnpm exec playwright --version | tr -cd '0-9.')"
+
+      - name: Controle negativo — quebra /configuracoes de propósito (só na perna controle)
+        if: matrix.modo == 'controle'
+        run: |
+          set -euo pipefail
+          f='src/app/(app)/(shell)/configuracoes/page.tsx'
+          ancora='export default async function ConfiguracoesPage() {'
+          [ "$(grep -cxF "$ancora" "$f")" = 1 ] || { echo "controle: âncora ausente ou repetida em $f"; exit 1; }
+          sed -i "s/^export default async function ConfiguracoesPage() {\$/&\n  if (Date.now() > 0) throw new Error('controle negativo do e2e');/" "$f"
+          [ "$(git diff --numstat)" = "$(printf '1\t0\t%s' "$f")" ] || { echo "controle: diff diferente de 1 linha em $f"; exit 1; }
+          git diff
+          echo "controle: /configuracoes lança erro no servidor; só o teste que a cobre pode falhar"
+
+      - name: Pilha Supabase local (Postgres + GoTrue + gateway), TLS, migrations do zero e seed sintético
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/e2e"
+          mkdir -p "$D/stack/supabase"
+          chmod 700 "$D"
+          cat > "$D/stack/supabase/config.toml" <<'EOF'
+          # Só neste diretório efêmero do runner; nunca ligado a projeto hospedado.
+          project_id = "qoro-e2e-ci"
+          [api]
+          enabled = true
+          port = 55451
+          schemas = ["public", "graphql_public"]
+          extra_search_path = ["public", "extensions"]
+          [db]
+          port = 55452
+          shadow_port = 55450
+          major_version = 17
+          [db.ssl_enforcement]
+          enabled = true
+          [db.seed]
+          enabled = false
+          [db.pooler]
+          enabled = false
+          [studio]
+          enabled = false
+          [local_smtp]
+          enabled = false
+          [analytics]
+          enabled = false
+          [storage]
+          enabled = false
+          [realtime]
+          enabled = false
+          [edge_runtime]
+          enabled = false
+          [auth]
+          enabled = true
+          site_url = "http://localhost:3000"
+          additional_redirect_urls = ["http://localhost:3000/**"]
+          enable_signup = false
+          [auth.email]
+          enable_signup = true
+          enable_confirmations = false
+          [auth.hook.custom_access_token]
+          enabled = true
+          uri = "pg-functions://postgres/public/custom_access_token_hook"
+          EOF
+          if ! npx --yes "$SUPABASE_CLI" start --workdir "$D/stack" \
+            --exclude studio,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,supavisor,postgres-meta,mailpit \
+            > "$D/start.log" 2>&1; then
+            echo "pilha local não subiu; últimas linhas sem chaves:"
+            grep -viE 'key|secret|eyJ|sb_(secret|publishable)_' "$D/start.log" | tail -n 30 || true
+            exit 1
+          fi
+          umask 077
+          npx --yes "$SUPABASE_CLI" status --workdir "$D/stack" -o json 2> /dev/null > "$D/status.json"
+          jq -e '(.API_URL | test("^http://(127\\.0\\.0\\.1|localhost):55451$"))
+            and (.DB_URL == "postgresql://postgres:postgres@127.0.0.1:55452/postgres"
+              or .DB_URL == "postgresql://postgres:postgres@localhost:55452/postgres")
+            and (.ANON_KEY | type == "string" and length > 0)
+            and (.SERVICE_ROLE_KEY | type == "string" and length > 0)' "$D/status.json" > /dev/null \
+            || { echo "estado da pilha local fora do esperado (loopback 55451/55452)"; exit 1; }
+          API=$(jq -r .API_URL "$D/status.json")
+
+          # TLS no Postgres descartável: o app conecta com ssl 'require' fixo (src/lib/db/index.ts).
+          container="$(docker inspect --format '{{.Id}}' supabase_db_qoro-e2e-ci)"
+          [[ "$container" =~ ^[0-9a-f]{64}$ ]] || { echo "contêiner do banco não encontrado"; exit 1; }
+          [ "$(docker inspect --format '{{index .Config.Labels "com.supabase.cli.project"}}' "$container")" = qoro-e2e-ci ] \
+            || { echo "contêiner do banco não é desta pilha"; exit 1; }
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$D/tls.key" -out "$D/tls.crt" -days 1 -subj '/CN=localhost' \
+            -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' > /dev/null 2>&1
+          docker cp "$D/tls.key" "$container:/tmp/qoro-e2e.key"
+          docker cp "$D/tls.crt" "$container:/tmp/qoro-e2e.crt"
+          docker exec --user root "$container" chown postgres:postgres /tmp/qoro-e2e.key /tmp/qoro-e2e.crt
+          docker exec --user root "$container" chmod 600 /tmp/qoro-e2e.key
+          docker exec "$container" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -qAt \
+            -c "ALTER SYSTEM SET ssl_cert_file='/tmp/qoro-e2e.crt'" -c "ALTER SYSTEM SET ssl_key_file='/tmp/qoro-e2e.key'" \
+            -c "ALTER SYSTEM SET ssl='on'" -c 'SELECT pg_reload_conf()' > /dev/null
+          sleep 1
+          export PGHOST=127.0.0.1 PGPORT=55452 PGUSER=postgres PGPASSWORD=postgres PGDATABASE=postgres
+          export PGSSLMODE=verify-full PGSSLROOTCERT="$D/tls.crt"
+          [ "$(psql -qAtc 'SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()')" = t ] || { echo "TLS não ativo"; exit 1; }
+
+          # Mesma preparação do harness local (scripts/security/signup-local-backend.ts): função gerenciada ausente na
+          # CLI e o papel de runtime; depois todas as migrations, em ordem, do zero.
+          psql -v ON_ERROR_STOP=1 -qAt > /dev/null <<'SQL'
+          CREATE OR REPLACE FUNCTION public.rls_auto_enable() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN RETURN; END $$;
+          DO $$ BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'qoro_runtime') THEN
+              CREATE ROLE qoro_runtime NOLOGIN NOBYPASSRLS;
+              GRANT authenticated TO qoro_runtime;
+            END IF;
+          END $$;
+          SQL
+          [ -z "$(psql -qAtc "SELECT to_regclass('public.clinics')")" ] || { echo "banco não está vazio"; exit 1; }
+          n=0
+          while IFS= read -r f; do
+            psql -v ON_ERROR_STOP=1 -q -f "$f" > /dev/null 2> "$D/migration.err" \
+              || { echo "migration falhou: $f"; grep -E 'ERROR|ERRO' "$D/migration.err" | head -n 5; exit 1; }
+            n=$((n + 1))
+          done < <(find drizzle/migrations -maxdepth 1 -name '*.sql' | LC_ALL=C sort)
+          [ "$n" -gt 0 ] && [ "$n" = "$(find drizzle/migrations -maxdepth 1 -name '*.sql' | wc -l)" ] \
+            || { echo "contagem de migrations divergente"; exit 1; }
+
+          # Seed sintético: usuário criado aqui pelo GoTrue local (senha aleatória, nunca reutilizada), clínica,
+          # perfil owner (todas as permissões; sem MFA obrigatório) e assinatura ativa do catálogo das migrations.
+          SRK=$(jq -r .SERVICE_ROLE_KEY "$D/status.json")
+          ANON=$(jq -r .ANON_KEY "$D/status.json")
+          EMAIL="e2e-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${MODO}@example.test"
+          SENHA="Qe2e-$(openssl rand -hex 18)"
+          echo "::add-mask::$SENHA"
+          code=$(curl -sS -o "$D/user.json" -w '%{http_code}' -X POST "$API/auth/v1/admin/users" \
+            -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'Content-Type: application/json' \
+            --data "$(jq -nc --arg e "$EMAIL" --arg p "$SENHA" '{email: $e, password: $p, email_confirm: true}')")
+          [ "$code" = 200 ] || { echo "GoTrue local recusou o usuário sintético (HTTP $code)"; exit 1; }
+          uid=$(jq -r .id "$D/user.json")
+          [[ "$uid" =~ ^[0-9a-f-]{36}$ ]] || { echo "id do usuário sintético fora do formato"; exit 1; }
+          psql -v ON_ERROR_STOP=1 -qAt -v uid="$uid" > /dev/null <<'SQL'
+          INSERT INTO public.clinics (slug, nome, status) VALUES ('e2e-ci', 'Clínica Sintética E2E', 'active');
+          INSERT INTO public.profiles (id, clinic_id, nome, role, ativo)
+            SELECT :'uid'::uuid, c.id, 'Usuário Sintético E2E', 'owner'::role_enum, true
+              FROM public.clinics c WHERE c.slug = 'e2e-ci';
+          DO $$ DECLARE n int; BEGIN
+            INSERT INTO public.subscriptions (clinic_id, plan_id, price_id, billing_status, current_period_start, current_period_end)
+            SELECT c.id, pl.id, pr.id, 'active', now() - interval '1 day', now() + interval '30 days'
+              FROM public.clinics c CROSS JOIN public.plans pl JOIN public.prices pr ON pr.plan_id = pl.id
+             WHERE c.slug = 'e2e-ci' AND pl.code = 'clinica_2026_2'
+             ORDER BY pr.id LIMIT 1;
+            GET DIAGNOSTICS n = ROW_COUNT;
+            IF n <> 1 THEN RAISE EXCEPTION 'assinatura sintética: % linha(s)', n; END IF;
+          END $$;
+          SQL
+          clinic=$(psql -qAtc "SELECT id FROM public.clinics WHERE slug = 'e2e-ci'")
+          # Prova do seed antes do build: o GoTrue emite o token e o hook de claims põe a clínica sintética nele.
+          code=$(curl -sS -o "$D/token.json" -w '%{http_code}' -X POST "$API/auth/v1/token?grant_type=password" \
+            -H "apikey: $ANON" -H 'Content-Type: application/json' \
+            --data "$(jq -nc --arg e "$EMAIL" --arg p "$SENHA" '{email: $e, password: $p}')")
+          [ "$code" = 200 ] || { echo "login direto no GoTrue local falhou (HTTP $code)"; exit 1; }
+          node -e '
+            const t = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).access_token;
+            const p = JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString("utf8"));
+            if (!JSON.stringify(p).includes(process.argv[2])) { console.error("token sem a clínica sintética"); process.exit(1); }
+            console.log("seed: token do GoTrue local com a clínica sintética nas claims (" + Object.keys(p).sort().join(",") + ")");
+          ' "$D/token.json" "$clinic"
+          rm -f "$D/token.json" "$D/user.json"
+
+          # Ambiente do app (só loopback). Nada de secrets/vars do GitHub: chaves locais da CLI e segredos aleatórios.
+          {
+            echo "DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55452/postgres"
+            echo "NEXT_PUBLIC_SUPABASE_URL=$API"
+            echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$ANON"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$SRK"
+            echo "LOGIN_HASH_PEPPER=$(openssl rand -hex 32)"
+            echo "MAGIC_TOKEN_SECRET=$(openssl rand -hex 32)"
+            echo "CRYPTO_SECRET_BACKEND=env"
+            echo "CRYPTO_MASTER_KEY_V1=$(openssl rand -base64 32)"
+            echo "CRYPTO_LOOKUP_SALT=$(openssl rand -base64 32)"
+            echo "APP_BASE_URL=http://localhost:3000"
+            echo "NEXT_PUBLIC_SENTRY_DSN="
+            echo "NEXT_TELEMETRY_DISABLED=1"
+          } > "$D/app.env"
+          { echo "E2E_USER_EMAIL=$EMAIL"; echo "E2E_USER_PASSWORD=$SENHA"; } > "$D/user.env"
+          echo "pilha: API 127.0.0.1:55451, Postgres 127.0.0.1:55452 com TLS; $n migrations do zero; seed sintético pronto"
+
+      - name: Build oficial com o ambiente local (o mesmo next build --webpack do script build)
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/e2e"
+          # Sentinela do Sentry, como no job build: DSN presente e vazio (no job e no ambiente do app) e sem token.
+          [ "${NEXT_PUBLIC_SENTRY_DSN+x}" = x ] && [ -z "$NEXT_PUBLIC_SENTRY_DSN" ] || { echo "DSN do Sentry deve ser vazio"; exit 1; }
+          [ -z "${SENTRY_AUTH_TOKEN+x}" ] || { echo "SENTRY_AUTH_TOKEN não pode existir"; exit 1; }
+          [ "$(grep -c '^NEXT_PUBLIC_SENTRY_DSN=$' "$D/app.env")" = 1 ] && ! grep -q '^SENTRY_' "$D/app.env" \
+            || { echo "ambiente do app sem DSN vazio ou com SENTRY_*"; exit 1; }
+          mapfile -t APP_ENV < "$D/app.env"
+          tok=$(openssl rand -hex 16); echo "::stop-commands::$tok"
+          set +e
+          env -i "PATH=$PATH" "HOME=$HOME" "${APP_ENV[@]}" NODE_ENV=production \
+            node node_modules/next/dist/bin/next build --webpack > "$D/build.log" 2>&1
+          rc=$?
+          set -e
+          tail -n 40 "$D/build.log"
+          echo "::$tok::"
+          [ "$rc" = 0 ] || { echo "build do e2e: FAIL (saída $rc)"; exit 1; }
+
+      - name: Servidor (next start em localhost) e Playwright nos specs do escopo
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/e2e"
+          mapfile -t APP_ENV < "$D/app.env"
+          mapfile -t USER_ENV < "$D/user.env"
+          env -i "PATH=$PATH" "HOME=$HOME" "${APP_ENV[@]}" NODE_ENV=production \
+            node node_modules/next/dist/bin/next start --hostname localhost --port 3000 > "$D/server.log" 2>&1 &
+          echo $! > "$D/server.pid"
+          ok=0
+          for _ in $(seq 1 60); do
+            if curl -fsS -o /dev/null --max-time 3 http://localhost:3000/login; then ok=1; break; fi
+            sleep 2
+          done
+          [ "$ok" = 1 ] || { echo "servidor não respondeu em /login"; tail -n 40 "$D/server.log"; exit 1; }
+          echo "servidor: /login 200 em localhost:3000"
+          J="$D/playwright.json"
+          read -r -a specs <<< "$E2E_SPECS"
+          args=(--project=chromium --reporter=list,json)
+          if [ "$MODO" = controle ]; then args+=(--retries=0); fi
+          env -i "PATH=$PATH" "HOME=$HOME" CI=1 E2E_BASE_URL=http://localhost:3000 E2E_DOCUMENTATION=1 \
+            "${USER_ENV[@]}" node node_modules/@playwright/test/cli.js test --list --project=chromium "${specs[@]}" \
+            | tail -n 1
+          tok=$(openssl rand -hex 16); echo "::stop-commands::$tok"
+          set +e
+          env -i "PATH=$PATH" "HOME=$HOME" CI=1 E2E_BASE_URL=http://localhost:3000 E2E_DOCUMENTATION=1 \
+            "PLAYWRIGHT_JSON_OUTPUT_NAME=$J" "${USER_ENV[@]}" \
+            node node_modules/@playwright/test/cli.js test "${args[@]}" "${specs[@]}"
+          rc=$?
+          set -e
+          echo "::$tok::"
+          echo "$rc" > "$D/playwright.rc"
+          if [ "$rc" != 0 ]; then
+            echo "servidor (últimas linhas, sem chaves):"
+            tail -n 60 "$D/server.log" | grep -viE 'key|secret|password|senha|eyJ' || true
+          fi
+          kill "$(cat "$D/server.pid")" 2> /dev/null || true
+
+      - name: Veredito do e2e (normal = tudo verde; controle = só o teste declarado falha)
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/e2e"
+          J="$D/playwright.json"
+          [ -s "$J" ] || { echo "e2e: BLOCKED (sem relatório JSON do Playwright)"; exit 1; }
+          rc=$(cat "$D/playwright.rc")
+          printf '%s\n' "$E2E_PULOS_PERMITIDOS" > "$D/pulos-permitidos.txt"
+          jq -c --rawfile pulos "$D/pulos-permitidos.txt" --arg falha "$E2E_FALHA_CONTROLE" '
+            def percorre($pre):
+              ((.specs // [])[] | {titulo: (($pre + [.title]) | join(" › ")), arquivo: (.file | sub("^.*/"; "")),
+                status: ((.tests // [])[0].status // "ausente")}),
+              ((.suites // [])[] | percorre($pre + [.title]));
+            [.suites[] | percorre([.title | sub("^.*/"; "")])] as $t
+            | ($pulos | split("\n") | map(select(length > 0))) as $p
+            | [$t[] | select(.status == "skipped") | .titulo] as $pulados
+            | {
+                n_total: ($t | length),
+                n_expected: ([$t[] | select(.status == "expected")] | length),
+                n_unexpected: ([$t[] | select(.status == "unexpected")] | length),
+                n_flaky: ([$t[] | select(.status == "flaky")] | length),
+                n_skipped: ($pulados | length),
+                n_outros: ([$t[] | select(.status | IN("expected", "unexpected", "flaky", "skipped") | not)] | length),
+                arquivos: ([$t[].arquivo] | unique),
+                falhas: [$t[] | select(.status == "unexpected") | .titulo],
+                pulos_nao_permitidos: [$pulados[] | select(IN($p[]) | not)],
+                pulos_permitidos_ausentes: [$p[] | select(IN($pulados[]) | not)],
+                controle_ok: ([$t[] | select(.status == "unexpected") | .titulo] == [$falha]),
+                testes: [$t[] | "\(.status)\t\(.titulo)"]
+              }' "$J" > "$D/veredito.json"
+          jq -r '.testes[]' "$D/veredito.json"
+          jq 'del(.testes)' "$D/veredito.json"
+          esperado=$(for s in $E2E_SPECS; do basename "$s"; done | LC_ALL=C sort | jq -R . | jq -sc .)
+          base='.n_total > 0 and .n_flaky == 0 and .n_outros == 0 and (.pulos_nao_permitidos | length) == 0
+            and (.pulos_permitidos_ausentes | length) == 0 and .arquivos == $esperado'
+          if [ "$MODO" = normal ]; then
+            if [ "$rc" = 0 ] && jq -e --argjson esperado "$esperado" "$base and .n_unexpected == 0" "$D/veredito.json" > /dev/null; then
+              echo "e2e (normal): PASS"
+            else
+              echo "e2e (normal): FAIL (saída $rc; falha, flaky, pulo não declarado ou spec ausente)"; exit 1
+            fi
+          else
+            if [ "$rc" != 0 ] && jq -e --argjson esperado "$esperado" "$base and .n_unexpected == 1 and .controle_ok" \
+                "$D/veredito.json" > /dev/null; then
+              echo "e2e (controle): PASS (a rota quebrada reprovou só: $E2E_FALHA_CONTROLE)"
+            else
+              echo "e2e (controle): FAIL (a quebra de /configuracoes não reprovou exatamente o teste declarado)"; exit 1
+            fi
+          fi
+
+      - name: Desmonta só a pilha deste job
+        if: always()
+        run: |
+          D="$RUNNER_TEMP/e2e"
+          if [ -f "$D/server.pid" ]; then kill "$(cat "$D/server.pid")" 2> /dev/null; fi
+          if [ -f "$D/stack/supabase/config.toml" ]; then
+            npx --yes "$SUPABASE_CLI" stop --workdir "$D/stack" --no-backup > /dev/null 2>&1
+          fi
+          rm -f "$D/app.env" "$D/user.env" "$D/status.json" "$D/tls.key"
+          true
+
   relatorio:
     name: relatorio
-    needs: [identidade, estatica, focal, build, suite-completa]
+    needs: [identidade, estatica, focal, build, suite-completa, e2e]
     if: always() && github.repository == 'joaomarcos-techia/Project_OS' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/qoro-qa/')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -895,7 +1265,7 @@ jobs:
               with_entries(.key as $k | select(($k | test("^[a-z0-9_]{1,40}$")) and tipo($k) != null
                 and (.value | type == "string") and (.value | ok(tipo($k)))))
             else {} end;
-          ["identidade", "estatica", "focal", "build", "suite-completa"] as $jobs
+          ["identidade", "estatica", "focal", "build", "suite-completa", "e2e"] as $jobs
           | . as $n
           | reduce $jobs[] as $j ({};
               ($n[$j] // {}) as $x
@@ -966,7 +1336,7 @@ jobs:
           if-no-files-found: error
           include-hidden-files: false
 
-      - name: Veredito do run (só PASS com os 5 jobs em success)
+      - name: Veredito do run (só PASS com os 6 jobs em success)
         run: |
           set -euo pipefail
           [ "${VEREDITO:-}" = PASS ] || { echo "veredito ${VEREDITO:-ausente}"; exit 1; }
