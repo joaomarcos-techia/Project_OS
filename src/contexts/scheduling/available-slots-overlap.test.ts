@@ -107,7 +107,7 @@ function applyWhere(clause: SQL, rows: BusyRow[]): BusyRow[] {
 
 /** Transação sintética para `getAvailableSlots`; guarda a cláusula de `appointments`. */
 function fakeTx(availabilityRows: AvailabilityRow[], busyRows: BusyRow[]) {
-  const captured: { busyWhere?: SQL } = {};
+  const captured: { busyWhere?: SQL | undefined } = {};
   const tx = {
     execute: vi.fn(async () => [{ timezone: TZ }]),
     select: vi.fn(() => {
