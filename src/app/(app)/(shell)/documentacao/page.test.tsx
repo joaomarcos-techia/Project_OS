@@ -23,12 +23,12 @@ vi.mock('next/navigation', () => ({
 vi.mock('next/link', () => ({ default: (props: ComponentProps<'a'>) => <a {...props} /> }));
 vi.mock('@/lib/auth/tenant-context', () => ({ getCurrentUser: mocks.currentUser }));
 vi.mock('../_painel/onboarding-progress', () => ({ currentOnboardingProgress: async () => null }));
-vi.mock('../documentacao/mark-visited', () => ({ MarkDocsVisited: () => null }));
-vi.mock('../documentacao/restart-tour', () => ({ RestartTour: () => null }));
+vi.mock('./mark-visited', () => ({ MarkDocsVisited: () => null }));
+vi.mock('./restart-tour', () => ({ RestartTour: () => null }));
 
 import DocumentationPage from './page';
 import TopicPage, { generateMetadata, generateStaticParams } from './[topic]/page';
-import { DOC_TOPICS } from '../documentacao/content';
+import { DOC_TOPICS } from './content';
 
 beforeEach(() => {
   mocks.currentUser.mockResolvedValue({ id: 'test-account' });
