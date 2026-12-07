@@ -1,0 +1,54 @@
+{
+  "versao": 1,
+  "unidade": "QORO-EVOL01-E1-ERR1",
+  "sha_codigo": "9e4f6bd9226a350fb472809b75a2a608b2c197f7",
+  "sha_pai_controle": "e318d2085643173c9490b98d7ae3d249bc631ecc",
+  "base_publicacao": "79577d3a50621d74253ad4c66914f6c1544a5eb4",
+  "focal": [
+    "src/app/auth-suspense-fallback.test.ts",
+    "src/app/loading-coverage.test.ts",
+    "src/app/not-found-status.test.ts",
+    "src/lib/security/route-test-ratchet.test.ts"
+  ],
+  "controle": {
+    "testes_sobrepostos": ["src/app/loading-coverage.test.ts"],
+    "ausentes_no_pai": [],
+    "falhas_esperadas": [
+      {
+        "arquivo": "src/app/loading-coverage.test.ts",
+        "nome": "E1-ERR — cobertura de loading.tsx no shell e no admin > as rotas sem esqueleto são exatamente as bloqueadas pela HTTP-001 e as pendentes do admin",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/loading-coverage.test.ts",
+        "nome": "E1-ERR — cobertura de loading.tsx no shell e no admin > (app)/(shell)/account/security usa o PageSkeleton detail",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/loading-coverage.test.ts",
+        "nome": "E1-ERR — cobertura de loading.tsx no shell e no admin > (app)/(shell)/convenios/atendimentos usa o PageSkeleton table",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/loading-coverage.test.ts",
+        "nome": "E1-ERR — cobertura de loading.tsx no shell e no admin > (app)/(shell)/convenios/carteirinhas usa o PageSkeleton cards",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/loading-coverage.test.ts",
+        "nome": "E1-ERR — cobertura de loading.tsx no shell e no admin > (app)/(shell)/convenios/conciliacao usa o PageSkeleton cards",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/loading-coverage.test.ts",
+        "nome": "E1-ERR — cobertura de loading.tsx no shell e no admin > (app)/(shell)/convenios/relatorios usa o PageSkeleton table",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/loading-coverage.test.ts",
+        "nome": "E1-ERR — cobertura de loading.tsx no shell e no admin > (app)/(shell)/convenios/repasses usa o PageSkeleton table",
+        "erro": "assercao"
+      }
+    ]
+  }
+}
