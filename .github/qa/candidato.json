@@ -1,0 +1,48 @@
+{
+  "versao": 1,
+  "unidade": "QORO-EVOL01-E1-ERR2",
+  "sha_codigo": "948768f36bb5bfba730a9b2d56d4c64b1951ce32",
+  "sha_pai_controle": "8960d96ef49adea44480e0c8ebcb38401b4945b0",
+  "base_publicacao": "79577d3a50621d74253ad4c66914f6c1544a5eb4",
+  "focal": [
+    "src/app/auth-suspense-fallback.test.ts",
+    "src/app/loading-coverage.test.ts",
+    "src/app/not-found-status.test.ts",
+    "src/lib/security/route-test-ratchet.test.ts",
+    "src/lib/test/not-found-graph.test.ts"
+  ],
+  "controle": {
+    "testes_sobrepostos": [
+      "src/app/loading-coverage.test.ts",
+      "src/app/not-found-status.test.ts"
+    ],
+    "ausentes_no_pai": [],
+    "falhas_esperadas": [
+      {
+        "arquivo": "src/app/loading-coverage.test.ts",
+        "nome": "E1-ERR — cobertura de loading.tsx no shell e no admin > as rotas sem esqueleto são exatamente as bloqueadas pela HTTP-001",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/not-found-status.test.ts",
+        "nome": "HTTP-001 — 404 antes do commit dos headers > layout (app)/(shell)/convenios/repasses/controle-e1err2-sintetica/layout.tsx não tem loading.tsx em nenhum segmento acima",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/not-found-status.test.ts",
+        "nome": "HTTP-001 — 404 antes do commit dos headers > (admin)/admin/audit/page.tsx não tem loading.tsx em NENHUM segmento ancestral",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/not-found-status.test.ts",
+        "nome": "HTTP-001 — 404 antes do commit dos headers > (app)/(shell)/convenios/atendimentos/controle-e1err2-sintetica/page.tsx não tem loading.tsx em NENHUM segmento ancestral",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/not-found-status.test.ts",
+        "nome": "HTTP-001 — 404 antes do commit dos headers > (app)/(shell)/convenios/conciliacao/controle-e1err2-sintetica-jsx/page.tsx não tem loading.tsx em NENHUM segmento ancestral",
+        "erro": "assercao"
+      }
+    ]
+  }
+}
