@@ -149,7 +149,7 @@ describe('checagem de duplicidade usa o dia de calendário da clínica', () => {
   ])('%s', async (_case, tz, date, from, to) => {
     vi.mocked(getClinicTimezone).mockResolvedValue(tz);
     await agendar(date, '10:00');
-    const [, filter] = vi.mocked(listAppointments).mock.calls[0]!;
+    const filter = vi.mocked(listAppointments).mock.calls[0]![1]!;
     expect([filter.from?.toISOString(), filter.to?.toISOString()]).toEqual([from, to]);
   });
 });
@@ -226,7 +226,8 @@ describe('ausência médica com hora que o fuso pula (QORO-1202-08 D1)', () => {
   ])(
     '%s de 14/03/2027 em Nova York é recusado antes de cancelar ou transferir consultas',
     async (_case, startsAt, endsAt, quem) => {
-      await expect(ausencia(startsAt, endsAt)).resolves.toEqual({
+      // `expect(await …)` e não `.resolves`: a falha sai como AssertionError, o tipo que o controle no pai exige.
+      expect(await ausencia(startsAt, endsAt)).toEqual({
         ok: false,
         message: `${quem} não existe no fuso da clínica por causa da mudança de horário.`,
       });

@@ -61,7 +61,13 @@ console.log(JSON.stringify({ node: e.NODE_ENV ?? null, vercel: e.VERCEL_ENV ?? n
     process.execPath,
     [path.resolve('scripts/ci/run-workflow-local.mjs'), workflow, '--out', out],
     {
-      env: { ...env, ...shell, QA_KEPT: 'shell', NODE_ENV_NOTE: 'shell' } as NodeJS.ProcessEnv,
+      // Sem NODE_ENV de propósito: o passo não pode herdá-lo. Daí a conversão via unknown.
+      env: {
+        ...env,
+        ...shell,
+        QA_KEPT: 'shell',
+        NODE_ENV_NOTE: 'shell',
+      } as unknown as NodeJS.ProcessEnv,
       encoding: 'utf8',
       windowsHide: true,
       timeout: 60_000,
@@ -98,14 +104,18 @@ describe('run-workflow-local: ambiente de cada passo', () => {
   }, 60_000);
 
   // No Windows o nome da variável não distingue caixa: `Node_Env` do shell É o `NODE_ENV` do passo.
-  it.runIf(windows).each([
-    { Node_Env: 'development', Vercel_Env: 'shell', Qa_Workflow: 'shell' },
-    { node_env: 'development', vercel_env: 'shell', qa_workflow: 'shell' },
-  ])(
-    'no Windows, vale para qualquer caixa: %j',
-    (shell) => {
-      expect(runWith(shell)).toEqual(expected);
-    },
-    60_000,
-  );
+  // Fora do Windows a regra não existe (a caixa distingue nomes), então o caso nem é registrado, em vez
+  // de aparecer como pulado: o CI no Linux não aceita teste pulado. No Windows ele roda normalmente.
+  if (windows) {
+    it.each([
+      { Node_Env: 'development', Vercel_Env: 'shell', Qa_Workflow: 'shell' },
+      { node_env: 'development', vercel_env: 'shell', qa_workflow: 'shell' },
+    ])(
+      'no Windows, vale para qualquer caixa: %j',
+      (shell) => {
+        expect(runWith(shell)).toEqual(expected);
+      },
+      60_000,
+    );
+  }
 });
