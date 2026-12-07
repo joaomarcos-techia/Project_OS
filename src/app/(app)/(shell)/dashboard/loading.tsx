@@ -48,7 +48,7 @@ export default function Loading() {
                   </div>
                 ))}
               </MetricStrip>
-              <SkeletonCard lines={5} className={styles.grow} />
+              <SkeletonCard lines={5} className={cn(styles.grow)} />
             </div>
           </div>
           <div className={styles.row}>
