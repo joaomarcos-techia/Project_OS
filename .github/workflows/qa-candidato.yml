@@ -1,0 +1,973 @@
+# QORO-1202-08 · J1 do candidato em branch qoro-qa/** (estática, focal com controle no pai, build oficial, suíte
+# completa e relatório sanitizado). Os dados do candidato ficam em .github/qa/candidato.json; este arquivo é genérico.
+#
+# Contrato:
+# - Só push em qoro-qa/**, com guarda de repositório, evento e ref em TODOS os jobs. Sem PR, dispatch, workflow_run.
+# - permissions: {} no topo; contents: read por job. Sem secrets, environments, id-token ou token persistido.
+# - Actions fixadas por SHA completo do upstream (tag no comentário). Runner hospedado padrão ubuntu-24.04.
+# - Aquisição (checkout, setup, pnpm install, audit, git fetch) com rede. Execução (tsc, ESLint, Prettier, gates,
+#   Vitest) num namespace de rede só com loopback (unshare --net), como o usuário do runner sem grupos suplementares
+#   (sem docker.sock) e sem GITHUB_*/ACTIONS_*, com sentinela. Cada chave do resumo tem uma única linha.
+#   Exceção: o build oficial roda com rede, porque next/font/google (src/app/layout.tsx) baixa as fontes no build.
+# - Valores do manifesto só entram como dados (arquivo/variável), nunca interpolados em script.
+# - Cancelado, pulado ou com falha nunca vira PASS; o relatório só sobe uma lista permitida, com retenção de 7 dias.
+name: qa-candidato
+
+on:
+  push:
+    branches:
+      - 'qoro-qa/**'
+
+permissions: {}
+
+concurrency:
+  group: qa-candidato-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+  # String vazia, não ausente: sentry.*.config.ts usam `??` com DSN fixo de reserva. Sem SENTRY_AUTH_TOKEN.
+  NEXT_PUBLIC_SENTRY_DSN: ''
+  npm_config_update_notifier: 'false'
+  PNPM_VERSAO: '11.17.0'
+  NODE_MAJOR: '22'
+
+jobs:
+  identidade:
+    name: identidade
+    if: github.repository == 'joaomarcos-techia/Project_OS' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/qoro-qa/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      sha_codigo: ${{ steps.manifesto.outputs.sha_codigo }}
+      sha_pai: ${{ steps.manifesto.outputs.sha_pai }}
+      base: ${{ steps.manifesto.outputs.base }}
+      manifesto: ${{ steps.manifesto.outputs.manifesto }}
+      sha256_manifesto_compacto: ${{ steps.manifesto.outputs.sha256_manifesto_compacto }}
+      resumo: ${{ steps.resumo.outputs.resumo }}
+    steps:
+      - name: Checkout do commit de CI (Q), sem credencial persistida
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Q e até 5 commits de CI acima do candidato, mais o próprio candidato.
+          fetch-depth: 7
+
+      - name: Procedência do run (GITHUB_*) e do runner
+        run: |
+          set -euo pipefail
+          touch "$RUNNER_TEMP/resumo.kv"
+          echo "repositorio=$GITHUB_REPOSITORY evento=$GITHUB_EVENT_NAME ref=$GITHUB_REF"
+          echo "sha=$GITHUB_SHA workflow_ref=$GITHUB_WORKFLOW_REF workflow_sha=$GITHUB_WORKFLOW_SHA"
+          echo "run_id=$GITHUB_RUN_ID run_attempt=$GITHUB_RUN_ATTEMPT job=$GITHUB_JOB"
+          echo "runner: ImageOS=${ImageOS:-?} ImageVersion=${ImageVersion:-?} $(uname -m)"
+          [ "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA" ] || { echo "workflow e commit em SHAs distintos"; exit 1; }
+          case $GITHUB_WORKFLOW_REF in
+            "$GITHUB_REPOSITORY/.github/workflows/qa-candidato.yml@$GITHUB_REF") ;;
+            *) echo "GITHUB_WORKFLOW_REF inesperado"; exit 1 ;;
+          esac
+          [ -z "${SENTRY_AUTH_TOKEN+x}" ] || { echo "SENTRY_AUTH_TOKEN não pode existir"; exit 1; }
+          [ "${NEXT_PUBLIC_SENTRY_DSN+x}" = x ] && [ -z "$NEXT_PUBLIC_SENTRY_DSN" ] || { echo "DSN do Sentry deve ser vazio"; exit 1; }
+          {
+            echo "sha_q=$GITHUB_SHA"
+            echo "sha_workflow=$GITHUB_WORKFLOW_SHA"
+            echo "n_run_id=$GITHUB_RUN_ID"
+            echo "n_run_attempt=$GITHUB_RUN_ATTEMPT"
+            echo "image_os=${ImageOS:-}"
+            echo "image_version=${ImageVersion:-}"
+          } >> "$RUNNER_TEMP/resumo.kv"
+
+      - name: Manifesto (esquema fixo), diff de Q e vercel.json
+        id: manifesto
+        env:
+          MANIFESTO: .github/qa/candidato.json
+        run: |
+          set -euo pipefail
+          # Esquema fixo: chaves exatas, SHAs de 40 hex, caminhos de teste em src/ sem "..", nomes sem controle/$/`/\.
+          jq -e '
+            def sha: type == "string" and test("^[0-9a-f]{40}$");
+            def caminho: type == "string" and test("^src/[A-Za-z0-9_.()\\[\\]/-]+\\.test\\.tsx?$")
+              and (contains("..") | not) and (contains("//") | not);
+            (keys == ["base_publicacao", "controle", "focal", "sha_codigo", "sha_pai_controle", "unidade", "versao"])
+            and .versao == 1
+            and (.unidade | type == "string" and test("^[A-Za-z0-9-]{1,60}$"))
+            and (.sha_codigo | sha) and (.sha_pai_controle | sha) and (.base_publicacao | sha)
+            and (.focal | type == "array" and length > 0 and length <= 60 and all(.[]; caminho) and (unique | length) == length)
+            and (.controle | keys == ["ausentes_no_pai", "falhas_esperadas", "testes_sobrepostos"])
+            and (.controle.testes_sobrepostos | type == "array" and length > 0 and all(.[]; caminho)
+              and (unique | length) == length)
+            and (.controle.ausentes_no_pai | type == "array"
+              and all(.[]; type == "string" and test("^[A-Za-z_][A-Za-z0-9_]{0,63}$")))
+            and (.controle.falhas_esperadas | type == "array" and length > 0 and all(.[];
+              (keys == ["arquivo", "erro", "nome"]) and (.arquivo | caminho)
+              and (.nome | type == "string" and length > 0 and length <= 300 and (test("[[:cntrl:]`$\\\\]") | not))
+              and (.erro == "assercao" or .erro == "funcao_ausente")))
+            and (([.controle.falhas_esperadas[] | [.arquivo, .nome]] | unique | length) == (.controle.falhas_esperadas | length))
+            and (([.controle.falhas_esperadas[].arquivo] - .controle.testes_sobrepostos) | length == 0)
+            and ((.controle.testes_sobrepostos - .focal) | length == 0)
+            and ((any(.controle.falhas_esperadas[]; .erro == "funcao_ausente")) as $fa
+              | ($fa | not) or (.controle.ausentes_no_pai | length > 0))
+          ' "$MANIFESTO" > /dev/null || { echo "manifesto fora do esquema"; exit 1; }
+          cand=$(jq -r .sha_codigo "$MANIFESTO")
+          q=$(git rev-parse HEAD)
+          [ "$q" = "$GITHUB_SHA" ] || { echo "HEAD ($q) diferente de GITHUB_SHA"; exit 1; }
+          esperado=$'.github/qa/candidato.json\n.github/workflows/qa-candidato.yml\nvercel.json'
+          # Q = candidato + 1 a 5 commits de CI em linha direta, sem merge, cada um só nos 3 caminhos permitidos
+          # (as correções da revisão entram como commits novos, sem reescrever o histórico).
+          git merge-base --is-ancestor "$cand" HEAD || { echo "o SHA do manifesto não é ancestral de Q"; exit 1; }
+          n_ci=$(git rev-list --count "$cand..HEAD")
+          [ "$n_ci" -ge 1 ] && [ "$n_ci" -le 5 ] || { echo "Q precisa de 1 a 5 commits de CI sobre o candidato ($n_ci)"; exit 1; }
+          [ -z "$(git rev-list --min-parents=2 "$cand..HEAD")" ] || { echo "há merge entre o candidato e Q"; exit 1; }
+          [ "$(git rev-parse "HEAD~$n_ci")" = "$cand" ] || { echo "o candidato não está na linha direta de Q"; exit 1; }
+          while read -r c; do
+            fora=$(git diff-tree --no-commit-id --name-only -r "$c" | grep -vxF -f <(printf '%s\n' "$esperado") || true)
+            [ -z "$fora" ] || { echo "o commit $c altera caminho fora dos 3 permitidos"; exit 1; }
+          done < <(git rev-list "$cand..HEAD")
+          obtido=$(git diff --name-only "$cand" HEAD | LC_ALL=C sort)
+          [ "$obtido" = "$esperado" ] || { echo "diff de Q fora dos 3 caminhos permitidos:"; echo "$obtido"; exit 1; }
+          # vercel.json de Q = o do candidato + só a exclusão das branches qoro-qa/** (C1).
+          jq -e '.git == {"deploymentEnabled": {"qoro-qa/**": false}}' vercel.json > /dev/null \
+            || { echo "vercel.json sem a exclusão exata de qoro-qa/**"; exit 1; }
+          [ "$(jq -S 'del(.git)' vercel.json)" = "$(git show "$cand:vercel.json" | jq -S .)" ] \
+            || { echo "vercel.json mudou além de .git"; exit 1; }
+          jq -e --arg v "pnpm@$PNPM_VERSAO" '.packageManager == $v' package.json > /dev/null \
+            || { echo "packageManager diferente de pnpm@$PNPM_VERSAO"; exit 1; }
+          jq -e --arg n "$NODE_MAJOR.x" '.engines.node == $n' package.json > /dev/null \
+            || { echo "engines.node diferente de $NODE_MAJOR.x"; exit 1; }
+          compacto=$(jq -c . "$MANIFESTO")
+          {
+            echo "sha_codigo=$cand"
+            echo "sha_pai=$(jq -r .sha_pai_controle "$MANIFESTO")"
+            echo "base=$(jq -r .base_publicacao "$MANIFESTO")"
+            echo "manifesto=$compacto"
+            echo "sha256_manifesto_compacto=$(printf '%s' "$compacto" | sha256sum | cut -d' ' -f1)"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "sha_codigo=$cand"
+            echo "n_commits_ci=$n_ci"
+            echo "sha_pai=$(jq -r .sha_pai_controle "$MANIFESTO")"
+            echo "sha_base=$(jq -r .base_publicacao "$MANIFESTO")"
+            echo "n_focal=$(jq '.focal | length' "$MANIFESTO")"
+            echo "n_falhas_esperadas_controle=$(jq '.controle.falhas_esperadas | length' "$MANIFESTO")"
+            for f in .github/workflows/qa-candidato.yml .github/qa/candidato.json package.json pnpm-lock.yaml vercel.json; do
+              k=$(basename "$f" | tr '.-' '__' | tr -cd 'a-z0-9_')
+              echo "sha256_$k=$(sha256sum "$f" | cut -d' ' -f1)"
+            done
+            echo "veredito_identidade=PASS"
+          } >> "$RUNNER_TEMP/resumo.kv"
+          echo "identidade: Q=$q candidato=$cand commits_ci=$n_ci diff=3 caminhos; vercel.json com qoro-qa/** desativado"
+
+      - name: Resumo do job
+        id: resumo
+        if: always()
+        run: |
+          set -euo pipefail
+          touch "$RUNNER_TEMP/resumo.kv"
+          # Uma linha por chave: o código testado roda com o mesmo usuário e poderia acrescentar linhas ao resumo.
+          chaves=$(grep -oE '^[a-z0-9_]{1,40}=' "$RUNNER_TEMP/resumo.kv" || true)
+          dup=$(printf '%s' "$chaves" | LC_ALL=C sort | uniq -d | wc -l)
+          j=$(jq -Rn -c --arg d "$dup" '[inputs | capture("^(?<k>[a-z0-9_]{1,40})=(?<v>[^\n]*)$")? | {(.k): .v}] | add // {}
+            | . + {n_chaves_duplicadas: $d} | if $d == "0" then . else . + {veredito_resumo: "BLOCKED"} end' \
+            < "$RUNNER_TEMP/resumo.kv")
+          echo "resumo=$j" >> "$GITHUB_OUTPUT"
+          [ "$dup" = 0 ] || { echo "resumo: BLOCKED ($dup chave(s) com mais de uma linha)"; exit 1; }
+
+  estatica:
+    name: estatica
+    needs: identidade
+    if: github.repository == 'joaomarcos-techia/Project_OS' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/qoro-qa/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      resumo: ${{ steps.resumo.outputs.resumo }}
+    steps:
+      - name: Checkout explícito do SHA do candidato, sem credencial persistida
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.identidade.outputs.sha_codigo }}
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Confere o checkout
+        env:
+          SHA_CODIGO: ${{ needs.identidade.outputs.sha_codigo }}
+        run: |
+          set -euo pipefail
+          touch "$RUNNER_TEMP/resumo.kv"
+          [ "$(git rev-parse HEAD)" = "$SHA_CODIGO" ] || { echo "checkout fora do SHA do manifesto"; exit 1; }
+          [ -z "$(git status --porcelain)" ] || { echo "árvore suja após o checkout"; exit 1; }
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSAO }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_MAJOR }}
+          package-manager-cache: false
+
+      - name: Versões e instalação congelada (aquisição, com rede)
+        run: |
+          set -euo pipefail
+          [[ "$(node -v)" == "v$NODE_MAJOR."* ]] || { echo "Node fora da $NODE_MAJOR.x"; exit 1; }
+          [ "$(pnpm -v)" = "$PNPM_VERSAO" ] || { echo "pnpm diferente de $PNPM_VERSAO"; exit 1; }
+          { echo "node=$(node -v)"; echo "pnpm=$(pnpm -v)"; } >> "$RUNNER_TEMP/resumo.kv"
+          pnpm install --frozen-lockfile
+          [ -z "$(git status --porcelain)" ] || { echo "instalação alterou arquivos rastreados"; exit 1; }
+
+      - name: Execução sem saída externa (namespace só com loopback) e sentinela
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/sem-rede" <<'EOF'
+          #!/usr/bin/env bash
+          # sem-rede <cmd...>: roda como o usuário do runner num namespace de rede novo, só com loopback. Sem grupos
+          # suplementares e com o grupo nogroup (65534): o grupo docker dá acesso ao docker.sock, e o daemon tem rede.
+          # Sem as variáveis GITHUB_*/ACTIONS_*, que apontam para os arquivos de comando do runner (GITHUB_ENV etc.).
+          set -euo pipefail
+          tira=()
+          while IFS= read -r v; do case $v in GITHUB_* | ACTIONS_*) tira+=(-u "$v") ;; esac; done < <(compgen -e)
+          exec sudo -E env "${tira[@]}" "PATH=$PATH" "HOME=$HOME" "QA_UID=$(id -u)" "QA_GID=65534" \
+            unshare --net -- bash -c \
+            'ip link set lo up && exec setpriv --reuid="$QA_UID" --regid="$QA_GID" --clear-groups -- "$@"' sem-rede "$@"
+          EOF
+          cat > "$RUNNER_TEMP/gate" <<'EOF'
+          #!/usr/bin/env bash
+          # gate <nome> <sem-rede|com-rede> <cmd...>: mostra a saída sem aceitar comandos de workflow e grava rc_<nome>.
+          set -uo pipefail
+          nome=$1; modo=$2; shift 2
+          [[ $nome =~ ^[a-z0-9_]{1,30}$ ]] || { echo "gate: nome inválido"; exit 2; }
+          tok=$(openssl rand -hex 16); ini=$(date +%s)
+          echo "::group::gate $nome ($modo)"
+          echo "::stop-commands::$tok"
+          if [ "$modo" = sem-rede ]; then "$RUNNER_TEMP/sem-rede" "$@" 2>&1 | tee "$RUNNER_TEMP/gate-$nome.log"
+          else "$@" 2>&1 | tee "$RUNNER_TEMP/gate-$nome.log"; fi
+          rc=${PIPESTATUS[0]}
+          echo "::$tok::"
+          echo "::endgroup::"
+          echo "gate $nome: saída $rc em $(( $(date +%s) - ini )) s ($modo)"
+          { echo "rc_$nome=$rc"; echo "s_$nome=$(( $(date +%s) - ini ))"; } >> "$RUNNER_TEMP/resumo.kv"
+          exit 0
+          EOF
+          chmod +x "$RUNNER_TEMP/sem-rede" "$RUNNER_TEMP/gate"
+          mkdir -p "$RUNNER_TEMP/vazio"
+          "$RUNNER_TEMP/sem-rede" bash -c '
+            set -u
+            python3 -m http.server 18765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/vazio" > /dev/null 2>&1 &
+            p=$!; ok=0
+            for _ in 1 2 3 4 5 6 7 8 9 10; do
+              if curl -fsS -o /dev/null --max-time 2 http://127.0.0.1:18765/; then ok=1; break; fi; sleep 0.5
+            done
+            kill "$p"
+            [ "$ok" = 1 ] || { echo "sentinela: loopback NÃO funciona"; exit 1; }
+            for alvo in https://registry.npmjs.org/ http://1.1.1.1/; do
+              if curl -sS -o /dev/null --max-time 8 "$alvo" 2> /dev/null; then
+                echo "sentinela: saída externa NÃO bloqueada ($alvo)"; exit 1
+              fi
+            done
+            [ "$(id -u)" = "$QA_UID" ] || { echo "sentinela: usuário diferente do runner"; exit 1; }
+            [ "${NEXT_PUBLIC_SENTRY_DSN+x}" = x ] && [ -z "$NEXT_PUBLIC_SENTRY_DSN" ] || { echo "sentinela: DSN"; exit 1; }
+            [ -z "${NODE_ENV+x}" ] || { echo "sentinela: NODE_ENV herdado"; exit 1; }
+            [ "$(id -G)" = "$QA_GID" ] || { echo "sentinela: grupos além de $QA_GID"; exit 1; }
+            for s in /var/run/docker.sock /run/docker.sock /run/containerd/containerd.sock; do
+              if [ -e "$s" ] && { [ -r "$s" ] || [ -w "$s" ]; }; then echo "sentinela: socket acessível ($s)"; exit 1; fi
+            done
+            if curl -sS -o /dev/null --max-time 3 --unix-socket /var/run/docker.sock http://localhost/_ping 2> /dev/null; then
+              echo "sentinela: docker.sock respondeu"; exit 1
+            fi
+            if compgen -e | grep -qE "^(GITHUB|ACTIONS)_"; then echo "sentinela: GITHUB_*/ACTIONS_* no ambiente"; exit 1; fi
+            echo "sentinela: loopback ok; registry.npmjs.org e 1.1.1.1 recusados; usuário do runner sem grupos;"
+            echo "sentinela: sockets de contêiner inacessíveis; sem GITHUB_*/ACTIONS_*"'
+          echo "veredito_sentinela_rede=PASS" >> "$RUNNER_TEMP/resumo.kv"
+
+      - name: Gates estáticos (cada um com saída própria)
+        env:
+          BASE: ${{ needs.identidade.outputs.base }}
+        run: |
+          set -euo pipefail
+          G="$RUNNER_TEMP/gate"
+          # Aquisição: auditoria das dependências de produção (registry) e a base do diff publicado.
+          "$G" audit_prod com-rede pnpm audit --prod --audit-level high
+          git fetch --no-tags --depth=1 origin "$BASE"
+          # Execução, sem saída externa.
+          "$G" typecheck sem-rede env NODE_OPTIONS=--max-old-space-size=4096 pnpm typecheck
+          "$G" lint sem-rede pnpm lint
+          # Informativo, sem gate: a base já reprova o format:check global (~360 arquivos fora do diff), e o ci.yml não o
+          # roda. O gate de formatação é o format_diff.
+          "$G" format_global sem-rede pnpm format:check
+          sed -i 's/^rc_format_global=/n_saida_format_global=/' "$RUNNER_TEMP/resumo.kv"
+          "$G" format_diff sem-rede bash -c \
+            'git diff --name-only -z --diff-filter=ACMR "$1" HEAD | xargs -0 -r pnpm exec prettier --check --ignore-unknown' \
+            format-diff "$BASE"
+          "$G" arch_check sem-rede pnpm arch:check
+          "$G" arch_db_check sem-rede pnpm arch:db-check
+          "$G" check_migrations sem-rede pnpm check:migrations
+          "$G" check_observability sem-rede pnpm check:observability
+          # Mesmos valores falsos do ci.yml: o boot de handlers valida o env com Zod e não conecta.
+          "$G" check_registry_strict sem-rede env \
+            'DATABASE_URL=postgres://ci:ci@localhost:5432/ci?sslmode=require' \
+            'NEXT_PUBLIC_SUPABASE_URL=https://ci.supabase.co' \
+            'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_ci' \
+            pnpm check:registry:strict
+          "$G" security_inventory sem-rede pnpm security:inventory
+          if [ -z "$(git status --porcelain)" ]; then echo "rc_arvore_limpa=0" >> "$RUNNER_TEMP/resumo.kv"
+          else echo "gates alteraram arquivos rastreados"; echo "rc_arvore_limpa=1" >> "$RUNNER_TEMP/resumo.kv"; fi
+
+      - name: Resumo do job
+        id: resumo
+        if: always()
+        run: |
+          set -euo pipefail
+          touch "$RUNNER_TEMP/resumo.kv"
+          # Uma linha por chave: o código testado roda com o mesmo usuário e poderia acrescentar linhas ao resumo.
+          chaves=$(grep -oE '^[a-z0-9_]{1,40}=' "$RUNNER_TEMP/resumo.kv" || true)
+          dup=$(printf '%s' "$chaves" | LC_ALL=C sort | uniq -d | wc -l)
+          j=$(jq -Rn -c --arg d "$dup" '[inputs | capture("^(?<k>[a-z0-9_]{1,40})=(?<v>[^\n]*)$")? | {(.k): .v}] | add // {}
+            | . + {n_chaves_duplicadas: $d} | if $d == "0" then . else . + {veredito_resumo: "BLOCKED"} end' \
+            < "$RUNNER_TEMP/resumo.kv")
+          echo "resumo=$j" >> "$GITHUB_OUTPUT"
+          [ "$dup" = 0 ] || { echo "resumo: BLOCKED ($dup chave(s) com mais de uma linha)"; exit 1; }
+
+      - name: Veredito do job (cada gate uma única vez e com saída 0; format_global é informativo)
+        run: |
+          set -euo pipefail
+          kv="$RUNNER_TEMP/resumo.kv"
+          esperado=$(printf 'rc_%s\n' audit_prod typecheck lint format_diff arch_check arch_db_check check_migrations \
+            check_observability check_registry_strict security_inventory arvore_limpa | LC_ALL=C sort)
+          obtido=$({ grep -oE '^rc_[a-z0-9_]+=' "$kv" || true; } | sed 's/=$//' | LC_ALL=C sort)
+          [ "$obtido" = "$esperado" ] || { echo "estatica: BLOCKED (gate ausente, extra ou com mais de uma linha)"; exit 1; }
+          [ "$(grep -c '^n_saida_format_global=' "$kv")" = 1 ] || { echo "estatica: BLOCKED (format_global)"; exit 1; }
+          if grep -E '^rc_' "$kv" | grep -vE '=0$'; then echo "estatica: FAIL"; exit 1; fi
+          echo "estatica: PASS (10 gates e árvore limpa; format_global informativo, saída $(sed -n 's/^n_saida_format_global=//p' "$kv"))"
+
+  focal:
+    name: focal
+    needs: identidade
+    if: github.repository == 'joaomarcos-techia/Project_OS' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/qoro-qa/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      resumo: ${{ steps.resumo.outputs.resumo }}
+    steps:
+      - name: Checkout explícito do SHA do candidato, sem credencial persistida
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.identidade.outputs.sha_codigo }}
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Confere o checkout e o manifesto recebido da identidade
+        env:
+          SHA_CODIGO: ${{ needs.identidade.outputs.sha_codigo }}
+          MANIFESTO_JSON: ${{ needs.identidade.outputs.manifesto }}
+          MANIFESTO_SHA256: ${{ needs.identidade.outputs.sha256_manifesto_compacto }}
+        run: |
+          set -euo pipefail
+          touch "$RUNNER_TEMP/resumo.kv"
+          [ "$(git rev-parse HEAD)" = "$SHA_CODIGO" ] || { echo "checkout fora do SHA do manifesto"; exit 1; }
+          [ -z "$(git status --porcelain)" ] || { echo "árvore suja após o checkout"; exit 1; }
+          printf '%s' "$MANIFESTO_JSON" > "$RUNNER_TEMP/manifesto.json"
+          [ "$(sha256sum < "$RUNNER_TEMP/manifesto.json" | cut -d' ' -f1)" = "$MANIFESTO_SHA256" ] \
+            || { echo "manifesto recebido difere do validado na identidade"; exit 1; }
+          [ "$(jq -r .sha_codigo "$RUNNER_TEMP/manifesto.json")" = "$SHA_CODIGO" ] || { echo "SHA divergente"; exit 1; }
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSAO }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_MAJOR }}
+          package-manager-cache: false
+
+      - name: Versões e instalação congelada (aquisição, com rede)
+        run: |
+          set -euo pipefail
+          [[ "$(node -v)" == "v$NODE_MAJOR."* ]] || { echo "Node fora da $NODE_MAJOR.x"; exit 1; }
+          [ "$(pnpm -v)" = "$PNPM_VERSAO" ] || { echo "pnpm diferente de $PNPM_VERSAO"; exit 1; }
+          { echo "node=$(node -v)"; echo "pnpm=$(pnpm -v)"; } >> "$RUNNER_TEMP/resumo.kv"
+          pnpm install --frozen-lockfile
+          [ -z "$(git status --porcelain)" ] || { echo "instalação alterou arquivos rastreados"; exit 1; }
+
+      - name: Execução sem saída externa (namespace só com loopback) e sentinela
+        id: sentinela
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/sem-rede" <<'EOF'
+          #!/usr/bin/env bash
+          # sem-rede <cmd...>: roda como o usuário do runner num namespace de rede novo, só com loopback. Sem grupos
+          # suplementares e com o grupo nogroup (65534): o grupo docker dá acesso ao docker.sock, e o daemon tem rede.
+          # Sem as variáveis GITHUB_*/ACTIONS_*, que apontam para os arquivos de comando do runner (GITHUB_ENV etc.).
+          set -euo pipefail
+          tira=()
+          while IFS= read -r v; do case $v in GITHUB_* | ACTIONS_*) tira+=(-u "$v") ;; esac; done < <(compgen -e)
+          exec sudo -E env "${tira[@]}" "PATH=$PATH" "HOME=$HOME" "QA_UID=$(id -u)" "QA_GID=65534" \
+            unshare --net -- bash -c \
+            'ip link set lo up && exec setpriv --reuid="$QA_UID" --regid="$QA_GID" --clear-groups -- "$@"' sem-rede "$@"
+          EOF
+          cat > "$RUNNER_TEMP/gate" <<'EOF'
+          #!/usr/bin/env bash
+          # gate <nome> <sem-rede|com-rede> <cmd...>: mostra a saída sem aceitar comandos de workflow e grava rc_<nome>.
+          set -uo pipefail
+          nome=$1; modo=$2; shift 2
+          [[ $nome =~ ^[a-z0-9_]{1,30}$ ]] || { echo "gate: nome inválido"; exit 2; }
+          tok=$(openssl rand -hex 16); ini=$(date +%s)
+          echo "::group::gate $nome ($modo)"
+          echo "::stop-commands::$tok"
+          if [ "$modo" = sem-rede ]; then "$RUNNER_TEMP/sem-rede" "$@" 2>&1 | tee "$RUNNER_TEMP/gate-$nome.log"
+          else "$@" 2>&1 | tee "$RUNNER_TEMP/gate-$nome.log"; fi
+          rc=${PIPESTATUS[0]}
+          echo "::$tok::"
+          echo "::endgroup::"
+          echo "gate $nome: saída $rc em $(( $(date +%s) - ini )) s ($modo)"
+          { echo "rc_$nome=$rc"; echo "s_$nome=$(( $(date +%s) - ini ))"; } >> "$RUNNER_TEMP/resumo.kv"
+          exit 0
+          EOF
+          chmod +x "$RUNNER_TEMP/sem-rede" "$RUNNER_TEMP/gate"
+          mkdir -p "$RUNNER_TEMP/vazio"
+          "$RUNNER_TEMP/sem-rede" bash -c '
+            set -u
+            python3 -m http.server 18765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/vazio" > /dev/null 2>&1 &
+            p=$!; ok=0
+            for _ in 1 2 3 4 5 6 7 8 9 10; do
+              if curl -fsS -o /dev/null --max-time 2 http://127.0.0.1:18765/; then ok=1; break; fi; sleep 0.5
+            done
+            kill "$p"
+            [ "$ok" = 1 ] || { echo "sentinela: loopback NÃO funciona"; exit 1; }
+            for alvo in https://registry.npmjs.org/ http://1.1.1.1/; do
+              if curl -sS -o /dev/null --max-time 8 "$alvo" 2> /dev/null; then
+                echo "sentinela: saída externa NÃO bloqueada ($alvo)"; exit 1
+              fi
+            done
+            [ "$(id -u)" = "$QA_UID" ] || { echo "sentinela: usuário diferente do runner"; exit 1; }
+            [ "${NEXT_PUBLIC_SENTRY_DSN+x}" = x ] && [ -z "$NEXT_PUBLIC_SENTRY_DSN" ] || { echo "sentinela: DSN"; exit 1; }
+            [ -z "${NODE_ENV+x}" ] || { echo "sentinela: NODE_ENV herdado"; exit 1; }
+            [ "$(id -G)" = "$QA_GID" ] || { echo "sentinela: grupos além de $QA_GID"; exit 1; }
+            for s in /var/run/docker.sock /run/docker.sock /run/containerd/containerd.sock; do
+              if [ -e "$s" ] && { [ -r "$s" ] || [ -w "$s" ]; }; then echo "sentinela: socket acessível ($s)"; exit 1; fi
+            done
+            if curl -sS -o /dev/null --max-time 3 --unix-socket /var/run/docker.sock http://localhost/_ping 2> /dev/null; then
+              echo "sentinela: docker.sock respondeu"; exit 1
+            fi
+            if compgen -e | grep -qE "^(GITHUB|ACTIONS)_"; then echo "sentinela: GITHUB_*/ACTIONS_* no ambiente"; exit 1; fi
+            echo "sentinela: loopback ok; registry.npmjs.org e 1.1.1.1 recusados; usuário do runner sem grupos;"
+            echo "sentinela: sockets de contêiner inacessíveis; sem GITHUB_*/ACTIONS_*"'
+          echo "veredito_sentinela_rede=PASS" >> "$RUNNER_TEMP/resumo.kv"
+
+      - name: Vitest focal no candidato (só a lista do manifesto)
+        id: focal
+        run: |
+          set -euo pipefail
+          M="$RUNNER_TEMP/manifesto.json"
+          mapfile -t FOCAL < <(jq -r '.focal[]' "$M")
+          for f in "${FOCAL[@]}"; do [ -f "$f" ] || { echo "arquivo focal ausente no SHA: $f"; exit 1; }; done
+          J="$RUNNER_TEMP/focal.json"
+          "$RUNNER_TEMP/gate" vitest_focal sem-rede node node_modules/vitest/vitest.mjs run \
+            --reporter=default --reporter=json --outputFile.json="$J" "${FOCAL[@]}"
+          [ -s "$J" ] || { echo "Vitest focal sem relatório JSON"; echo "veredito_focal=BLOCKED" >> "$RUNNER_TEMP/resumo.kv"; exit 1; }
+          jq -c --arg raiz "$GITHUB_WORKSPACE" --slurpfile man "$M" '
+            def rel: ltrimstr($raiz + "/");
+            [.testResults[] | {arq: (.name | rel), msg: (.message // ""), st: [(.assertionResults // [])[].status]}] as $f
+            | {
+                arquivos_ok: (([$f[].arq] | sort) == ($man[0].focal | sort)),
+                n_arquivos: ($f | length),
+                n_pass: ([$f[].st[] | select(. == "passed")] | length),
+                n_fail: ([$f[].st[] | select(. == "failed")] | length),
+                n_outros: ([$f[].st[] | select(. != "passed" and . != "failed")] | length),
+                n_arquivo_vazio: ([$f[] | select((.st | length) == 0)] | length),
+                n_msg_arquivo: ([$f[] | select(.msg != "")] | length)
+              }' "$J" > "$RUNNER_TEMP/focal-resumo.json"
+          cat "$RUNNER_TEMP/focal-resumo.json"
+          jq -r 'to_entries[] | select(.key | startswith("n_")) | "\(.key)_focal=\(.value)"' \
+            "$RUNNER_TEMP/focal-resumo.json" >> "$RUNNER_TEMP/resumo.kv"
+          rc=$(sed -n 's/^rc_vitest_focal=//p' "$RUNNER_TEMP/resumo.kv")
+          if [ "$rc" = 0 ] && jq -e '.arquivos_ok and .n_fail == 0 and .n_outros == 0 and .n_arquivo_vazio == 0
+                and .n_msg_arquivo == 0 and .n_pass > 0' "$RUNNER_TEMP/focal-resumo.json" > /dev/null; then
+            echo "veredito_focal=PASS" >> "$RUNNER_TEMP/resumo.kv"; echo "focal: PASS"
+          else
+            echo "veredito_focal=FAIL" >> "$RUNNER_TEMP/resumo.kv"; echo "focal: FAIL (seleção, contagem, skip ou falha)"
+          fi
+
+      - name: Controle no pai (testes do candidato sobre o código do pai; só os casos declarados podem falhar)
+        # Roda mesmo com o focal reprovado, mas nunca sem a sentinela de rede aprovada.
+        if: ${{ !cancelled() && steps.sentinela.outcome == 'success' }}
+        env:
+          SHA_CODIGO: ${{ needs.identidade.outputs.sha_codigo }}
+          SHA_PAI: ${{ needs.identidade.outputs.sha_pai }}
+        run: |
+          set -euo pipefail
+          M="$RUNNER_TEMP/manifesto.json"
+          [ -f "$M" ] && [ -d node_modules ] || { echo "veredito_controle=BLOCKED" >> "$RUNNER_TEMP/resumo.kv"; exit 1; }
+          bloqueia() { echo "controle BLOQUEADO: $1"; echo "veredito_controle=BLOCKED" >> "$RUNNER_TEMP/resumo.kv"; exit 1; }
+          mapfile -t SOBREP < <(jq -r '.controle.testes_sobrepostos[]' "$M")
+          mapfile -t AUSENTES < <(jq -r '.controle.ausentes_no_pai[]' "$M")
+          git cat-file -e "$SHA_PAI^{commit}" 2> /dev/null || git fetch --no-tags --depth=1 origin "$SHA_PAI"
+          git merge-base --is-ancestor "$SHA_PAI" "$SHA_CODIGO" || bloqueia "pai não é ancestral do candidato"
+          git diff --quiet "$SHA_PAI" "$SHA_CODIGO" -- package.json pnpm-lock.yaml pnpm-workspace.yaml vitest.config.ts \
+            || bloqueia "dependências ou config do Vitest mudam entre pai e candidato"
+          # O controle só tem efeito se o pai diferir do candidato fora dos testes sobrepostos.
+          fora=$(git diff --name-only "$SHA_PAI" "$SHA_CODIGO" | grep -vxF -f <(printf '%s\n' "${SOBREP[@]}") || true)
+          [ -n "$fora" ] || bloqueia "pai igual ao candidato fora dos testes (controle sem efeito)"
+          echo "controle: o pai difere do candidato fora dos testes em $(wc -l <<< "$fora") arquivo(s)"
+          for n in "${AUSENTES[@]}"; do
+            git grep -qw -e "$n" "$SHA_CODIGO" -- src || bloqueia "$n não existe no candidato"
+            if git grep -qw -e "$n" "$SHA_PAI" -- src; then bloqueia "$n já existe no pai"; fi
+          done
+          PAI_DIR="$RUNNER_TEMP/pai"
+          git worktree add --detach "$PAI_DIR" "$SHA_PAI"
+          for t in "${SOBREP[@]}"; do
+            git -C "$PAI_DIR" checkout "$SHA_CODIGO" -- "$t"
+            git -C "$PAI_DIR" diff --quiet "$SHA_CODIGO" -- "$t" || bloqueia "sobreposição não confere: $t"
+          done
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$PAI_DIR/node_modules"
+          J="$RUNNER_TEMP/controle.json"
+          (cd "$PAI_DIR" && "$RUNNER_TEMP/gate" vitest_controle sem-rede node node_modules/vitest/vitest.mjs run \
+            --reporter=default --reporter=json --outputFile.json="$J" "${SOBREP[@]}")
+          rc=$(sed -n 's/^rc_vitest_controle=//p' "$RUNNER_TEMP/resumo.kv")
+          # A saída 1 é a esperada aqui; não entra entre os rc_ do veredito do job.
+          sed -i 's/^rc_vitest_controle=/n_saida_vitest_controle=/' "$RUNNER_TEMP/resumo.kv"
+          [ -s "$J" ] || bloqueia "Vitest do controle sem relatório JSON (saída $rc)"
+          # AssertionError é exigido em "assercao"; em "funcao_ausente", só TypeError "<nome> is not a function" de um
+          # nome declarado em ausentes_no_pai (conferido acima por git grep). O manifesto não traz regex.
+          jq -c --arg raiz "$PAI_DIR" --slurpfile man "$M" '
+            def rel: ltrimstr($raiz + "/");
+            def nome: ((.ancestorTitles // []) + [.title]) | join(" > ");
+            $man[0].controle as $c
+            | ($c.falhas_esperadas | map({key: (.arquivo + "\t" + .nome), value: .erro}) | from_entries) as $esp
+            | ("^TypeError: .*\\b(" + ($c.ausentes_no_pai | join("|")) + ")\\b.* is not a function") as $re_ausente
+            | [.testResults[] | (.name | rel) as $a | (.assertionResults // [])[]
+                | {k: ($a + "\t" + nome), status, msgs: (.failureMessages // [])}] as $t
+            | [$t[] | select(.status == "failed")] as $falhas
+            | {
+                arquivos_ok: (([.testResults[].name | rel] | sort) == ($c.testes_sobrepostos | sort)),
+                n_msg_arquivo: ([.testResults[] | select((.message // "") != "")] | length),
+                n_total: ($t | length),
+                n_pass: ([$t[] | select(.status == "passed")] | length),
+                n_fail: ($falhas | length),
+                n_nao_executados: ([$t[] | select(.status != "passed" and .status != "failed")] | length),
+                n_inesperadas: ([$falhas[] | select($esp[.k] == null)] | length),
+                n_esperadas_que_passaram: ([$esp | keys[] | . as $k | select(any($falhas[]; .k == $k) | not)] | length),
+                n_tipo_errado: ([$falhas[] | select($esp[.k] != null) | select(
+                  (.msgs | length) != 1
+                  or ($esp[.k] == "assercao" and (.msgs[0] | test("^AssertionError: ") | not))
+                  or ($esp[.k] == "funcao_ausente"
+                    and (($c.ausentes_no_pai | length) == 0 or (.msgs[0] | test($re_ausente) | not))))] | length),
+                inesperadas: [$falhas[] | select($esp[.k] == null) | .k],
+                tipo_errado: [$falhas[] | select($esp[.k] != null) | .k]
+              }' "$J" > "$RUNNER_TEMP/controle-resumo.json"
+          jq . "$RUNNER_TEMP/controle-resumo.json"
+          jq -r 'to_entries[] | select(.key | startswith("n_")) | "\(.key)_controle=\(.value)"' \
+            "$RUNNER_TEMP/controle-resumo.json" >> "$RUNNER_TEMP/resumo.kv"
+          if [ "$rc" = 1 ] && jq -e --slurpfile man "$M" '.arquivos_ok and .n_msg_arquivo == 0 and .n_nao_executados == 0
+                and .n_inesperadas == 0 and .n_esperadas_que_passaram == 0 and .n_tipo_errado == 0
+                and .n_fail == ($man[0].controle.falhas_esperadas | length) and .n_pass > 0' \
+                "$RUNNER_TEMP/controle-resumo.json" > /dev/null; then
+            echo "veredito_controle=PASS" >> "$RUNNER_TEMP/resumo.kv"
+            echo "controle: PASS (o pai reprova exatamente os casos declarados, cada um no tipo de erro declarado)"
+          else
+            echo "veredito_controle=FAIL" >> "$RUNNER_TEMP/resumo.kv"
+            echo "controle: FAIL (o pai não reproduziu exatamente os casos declarados, ou saiu $rc)"
+          fi
+
+      - name: Resumo do job
+        id: resumo
+        if: always()
+        run: |
+          set -euo pipefail
+          touch "$RUNNER_TEMP/resumo.kv"
+          # Uma linha por chave: o código testado roda com o mesmo usuário e poderia acrescentar linhas ao resumo.
+          chaves=$(grep -oE '^[a-z0-9_]{1,40}=' "$RUNNER_TEMP/resumo.kv" || true)
+          dup=$(printf '%s' "$chaves" | LC_ALL=C sort | uniq -d | wc -l)
+          j=$(jq -Rn -c --arg d "$dup" '[inputs | capture("^(?<k>[a-z0-9_]{1,40})=(?<v>[^\n]*)$")? | {(.k): .v}] | add // {}
+            | . + {n_chaves_duplicadas: $d} | if $d == "0" then . else . + {veredito_resumo: "BLOCKED"} end' \
+            < "$RUNNER_TEMP/resumo.kv")
+          echo "resumo=$j" >> "$GITHUB_OUTPUT"
+          [ "$dup" = 0 ] || { echo "resumo: BLOCKED ($dup chave(s) com mais de uma linha)"; exit 1; }
+
+      - name: Veredito do job (focal e controle precisam de PASS)
+        run: |
+          set -euo pipefail
+          kv="$RUNNER_TEMP/resumo.kv"
+          for k in veredito_focal veredito_controle; do
+            [ "$(grep -c "^$k=" "$kv")" = 1 ] || { echo "$k: BLOCKED (ausente ou com mais de uma linha)"; exit 1; }
+            grep -qx "$k=PASS" "$kv" || { echo "$k sem PASS"; exit 1; }
+          done
+          echo "focal + controle: PASS"
+
+  build:
+    name: build
+    needs: identidade
+    if: github.repository == 'joaomarcos-techia/Project_OS' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/qoro-qa/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      resumo: ${{ steps.resumo.outputs.resumo }}
+    steps:
+      - name: Checkout explícito do SHA do candidato, sem credencial persistida
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.identidade.outputs.sha_codigo }}
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Confere o checkout e o script oficial de build
+        env:
+          SHA_CODIGO: ${{ needs.identidade.outputs.sha_codigo }}
+        run: |
+          set -euo pipefail
+          touch "$RUNNER_TEMP/resumo.kv"
+          [ "$(git rev-parse HEAD)" = "$SHA_CODIGO" ] || { echo "checkout fora do SHA do manifesto"; exit 1; }
+          [ -z "$(git status --porcelain)" ] || { echo "árvore suja após o checkout"; exit 1; }
+          jq -e '.scripts.build == "next build --webpack"' package.json > /dev/null \
+            || { echo "script build diferente do oficial (next build --webpack)"; exit 1; }
+          [ -z "${SENTRY_AUTH_TOKEN+x}" ] || { echo "SENTRY_AUTH_TOKEN não pode existir"; exit 1; }
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSAO }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_MAJOR }}
+          package-manager-cache: false
+
+      - name: Versões e instalação congelada (aquisição, com rede)
+        run: |
+          set -euo pipefail
+          [[ "$(node -v)" == "v$NODE_MAJOR."* ]] || { echo "Node fora da $NODE_MAJOR.x"; exit 1; }
+          [ "$(pnpm -v)" = "$PNPM_VERSAO" ] || { echo "pnpm diferente de $PNPM_VERSAO"; exit 1; }
+          { echo "node=$(node -v)"; echo "pnpm=$(pnpm -v)"; } >> "$RUNNER_TEMP/resumo.kv"
+          pnpm install --frozen-lockfile
+          [ -z "$(git status --porcelain)" ] || { echo "instalação alterou arquivos rastreados"; exit 1; }
+
+      # Com rede (exceção registrada): next/font/google baixa as fontes durante o build oficial. Sem SENTRY_AUTH_TOKEN,
+      # o plugin do Sentry não sobe source maps nem cria release.
+      - name: pnpm build oficial (next build --webpack, projeto inteiro)
+        env:
+          NODE_ENV: production
+          DATABASE_URL: 'postgres://ci:ci@localhost:5432/ci?sslmode=require'
+          NEXT_PUBLIC_SUPABASE_URL: 'https://ci.supabase.co'
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_ci'
+        run: |
+          set -euo pipefail
+          # Sentinela do Sentry logo antes do build, o único passo com rede que executa o código do app:
+          # DSN presente e vazio (sem ele, sentry.*.config.ts cai no DSN fixo) e nenhum SENTRY_AUTH_TOKEN.
+          [ "${NEXT_PUBLIC_SENTRY_DSN+x}" = x ] && [ -z "$NEXT_PUBLIC_SENTRY_DSN" ] || { echo "DSN do Sentry deve ser vazio"; exit 1; }
+          [ -z "${SENTRY_AUTH_TOKEN+x}" ] || { echo "SENTRY_AUTH_TOKEN não pode existir"; exit 1; }
+          tok=$(openssl rand -hex 16); echo "::stop-commands::$tok"
+          set +e; pnpm build; rc=$?; set -e
+          echo "::$tok::"
+          echo "rc_build=$rc" >> "$RUNNER_TEMP/resumo.kv"
+          [ "$rc" = 0 ] || { echo "build: FAIL (saída $rc)"; exit 1; }
+
+      - name: Rotas, BUILD_ID e hashes do pacote (o pacote não sobe)
+        run: |
+          set -euo pipefail
+          m=.next/app-path-routes-manifest.json
+          [ -f "$m" ] && [ -f .next/BUILD_ID ] || { echo "build sem manifesto de rotas ou BUILD_ID"; exit 1; }
+          falta=0
+          for r in /login /login/mfa /logout /dashboard /agenda; do
+            jq -e --arg r "$r" '[.[]] | index($r) != null' "$m" > /dev/null || { echo "rota ausente: $r"; falta=1; }
+          done
+          echo "n_rotas_ausentes=$falta" >> "$RUNNER_TEMP/resumo.kv"
+          {
+            echo "sha256_build_id=$(sha256sum < .next/BUILD_ID | cut -d' ' -f1)"
+            for f in app-path-routes-manifest.json routes-manifest.json build-manifest.json required-server-files.json; do
+              [ -f ".next/$f" ] && echo "sha256_$(echo "$f" | tr '.-' '__' | tr -cd 'a-z0-9_')=$(sha256sum < ".next/$f" | cut -d' ' -f1)"
+            done
+            echo "sha256_pacote_next=$(tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+              --exclude=.next/cache -cf - .next | sha256sum | cut -d' ' -f1)"
+            echo "sha256_lockfile=$(sha256sum < pnpm-lock.yaml | cut -d' ' -f1)"
+            echo "sha256_next_config=$(sha256sum < next.config.ts | cut -d' ' -f1)"
+          } >> "$RUNNER_TEMP/resumo.kv"
+          echo "BUILD_ID=$(cat .next/BUILD_ID)"
+          if [ "$falta" = 0 ]; then echo "veredito_build=PASS" >> "$RUNNER_TEMP/resumo.kv"
+          else echo "veredito_build=FAIL" >> "$RUNNER_TEMP/resumo.kv"; exit 1; fi
+
+      - name: Resumo do job
+        id: resumo
+        if: always()
+        run: |
+          set -euo pipefail
+          touch "$RUNNER_TEMP/resumo.kv"
+          # Uma linha por chave: o código testado roda com o mesmo usuário e poderia acrescentar linhas ao resumo.
+          chaves=$(grep -oE '^[a-z0-9_]{1,40}=' "$RUNNER_TEMP/resumo.kv" || true)
+          dup=$(printf '%s' "$chaves" | LC_ALL=C sort | uniq -d | wc -l)
+          j=$(jq -Rn -c --arg d "$dup" '[inputs | capture("^(?<k>[a-z0-9_]{1,40})=(?<v>[^\n]*)$")? | {(.k): .v}] | add // {}
+            | . + {n_chaves_duplicadas: $d} | if $d == "0" then . else . + {veredito_resumo: "BLOCKED"} end' \
+            < "$RUNNER_TEMP/resumo.kv")
+          echo "resumo=$j" >> "$GITHUB_OUTPUT"
+          [ "$dup" = 0 ] || { echo "resumo: BLOCKED ($dup chave(s) com mais de uma linha)"; exit 1; }
+
+  suite-completa:
+    name: suite-completa
+    needs: identidade
+    if: github.repository == 'joaomarcos-techia/Project_OS' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/qoro-qa/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      resumo: ${{ steps.resumo.outputs.resumo }}
+    steps:
+      - name: Checkout explícito do SHA do candidato, sem credencial persistida
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.identidade.outputs.sha_codigo }}
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Confere o checkout
+        env:
+          SHA_CODIGO: ${{ needs.identidade.outputs.sha_codigo }}
+        run: |
+          set -euo pipefail
+          touch "$RUNNER_TEMP/resumo.kv"
+          [ "$(git rev-parse HEAD)" = "$SHA_CODIGO" ] || { echo "checkout fora do SHA do manifesto"; exit 1; }
+          [ -z "$(git status --porcelain)" ] || { echo "árvore suja após o checkout"; exit 1; }
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSAO }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_MAJOR }}
+          package-manager-cache: false
+
+      - name: Versões, instalação congelada e commits lidos pelos harnesses (aquisição, com rede)
+        run: |
+          set -euo pipefail
+          [[ "$(node -v)" == "v$NODE_MAJOR."* ]] || { echo "Node fora da $NODE_MAJOR.x"; exit 1; }
+          [ "$(pnpm -v)" = "$PNPM_VERSAO" ] || { echo "pnpm diferente de $PNPM_VERSAO"; exit 1; }
+          { echo "node=$(node -v)"; echo "pnpm=$(pnpm -v)"; echo "postgres=$(pg_config --version | tr -cd '0-9.')"; } \
+            >> "$RUNNER_TEMP/resumo.kv"
+          pnpm install --frozen-lockfile
+          [ -z "$(git status --porcelain)" ] || { echo "instalação alterou arquivos rastreados"; exit 1; }
+          # As mesmas 4 referências que o ci.yml do candidato busca para os harnesses de banco (só leitura).
+          refs=(8c591c8f3d89b459a80c30bb36541eae1123861f 97e2c3067ad35ce487a426d966949f7391c37870
+            74823d649d8a9aa6f8842bf6cbfb9f953d0470f2 c6e91bf1991fcabe2f30aa67b20914e0ab625a64)
+          for r in "${refs[@]}"; do grep -q "$r" .github/workflows/ci.yml || { echo "ci.yml não lista $r"; exit 1; }; done
+          git fetch --no-tags --depth=1 origin "${refs[@]}"
+
+      - name: Execução sem saída externa (namespace só com loopback) e sentinela
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/sem-rede" <<'EOF'
+          #!/usr/bin/env bash
+          # sem-rede <cmd...>: roda como o usuário do runner num namespace de rede novo, só com loopback. Sem grupos
+          # suplementares e com o grupo nogroup (65534): o grupo docker dá acesso ao docker.sock, e o daemon tem rede.
+          # Sem as variáveis GITHUB_*/ACTIONS_*, que apontam para os arquivos de comando do runner (GITHUB_ENV etc.).
+          set -euo pipefail
+          tira=()
+          while IFS= read -r v; do case $v in GITHUB_* | ACTIONS_*) tira+=(-u "$v") ;; esac; done < <(compgen -e)
+          exec sudo -E env "${tira[@]}" "PATH=$PATH" "HOME=$HOME" "QA_UID=$(id -u)" "QA_GID=65534" \
+            unshare --net -- bash -c \
+            'ip link set lo up && exec setpriv --reuid="$QA_UID" --regid="$QA_GID" --clear-groups -- "$@"' sem-rede "$@"
+          EOF
+          cat > "$RUNNER_TEMP/gate" <<'EOF'
+          #!/usr/bin/env bash
+          # gate <nome> <sem-rede|com-rede> <cmd...>: mostra a saída sem aceitar comandos de workflow e grava rc_<nome>.
+          set -uo pipefail
+          nome=$1; modo=$2; shift 2
+          [[ $nome =~ ^[a-z0-9_]{1,30}$ ]] || { echo "gate: nome inválido"; exit 2; }
+          tok=$(openssl rand -hex 16); ini=$(date +%s)
+          echo "::group::gate $nome ($modo)"
+          echo "::stop-commands::$tok"
+          if [ "$modo" = sem-rede ]; then "$RUNNER_TEMP/sem-rede" "$@" 2>&1 | tee "$RUNNER_TEMP/gate-$nome.log"
+          else "$@" 2>&1 | tee "$RUNNER_TEMP/gate-$nome.log"; fi
+          rc=${PIPESTATUS[0]}
+          echo "::$tok::"
+          echo "::endgroup::"
+          echo "gate $nome: saída $rc em $(( $(date +%s) - ini )) s ($modo)"
+          { echo "rc_$nome=$rc"; echo "s_$nome=$(( $(date +%s) - ini ))"; } >> "$RUNNER_TEMP/resumo.kv"
+          exit 0
+          EOF
+          chmod +x "$RUNNER_TEMP/sem-rede" "$RUNNER_TEMP/gate"
+          mkdir -p "$RUNNER_TEMP/vazio"
+          "$RUNNER_TEMP/sem-rede" bash -c '
+            set -u
+            python3 -m http.server 18765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/vazio" > /dev/null 2>&1 &
+            p=$!; ok=0
+            for _ in 1 2 3 4 5 6 7 8 9 10; do
+              if curl -fsS -o /dev/null --max-time 2 http://127.0.0.1:18765/; then ok=1; break; fi; sleep 0.5
+            done
+            kill "$p"
+            [ "$ok" = 1 ] || { echo "sentinela: loopback NÃO funciona"; exit 1; }
+            for alvo in https://registry.npmjs.org/ http://1.1.1.1/; do
+              if curl -sS -o /dev/null --max-time 8 "$alvo" 2> /dev/null; then
+                echo "sentinela: saída externa NÃO bloqueada ($alvo)"; exit 1
+              fi
+            done
+            [ "$(id -u)" = "$QA_UID" ] || { echo "sentinela: usuário diferente do runner"; exit 1; }
+            [ "${NEXT_PUBLIC_SENTRY_DSN+x}" = x ] && [ -z "$NEXT_PUBLIC_SENTRY_DSN" ] || { echo "sentinela: DSN"; exit 1; }
+            [ -z "${NODE_ENV+x}" ] || { echo "sentinela: NODE_ENV herdado"; exit 1; }
+            [ "$(id -G)" = "$QA_GID" ] || { echo "sentinela: grupos além de $QA_GID"; exit 1; }
+            for s in /var/run/docker.sock /run/docker.sock /run/containerd/containerd.sock; do
+              if [ -e "$s" ] && { [ -r "$s" ] || [ -w "$s" ]; }; then echo "sentinela: socket acessível ($s)"; exit 1; fi
+            done
+            if curl -sS -o /dev/null --max-time 3 --unix-socket /var/run/docker.sock http://localhost/_ping 2> /dev/null; then
+              echo "sentinela: docker.sock respondeu"; exit 1
+            fi
+            if compgen -e | grep -qE "^(GITHUB|ACTIONS)_"; then echo "sentinela: GITHUB_*/ACTIONS_* no ambiente"; exit 1; fi
+            echo "sentinela: loopback ok; registry.npmjs.org e 1.1.1.1 recusados; usuário do runner sem grupos;"
+            echo "sentinela: sockets de contêiner inacessíveis; sem GITHUB_*/ACTIONS_*"'
+          echo "veredito_sentinela_rede=PASS" >> "$RUNNER_TEMP/resumo.kv"
+
+      - name: Suíte completa com cobertura e harnesses de banco, e isolamento entre clínicas (Postgres do runner)
+        run: |
+          set -euo pipefail
+          PG_BIN=$(pg_config --bindir)
+          "$RUNNER_TEMP/gate" vitest_cobertura_db sem-rede env "SECURITY_PG_BIN=$PG_BIN" \
+            pnpm vitest run --coverage -c vitest.coverage-db.config.ts
+          "$RUNNER_TEMP/gate" security_tenant sem-rede env "SECURITY_PG_BIN=$PG_BIN" pnpm security:tenant
+
+      - name: Resumo do job
+        id: resumo
+        if: always()
+        run: |
+          set -euo pipefail
+          touch "$RUNNER_TEMP/resumo.kv"
+          # Uma linha por chave: o código testado roda com o mesmo usuário e poderia acrescentar linhas ao resumo.
+          chaves=$(grep -oE '^[a-z0-9_]{1,40}=' "$RUNNER_TEMP/resumo.kv" || true)
+          dup=$(printf '%s' "$chaves" | LC_ALL=C sort | uniq -d | wc -l)
+          j=$(jq -Rn -c --arg d "$dup" '[inputs | capture("^(?<k>[a-z0-9_]{1,40})=(?<v>[^\n]*)$")? | {(.k): .v}] | add // {}
+            | . + {n_chaves_duplicadas: $d} | if $d == "0" then . else . + {veredito_resumo: "BLOCKED"} end' \
+            < "$RUNNER_TEMP/resumo.kv")
+          echo "resumo=$j" >> "$GITHUB_OUTPUT"
+          [ "$dup" = 0 ] || { echo "resumo: BLOCKED ($dup chave(s) com mais de uma linha)"; exit 1; }
+
+      - name: Veredito do job (os dois gates precisam de saída 0)
+        run: |
+          set -euo pipefail
+          kv="$RUNNER_TEMP/resumo.kv"
+          obtido=$({ grep -oE '^rc_[a-z0-9_]+=' "$kv" || true; } | sed 's/=$//' | LC_ALL=C sort)
+          [ "$obtido" = $'rc_security_tenant\nrc_vitest_cobertura_db' ] \
+            || { echo "suite-completa: BLOCKED (gate ausente, extra ou com mais de uma linha)"; exit 1; }
+          if grep -E '^rc_' "$kv" | grep -vE '=0$'; then echo "suite-completa: FAIL"; exit 1; fi
+          echo "suite-completa: PASS"
+
+  relatorio:
+    name: relatorio
+    needs: [identidade, estatica, focal, build, suite-completa]
+    if: always() && github.repository == 'joaomarcos-techia/Project_OS' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/qoro-qa/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Resumo sanitizado (lista permitida), com teste do filtro por marcador fictício
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/relatorio-out"
+          mkdir "$OUT"
+          # Só chaves conhecidas, com valor no formato do seu tipo; o resto é descartado e contado.
+          cat > "$RUNNER_TEMP/filtro.jq" <<'EOF'
+          def tipo($k):
+            if ($k | test("^(rc|n|s)_")) then "int"
+            elif ($k | test("^sha256_")) then "hex64"
+            elif ($k | test("^sha_")) then "hex40"
+            elif ($k | test("^veredito_")) then "veredito"
+            elif ($k | IN("image_os", "image_version", "node", "pnpm", "postgres")) then "tok"
+            else null end;
+          def ok($t):
+            if $t == "int" then test("^[0-9]{1,10}$")
+            elif $t == "hex64" then test("^[0-9a-f]{64}$")
+            elif $t == "hex40" then test("^[0-9a-f]{40}$")
+            elif $t == "veredito" then IN("PASS", "FAIL", "BLOCKED")
+            elif $t == "tok" then test("^[A-Za-z0-9.+-]{1,40}$")
+            else false end;
+          def limpa:
+            if type == "object" then
+              with_entries(.key as $k | select(($k | test("^[a-z0-9_]{1,40}$")) and tipo($k) != null
+                and (.value | type == "string") and (.value | ok(tipo($k)))))
+            else {} end;
+          ["identidade", "estatica", "focal", "build", "suite-completa"] as $jobs
+          | . as $n
+          | reduce $jobs[] as $j ({};
+              ($n[$j] // {}) as $x
+              | ((($x.outputs // {}).resumo // "{}") | (try fromjson catch {})) as $bruto
+              | ($bruto | limpa) as $dados
+              | .[$j] = {
+                  resultado: (($x.result // "ausente") | if IN("success", "failure", "cancelled", "skipped")
+                    then . else "desconhecido" end),
+                  dados: $dados,
+                  descartados: (if ($bruto | type) == "object" then ($bruto | length) - ($dados | length) else 0 end)
+                })
+          EOF
+          # Teste do filtro: marcador fictício em chave desconhecida, em tipo errado, em nome de chave, em resultado,
+          # em resumo que não é JSON e em job não listado. Se escapar, nada sobe.
+          MARCADOR="QA_MARCADOR_FICTICIO_9e1d"
+          jq -n --arg m "$MARCADOR" '{
+              identidade: {result: $m, outputs: {resumo: ({token: $m, sha_codigo: $m, rc_x: $m, n_ok: "3"} | tojson)}},
+              estatica: {result: "success", outputs: {resumo: ("{\"" + $m + "\":\"1\"}")}},
+              focal: {result: "failure", outputs: {resumo: ("nao-json " + $m)}},
+              build: {result: "success", outputs: {resumo: ({sha256_x: $m, veredito_build: $m} | tojson)}},
+              ($m): {result: "success", outputs: {resumo: "{}"}}
+            }' | jq -f "$RUNNER_TEMP/filtro.jq" > "$RUNNER_TEMP/teste-filtro.json"
+          if grep -q "$MARCADOR" "$RUNNER_TEMP/teste-filtro.json"; then echo "filtro deixou passar o marcador"; exit 1; fi
+          jq -e '.identidade.dados == {n_ok: "3"} and .identidade.resultado == "desconhecido"
+            and .identidade.descartados == 3' "$RUNNER_TEMP/teste-filtro.json" > /dev/null \
+            || { echo "filtro não se comportou como esperado no teste"; exit 1; }
+          echo "filtro: marcador fictício barrado em todos os campos"
+          # Dados reais.
+          printf '%s' "$NEEDS_JSON" | jq -f "$RUNNER_TEMP/filtro.jq" > "$RUNNER_TEMP/jobs.json"
+          veredito=$(jq -r '
+            [.[].resultado] as $r
+            | if all($r[]; . == "success") then "PASS"
+              elif any($r[]; . == "failure") then "FAIL"
+              else "BLOCKED" end' "$RUNNER_TEMP/jobs.json")
+          [[ $GITHUB_RUN_ID =~ ^[0-9]{1,20}$ && $GITHUB_RUN_ATTEMPT =~ ^[0-9]{1,5}$ && $GITHUB_SHA =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "metadados do run fora do formato"; exit 1; }
+          jq -n --slurpfile jobs "$RUNNER_TEMP/jobs.json" --arg v "$veredito" --arg run "$GITHUB_RUN_ID" \
+            --arg att "$GITHUB_RUN_ATTEMPT" --arg q "$GITHUB_SHA" \
+            '{formato: 1, veredito: $v, run_id: $run, run_attempt: $att, sha_q: $q, jobs: $jobs[0]}' > "$OUT/resumo.json"
+          {
+            echo "## qa-candidato · veredito $veredito"
+            echo
+            echo "Q \`$GITHUB_SHA\` · run $GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT"
+            echo
+            echo "| job | resultado | chaves | descartadas |"
+            echo "| --- | --- | --- | --- |"
+            jq -r 'to_entries[] | "| \(.key) | \(.value.resultado) | \(.value.dados | length) | \(.value.descartados) |"' \
+              "$RUNNER_TEMP/jobs.json"
+            echo
+            echo "Cancelado, pulado ou com falha nunca conta como PASS."
+          } > "$OUT/resumo.md"
+          # Varredura final, sem eco: marcador e formatos comuns de segredo.
+          if grep -rqE "$MARCADOR|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|sk-[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{20,}|-----BEGIN|sb_secret_|postgres(ql)?://|https?://" "$OUT"; then
+            echo "varredura: padrão proibido no relatório; nada sobe"; exit 1
+          fi
+          [ "$(du -sb "$OUT" | cut -f1)" -lt 65536 ] || { echo "relatório grande demais"; exit 1; }
+          (cd "$OUT" && sha256sum resumo.json resumo.md > SHA256SUMS)
+          cat "$OUT/resumo.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "VEREDITO=$veredito" >> "$GITHUB_ENV"
+          echo "relatório: veredito $veredito"
+
+      - name: Sobe só a lista permitida (retenção de 7 dias)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qa-relatorio-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/relatorio-out/
+          retention-days: 7
+          if-no-files-found: error
+          include-hidden-files: false
+
+      - name: Veredito do run (só PASS com os 5 jobs em success)
+        run: |
+          set -euo pipefail
+          [ "${VEREDITO:-}" = PASS ] || { echo "veredito ${VEREDITO:-ausente}"; exit 1; }
+          echo "veredito PASS"
