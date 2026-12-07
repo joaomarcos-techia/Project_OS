@@ -10,6 +10,7 @@
 #   (sem docker.sock) e sem GITHUB_*/ACTIONS_*, com sentinela. Cada chave do resumo tem uma única linha.
 #   Exceção: o build oficial roda com rede, porque next/font/google (src/app/layout.tsx) baixa as fontes no build.
 #   Exceção 2: o job e2e roda com rede e docker (pilha Supabase local da CLI e Chromium), sem secrets nem environment.
+#   CI-AUT: imagens da pilha por digest, rate limit real (Redis local) e app no papel de runtime (qoro_runtime).
 # - Valores do manifesto só entram como dados (arquivo/variável), nunca interpolados em script.
 # - Cancelado, pulado ou com falha nunca vira PASS; o relatório só sobe uma lista permitida, com retenção de 7 dias.
 name: qa-candidato
@@ -548,6 +549,12 @@ jobs:
             | [.testResults[] | (.name | rel) as $a | (.assertionResults // [])[]
                 | {k: ($a + "\t" + nome), status, msgs: (.failureMessages // [])}] as $t
             | [$t[] | select(.status == "failed")] as $falhas
+            # Uma só definição de "tipo errado" para a contagem e para a lista (antes a lista ecoava todas as esperadas).
+            | [$falhas[] | select($esp[.k] != null) | select(
+                (.msgs | length) != 1
+                or ($esp[.k] == "assercao" and (.msgs[0] | test("^AssertionError: ") | not))
+                or ($esp[.k] == "funcao_ausente"
+                  and (($c.ausentes_no_pai | length) == 0 or (.msgs[0] | test($re_ausente) | not))))] as $errados
             | {
                 arquivos_ok: (([.testResults[].name | rel] | sort) == ($c.testes_sobrepostos | sort)),
                 n_msg_arquivo: ([.testResults[] | select((.message // "") != "")] | length),
@@ -557,13 +564,9 @@ jobs:
                 n_nao_executados: ([$t[] | select(.status != "passed" and .status != "failed")] | length),
                 n_inesperadas: ([$falhas[] | select($esp[.k] == null)] | length),
                 n_esperadas_que_passaram: ([$esp | keys[] | . as $k | select(any($falhas[]; .k == $k) | not)] | length),
-                n_tipo_errado: ([$falhas[] | select($esp[.k] != null) | select(
-                  (.msgs | length) != 1
-                  or ($esp[.k] == "assercao" and (.msgs[0] | test("^AssertionError: ") | not))
-                  or ($esp[.k] == "funcao_ausente"
-                    and (($c.ausentes_no_pai | length) == 0 or (.msgs[0] | test($re_ausente) | not))))] | length),
+                n_tipo_errado: ($errados | length),
                 inesperadas: [$falhas[] | select($esp[.k] == null) | .k],
-                tipo_errado: [$falhas[] | select($esp[.k] != null) | .k]
+                tipo_errado: [$errados[].k]
               }' "$J" > "$RUNNER_TEMP/controle-resumo.json"
           jq . "$RUNNER_TEMP/controle-resumo.json"
           jq -r 'to_entries[] | select(.key | startswith("n_")) | "\(.key)_controle=\(.value)"' \
@@ -862,9 +865,23 @@ jobs:
   # EVOL01-E2E-01 · e2e de navegador sem secrets, sem vars e sem environment. Pilha Supabase local da CLI (Postgres,
   # GoTrue e gateway em contêineres efêmeros deste runner), migrations do zero, seed sintético criado aqui, build
   # oficial e `next start` em localhost. Chaves da pilha: as locais da CLI; chaves do app: aleatórias por run.
-  # Duas pernas: "normal" (tudo verde; só os 2 pulos do Turnstile declarados abaixo) e "controle" (a página
-  # /configuracoes quebrada de propósito; só o teste que a cobre pode e deve falhar). Exceção registrada: este job
-  # roda com rede e com docker (a pilha e o Chromium vêm de fora); do repositório, só lê o SHA do candidato.
+  # Duas pernas: "normal" (tudo verde, sem pulo) e "controle" (defeitos de propósito; só os testes e as travas que os
+  # cobrem podem e devem falhar). Exceção registrada: este job roda com rede e com docker (a pilha e o Chromium vêm
+  # de fora); do repositório, só lê o SHA do candidato.
+  # CI-AUT (EVOL01-FOR-CIAUT-01), só nesta pilha descartável:
+  # - Imagens por digest: cada imagem é baixada pelo digest e recebe a tag que a CLI procura no cache local (a CLI
+  #   só puxa o que não acha). A trava T4 confere que todo contêiner da pilha roda uma imagem fixada.
+  # - Rate limit real: Redis local (imagem fixada) atrás do adaptador REST do próprio repositório
+  #   (scripts/security/abacatepay-operational-infra.ts, o mesmo do billing-pilot). O login usa o caminho Upstash, não o
+  #   degradado. Trava T1: chaves rl:login no Redis, comandos sem rejeição e nenhum auth.ratelimit.degraded no servidor.
+  # - Papel de runtime: o pool `db` do app conecta por DATABASE_URL_RUNTIME como qoro_runtime (LOGIN, NOBYPASSRLS,
+  #   membro de authenticated), como em produção; dbAdmin e dbWorker seguem em DATABASE_URL por desenho
+  #   (src/lib/db/index.ts). Trava T2: identidade do pool, sessões qoro_runtime vistas no e2e e escrita proibida
+  #   recusada com 42501.
+  # - Turnstile: chaves de teste públicas da Cloudflare (sempre passam), sem nenhuma chave real; os 2 testes deixam de
+  #   ser pulados. A rede da Cloudflare entra como dependência só destes 2 testes.
+  # Perna "controle" = o pai sem a correção (sem Redis e com o app como postgres) + 4 defeitos: /configuracoes lança
+  # erro; site key de teste que sempre bloqueia; secret do Turnstile no HTML; kong com imagem fora do digest.
   e2e:
     name: e2e (${{ matrix.modo }})
     needs: identidade
@@ -882,12 +899,24 @@ jobs:
       SUPABASE_CLI: 'supabase@2.122.0'
       # Os 3 specs do escopo mínimo; a CI-AUT acrescenta os dela aqui.
       E2E_SPECS: 'e2e/login-and-navigation.spec.ts e2e/documentation-usage.spec.ts e2e/public-surface.spec.ts'
-      # Únicos pulos aceitos: dependem das chaves do Turnstile (Cloudflare, fora do runner). Qualquer outro pulo reprova.
-      E2E_PULOS_PERMITIDOS: |-
+      # Nenhum pulo é aceito: o Turnstile roda com as chaves de teste da Cloudflare.
+      E2E_PULOS_PERMITIDOS: ''
+      # Perna "controle": os únicos testes que podem (e devem) falhar, um por defeito de navegador injetado.
+      E2E_FALHAS_CONTROLE: |-
+        login-and-navigation.spec.ts › navegação autenticada › links principais levam aos módulos sem erro de renderização
         public-surface.spec.ts › cabeçalhos de segurança da página pública › a secret do Turnstile NUNCA chega ao navegador
         public-surface.spec.ts › integridade estrutural do formulário de login › o desafio resolve e entrega token — não fica preso em "loading"
-      # Perna "controle": o único teste que pode (e deve) falhar.
-      E2E_FALHA_CONTROLE: 'login-and-navigation.spec.ts › navegação autenticada › links principais levam aos módulos sem erro de renderização'
+      # Imagens da pilha por digest (índice multiarquitetura). Formato: <ref que a CLI procura> <digest>.
+      # As 4 primeiras são as da supabase@2.122.0 (Dockerfile de serviços da CLI) para db, auth, kong e rest; a última é
+      # o Redis do adaptador REST. Atualizar a CLI exige atualizar esta lista.
+      E2E_IMAGENS: |-
+        public.ecr.aws/supabase/postgres:17.11.0.006 sha256:c141fd17ac6a76c4323e90b3aee8ff1a23d2e89e547c2b963cfadc309c079cc2
+        public.ecr.aws/supabase/gotrue:v2.197.0 sha256:1736a63078f5922b198c4cbe50f80ab9a2d3b54fe8b7b6cfb2e9dc5dbbc12c6b
+        public.ecr.aws/supabase/kong:2.8.1 sha256:1b53405d8680a09d6f44494b7990bf7da2ea43f84a258c59717d4539abf09f6d
+        public.ecr.aws/supabase/postgrest:v16.5 sha256:1347d7552b88f17832912c06afbf7c43209af6eeeb60834b04aae12c9bd9d5cc
+        redis:7.4-alpine sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+      # Travas da CI-AUT que a perna "controle" precisa reprovar (o pai sem a correção e o kong fora do digest).
+      E2E_TRAVAS_CONTROLE: 'T1 T2 T4'
     steps:
       - name: Checkout explícito do SHA do candidato, sem credencial persistida
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -932,7 +961,7 @@ jobs:
           pnpm exec playwright install --with-deps chromium
           echo "node=$(node -v) pnpm=$(pnpm -v) playwright=$(pnpm exec playwright --version | tr -cd '0-9.')"
 
-      - name: Controle negativo — quebra /configuracoes de propósito (só na perna controle)
+      - name: Controle negativo — quebra /configuracoes e vaza a secret do Turnstile no HTML (só na perna controle)
         if: matrix.modo == 'controle'
         run: |
           set -euo pipefail
@@ -940,9 +969,14 @@ jobs:
           ancora='export default async function ConfiguracoesPage() {'
           [ "$(grep -cxF "$ancora" "$f")" = 1 ] || { echo "controle: âncora ausente ou repetida em $f"; exit 1; }
           sed -i "s/^export default async function ConfiguracoesPage() {\$/&\n  if (Date.now() > 0) throw new Error('controle negativo do e2e');/" "$f"
-          [ "$(git diff --numstat)" = "$(printf '1\t0\t%s' "$f")" ] || { echo "controle: diff diferente de 1 linha em $f"; exit 1; }
+          # Vazamento simulado: a secret (a de teste da Cloudflare, nunca uma real) renderizada no <head> do layout raiz.
+          l='src/app/layout.tsx'
+          [ "$(grep -cxF '      <head>' "$l")" = 1 ] || { echo "controle: âncora <head> ausente ou repetida em $l"; exit 1; }
+          sed -i 's|^      <head>$|&\n        <meta name="qoro-controle" content={process.env.TURNSTILE_SECRET_KEY} />|' "$l"
+          [ "$(git diff --numstat | LC_ALL=C sort)" = "$(printf '1\t0\t%s\n1\t0\t%s' "$f" "$l" | LC_ALL=C sort)" ] \
+            || { echo "controle: diff diferente de 1 linha em $f e 1 linha em $l"; exit 1; }
           git diff
-          echo "controle: /configuracoes lança erro no servidor; só o teste que a cobre pode falhar"
+          echo "controle: /configuracoes lança erro no servidor e a secret do Turnstile vai ao <head>"
 
       - name: Pilha Supabase local (Postgres + GoTrue + gateway), TLS, migrations do zero e seed sintético
         run: |
@@ -992,6 +1026,29 @@ jobs:
           enabled = true
           uri = "pg-functions://postgres/public/custom_access_token_hook"
           EOF
+          # CI-AUT item 4: imagens por digest. Antes de baixar, guarda as imagens que o runner já tinha; depois, cada
+          # imagem vem pelo digest fixado e recebe a tag que a CLI (ou o docker run do adaptador Redis) procura no cache.
+          docker images -q --no-trunc | LC_ALL=C sort -u > "$D/imagens-antes.txt"
+          : > "$D/imagens.tsv"
+          while read -r ref digest; do
+            [ -n "$ref" ] || continue
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "digest fora do formato para $ref"; exit 1; }
+            repo="${ref%:*}"
+            docker pull -q "$repo@$digest" > /dev/null
+            docker tag "$repo@$digest" "$ref"
+            id=$(docker image inspect --format '{{.Id}}' "$repo@$digest")
+            printf '%s\t%s\t%s\n' "$ref" "$digest" "$id" >> "$D/imagens.tsv"
+          done <<< "$E2E_IMAGENS"
+          [ "$(wc -l < "$D/imagens.tsv")" = 5 ] || { echo "lista de imagens fixadas incompleta"; exit 1; }
+          if [ "$MODO" = controle ]; then
+            # Defeito T4: a tag que a CLI procura passa a apontar para outra imagem (mesmo kong + um rótulo).
+            k='public.ecr.aws/supabase/kong:2.8.1'
+            kd=$(awk -F'\t' -v r="$k" '$1 == r {print $2}' "$D/imagens.tsv")
+            printf 'FROM public.ecr.aws/supabase/kong@%s\nLABEL qoro.controle="fora-do-digest"\n' "$kd" \
+              | docker build -q -t "$k" - > /dev/null
+            echo "controle: $k agora aponta para uma imagem fora do digest fixado"
+          fi
+          cut -f1,2 "$D/imagens.tsv"
           if ! npx --yes "$SUPABASE_CLI" start --workdir "$D/stack" \
             --exclude studio,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,supavisor,postgres-meta,mailpit \
             > "$D/start.log" 2>&1; then
@@ -1030,14 +1087,16 @@ jobs:
 
           # Mesma preparação do harness local (scripts/security/signup-local-backend.ts): função gerenciada ausente na
           # CLI e o papel de runtime; depois todas as migrations, em ordem, do zero.
-          psql -v ON_ERROR_STOP=1 -qAt > /dev/null <<'SQL'
+          # CI-AUT item 2: o papel de runtime é de LOGIN, como em produção (0071: "db runtime → login qoro_runtime,
+          # NOBYPASSRLS"), com senha aleatória deste run. Criado antes das migrations, que o configuram (0071, 0097).
+          RT_SENHA=$(openssl rand -hex 24)
+          echo "::add-mask::$RT_SENHA"
+          [ -z "$(psql -qAtc "SELECT 1 FROM pg_roles WHERE rolname = 'qoro_runtime'")" ] \
+            || { echo "qoro_runtime já existe num banco que devia ser novo"; exit 1; }
+          psql -v ON_ERROR_STOP=1 -qAt -v rt_senha="$RT_SENHA" > /dev/null <<'SQL'
           CREATE OR REPLACE FUNCTION public.rls_auto_enable() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN RETURN; END $$;
-          DO $$ BEGIN
-            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'qoro_runtime') THEN
-              CREATE ROLE qoro_runtime NOLOGIN NOBYPASSRLS;
-              GRANT authenticated TO qoro_runtime;
-            END IF;
-          END $$;
+          CREATE ROLE qoro_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'rt_senha';
+          GRANT authenticated TO qoro_runtime;
           SQL
           [ -z "$(psql -qAtc "SELECT to_regclass('public.clinics')")" ] || { echo "banco não está vazio"; exit 1; }
           n=0
@@ -1092,8 +1151,16 @@ jobs:
           rm -f "$D/token.json" "$D/user.json"
 
           # Ambiente do app (só loopback). Nada de secrets/vars do GitHub: chaves locais da CLI e segredos aleatórios.
+          # Turnstile: chaves de TESTE públicas da Cloudflare (sempre passa). Na perna controle, a site key de teste que
+          # sempre bloqueia. O pool runtime vai para qoro_runtime só na perna normal (a controle é o pai sem a correção).
+          if [ "$MODO" = normal ]; then TS_SITE='1x00000000000000000000AA'; else TS_SITE='2x00000000000000000000AB'; fi
           {
             echo "DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55452/postgres"
+            if [ "$MODO" = normal ]; then
+              echo "DATABASE_URL_RUNTIME=postgresql://qoro_runtime:$RT_SENHA@127.0.0.1:55452/postgres"
+            fi
+            echo "NEXT_PUBLIC_TURNSTILE_SITE_KEY=$TS_SITE"
+            echo "TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA"
             echo "NEXT_PUBLIC_SUPABASE_URL=$API"
             echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$ANON"
             echo "SUPABASE_SERVICE_ROLE_KEY=$SRK"
@@ -1106,7 +1173,10 @@ jobs:
             echo "NEXT_PUBLIC_SENTRY_DSN="
             echo "NEXT_TELEMETRY_DISABLED=1"
           } > "$D/app.env"
-          { echo "E2E_USER_EMAIL=$EMAIL"; echo "E2E_USER_PASSWORD=$SENHA"; } > "$D/user.env"
+          {
+            echo "E2E_USER_EMAIL=$EMAIL"; echo "E2E_USER_PASSWORD=$SENHA"
+            echo "NEXT_PUBLIC_TURNSTILE_SITE_KEY=$TS_SITE"; echo "TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA"
+          } > "$D/user.env"
           echo "pilha: API 127.0.0.1:55451, Postgres 127.0.0.1:55452 com TLS; $n migrations do zero; seed sintético pronto"
 
       - name: Build oficial com o ambiente local (o mesmo next build --webpack do script build)
@@ -1129,15 +1199,64 @@ jobs:
           echo "::$tok::"
           [ "$rc" = 0 ] || { echo "build do e2e: FAIL (saída $rc)"; exit 1; }
 
-      - name: Servidor (next start em localhost) e Playwright nos specs do escopo
+      - name: Servidor (next start em localhost), Redis do rate limit e Playwright nos specs do escopo
         run: |
           set -euo pipefail
           D="$RUNNER_TEMP/e2e"
           mapfile -t APP_ENV < "$D/app.env"
           mapfile -t USER_ENV < "$D/user.env"
-          env -i "PATH=$PATH" "HOME=$HOME" "${APP_ENV[@]}" NODE_ENV=production \
+          # CI-AUT item 1: Redis real (imagem fixada, porta só em loopback) atrás do adaptador REST do repositório, o
+          # mesmo do billing-pilot (aceita só EVAL/EVALSHA, com token aleatório). Vive até a desmontagem.
+          cat > "$D/redis-keeper.mts" <<'EOF'
+          import { writeFileSync } from 'node:fs';
+          import { pathToFileURL } from 'node:url';
+          const [infra, envOut, statsOut] = process.argv.slice(2);
+          const { startOperationalRedis } = await import(pathToFileURL(infra).href);
+          const redis = await startOperationalRedis({ rateLimitScripts: true });
+          const stats = () => writeFileSync(statsOut, JSON.stringify(redis.stats()) + '\n');
+          stats();
+          writeFileSync(envOut, `UPSTASH_REDIS_REST_URL=${redis.url}\nUPSTASH_REDIS_REST_TOKEN=${redis.token}\n`, { mode: 0o600 });
+          const timer = setInterval(stats, 1000);
+          let parando = false;
+          const parar = async () => {
+            if (parando) return;
+            parando = true;
+            clearInterval(timer);
+            stats();
+            await redis.stop();
+            process.exit(0);
+          };
+          process.on('SIGTERM', parar);
+          process.on('SIGINT', parar);
+          EOF
+          REDIS_ENV=()
+          if [ "$MODO" = normal ]; then
+            (umask 077; exec node --import tsx "$D/redis-keeper.mts" "$GITHUB_WORKSPACE/scripts/security/abacatepay-operational-infra.ts" \
+              "$D/redis.env" "$D/redis-stats.json" > "$D/redis-keeper.log" 2>&1) &
+            echo $! > "$D/redis-keeper.pid"
+            for _ in $(seq 1 60); do [ -s "$D/redis.env" ] && break; sleep 1; done
+            [ "$(grep -c '^UPSTASH_REDIS_REST_' "$D/redis.env" 2> /dev/null)" = 2 ] \
+              || { echo "Redis local não subiu"; grep -viE 'token|key|secret' "$D/redis-keeper.log" | tail -n 20 || true; exit 1; }
+            mapfile -t REDIS_ENV < "$D/redis.env"
+            echo "rate limit: Redis local em loopback pelo adaptador REST do repositório (caminho Upstash do login)"
+          else
+            echo "controle: sem Redis, o login roda degradado como no pai sem a correção"
+          fi
+          env -i "PATH=$PATH" "HOME=$HOME" "${APP_ENV[@]}" "${REDIS_ENV[@]}" NODE_ENV=production \
             node node_modules/next/dist/bin/next start --hostname localhost --port 3000 > "$D/server.log" 2>&1 &
           echo $! > "$D/server.pid"
+          # CI-AUT item 2: amostra os papéis das sessões do banco enquanto o e2e roda (prova de que o app usa o papel).
+          export PGHOST=127.0.0.1 PGPORT=55452 PGUSER=postgres PGPASSWORD=postgres PGDATABASE=postgres
+          export PGSSLMODE=verify-full PGSSLROOTCERT="$D/tls.crt" PGAPPNAME=qoro-e2e-amostra
+          : > "$D/sessoes.txt"
+          (
+            while [ ! -e "$D/amostra.parar" ]; do
+              psql -qAtc "SELECT DISTINCT usename FROM pg_stat_activity WHERE backend_type = 'client backend'
+                AND usename IS NOT NULL AND application_name <> 'qoro-e2e-amostra'" >> "$D/sessoes.txt" 2> /dev/null || true
+              sleep 2
+            done
+          ) &
+          amostra=$!
           ok=0
           for _ in $(seq 1 60); do
             if curl -fsS -o /dev/null --max-time 3 http://localhost:3000/login; then ok=1; break; fi
@@ -1161,13 +1280,15 @@ jobs:
           set -e
           echo "::$tok::"
           echo "$rc" > "$D/playwright.rc"
+          touch "$D/amostra.parar"
+          wait "$amostra" || true
           if [ "$rc" != 0 ]; then
             echo "servidor (últimas linhas, sem chaves):"
-            tail -n 60 "$D/server.log" | grep -viE 'key|secret|password|senha|eyJ' || true
+            tail -n 60 "$D/server.log" | grep -viE 'key|secret|password|senha|eyJ|token|postgres(ql)?://' || true
           fi
           kill "$(cat "$D/server.pid")" 2> /dev/null || true
 
-      - name: Veredito do e2e (normal = tudo verde; controle = só o teste declarado falha)
+      - name: Veredito do e2e (normal = tudo verde; controle = só os testes declarados falham)
         run: |
           set -euo pipefail
           D="$RUNNER_TEMP/e2e"
@@ -1175,13 +1296,15 @@ jobs:
           [ -s "$J" ] || { echo "e2e: BLOCKED (sem relatório JSON do Playwright)"; exit 1; }
           rc=$(cat "$D/playwright.rc")
           printf '%s\n' "$E2E_PULOS_PERMITIDOS" > "$D/pulos-permitidos.txt"
-          jq -c --rawfile pulos "$D/pulos-permitidos.txt" --arg falha "$E2E_FALHA_CONTROLE" '
+          printf '%s\n' "$E2E_FALHAS_CONTROLE" > "$D/falhas-controle.txt"
+          jq -c --rawfile pulos "$D/pulos-permitidos.txt" --rawfile falhas_decl "$D/falhas-controle.txt" '
             def percorre($pre):
               ((.specs // [])[] | {titulo: (($pre + [.title]) | join(" › ")), arquivo: (.file | sub("^.*/"; "")),
                 status: ((.tests // [])[0].status // "ausente")}),
               ((.suites // [])[] | percorre($pre + [.title]));
             [.suites[] | percorre([.title | sub("^.*/"; "")])] as $t
             | ($pulos | split("\n") | map(select(length > 0))) as $p
+            | ($falhas_decl | split("\n") | map(select(length > 0))) as $f
             | [$t[] | select(.status == "skipped") | .titulo] as $pulados
             | {
                 n_total: ($t | length),
@@ -1194,7 +1317,8 @@ jobs:
                 falhas: [$t[] | select(.status == "unexpected") | .titulo],
                 pulos_nao_permitidos: [$pulados[] | select(IN($p[]) | not)],
                 pulos_permitidos_ausentes: [$p[] | select(IN($pulados[]) | not)],
-                controle_ok: ([$t[] | select(.status == "unexpected") | .titulo] == [$falha]),
+                n_falhas_declaradas: ($f | length),
+                controle_ok: (($f | length) > 0 and ([$t[] | select(.status == "unexpected") | .titulo] | sort) == ($f | sort)),
                 testes: [$t[] | "\(.status)\t\(.titulo)"]
               }' "$J" > "$D/veredito.json"
           jq -r '.testes[]' "$D/veredito.json"
@@ -1209,12 +1333,89 @@ jobs:
               echo "e2e (normal): FAIL (saída $rc; falha, flaky, pulo não declarado ou spec ausente)"; exit 1
             fi
           else
-            if [ "$rc" != 0 ] && jq -e --argjson esperado "$esperado" "$base and .n_unexpected == 1 and .controle_ok" \
-                "$D/veredito.json" > /dev/null; then
-              echo "e2e (controle): PASS (a rota quebrada reprovou só: $E2E_FALHA_CONTROLE)"
+            if [ "$rc" != 0 ] && jq -e --argjson esperado "$esperado" \
+                "$base and .n_unexpected == .n_falhas_declaradas and .controle_ok" "$D/veredito.json" > /dev/null; then
+              echo "e2e (controle): PASS (os defeitos reprovaram exatamente os $(jq .n_falhas_declaradas "$D/veredito.json") testes declarados)"
             else
-              echo "e2e (controle): FAIL (a quebra de /configuracoes não reprovou exatamente o teste declarado)"; exit 1
+              echo "e2e (controle): FAIL (os defeitos não reprovaram exatamente os testes declarados)"; exit 1
             fi
+          fi
+
+      - name: Travas da CI-AUT (T1 rate limit real, T2 papel de runtime, T4 imagens por digest)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/e2e"
+          [ -s "$D/imagens.tsv" ] && [ -s "$D/app.env" ] && [ -s "$D/server.log" ] \
+            || { echo "travas: BLOCKED (pilha ou servidor não chegaram a subir)"; exit 1; }
+          : > "$D/travas.tsv"
+          reprova() { printf '%s\t%s\n' "$1" "$2" >> "$D/travas.tsv"; echo "trava $1: FAIL ($2)"; }
+          export PGHOST=127.0.0.1 PGPORT=55452 PGDATABASE=postgres PGSSLMODE=verify-full PGSSLROOTCERT="$D/tls.crt"
+
+          # T1 — o login usou o rate limit real: chaves rl:login no Redis, adaptador sem rejeição, nenhuma degradação.
+          if ! { [ -s "$D/redis-stats.json" ] && jq -e '.commands > 0 and .rejected == 0' "$D/redis-stats.json" > /dev/null; }; then
+            reprova T1 "adaptador Redis ausente, sem comandos ou com rejeição"
+          fi
+          redis_ct=$(docker ps -q --filter label=qoro.synthetic=billing-operational | head -n 1)
+          n_chaves=0
+          if [ -n "$redis_ct" ]; then
+            n_chaves=$(docker exec "$redis_ct" redis-cli --scan --pattern '*:rl:login:*' | wc -l)
+          fi
+          [ "$n_chaves" -ge 2 ] || reprova T1 "$n_chaves chave(s) rl:login no Redis (esperado ao menos ip e e-mail)"
+          n_degr=$(grep -c 'auth.ratelimit.degraded' "$D/server.log" || true)
+          [ "$n_degr" = 0 ] || reprova T1 "o servidor registrou auth.ratelimit.degraded $n_degr vez(es)"
+          grep -q '^T1' "$D/travas.tsv" || echo "trava T1: PASS ($n_chaves chave(s) rl:login no Redis, 0 degradação)"
+
+          # T2 — o pool runtime do app (mesma regra de src/lib/db/index.ts: DATABASE_URL_RUNTIME ?? DATABASE_URL) é
+          # qoro_runtime sem privilégio elevado, foi usado no e2e e não consegue uma escrita fora da permissão.
+          rt_url=$(sed -n 's/^DATABASE_URL_RUNTIME=//p' "$D/app.env")
+          [ -n "$rt_url" ] || rt_url=$(sed -n 's/^DATABASE_URL=//p' "$D/app.env")
+          ident=$(psql "$rt_url" -qAt -F ' ' -c "SELECT current_user, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb
+            FROM pg_roles WHERE rolname = current_user" 2> /dev/null || echo 'sem conexão')
+          [ "$ident" = 'qoro_runtime f f f f' ] \
+            || reprova T2 "o pool runtime autentica como '$ident' (esperado: qoro_runtime f f f f)"
+          grep -qx 'qoro_runtime' "$D/sessoes.txt" || reprova T2 "nenhuma sessão qoro_runtime vista durante o e2e"
+          set +e
+          psql "$rt_url" -v ON_ERROR_STOP=1 -qAt > /dev/null 2> "$D/sonda.err" <<'SQL'
+          \set VERBOSITY verbose
+          BEGIN;
+          INSERT INTO public.clinics (slug, nome, status) VALUES ('e2e-sonda-proibida', 'Sonda CI-AUT', 'active');
+          ROLLBACK;
+          SQL
+          rc=$?
+          set -e
+          motivo=$(grep -m1 -oE 'ERROR: +[0-9A-Z]{5}: .{0,120}' "$D/sonda.err" || true)
+          if [ "$rc" = 0 ]; then
+            reprova T2 "a escrita proibida (INSERT em clinics sem contexto de tenant) foi aceita"
+          elif ! grep -qE '^ERROR: +42501:' <<< "$motivo"; then
+            reprova T2 "a escrita proibida falhou por outro motivo: ${motivo:-saída $rc}"
+          fi
+          grep -q '^T2' "$D/travas.tsv" || echo "trava T2: PASS (qoro_runtime f f f f; sessões no e2e; escrita recusada: $motivo)"
+
+          # T4 — todo contêiner da pilha (e o Redis) roda uma imagem fixada, e nenhuma imagem fora da lista foi baixada.
+          ids=$(cut -f3 "$D/imagens.tsv" | LC_ALL=C sort -u)
+          n_pilha=$(docker ps -q --filter label=com.supabase.cli.project=qoro-e2e-ci | wc -l)
+          [ "$n_pilha" -ge 4 ] || reprova T4 "$n_pilha contêiner(es) da pilha em execução (esperado: db, auth, kong, rest)"
+          while read -r c; do
+            [ -n "$c" ] || continue
+            img=$(docker inspect --format '{{.Image}}' "$c")
+            grep -qxF "$img" <<< "$ids" \
+              || reprova T4 "contêiner fora do digest fixado: $(docker inspect --format '{{.Name}} {{.Config.Image}}' "$c")"
+          done < <(docker ps -q --filter label=com.supabase.cli.project=qoro-e2e-ci
+                   docker ps -q --filter label=qoro.synthetic=billing-operational)
+          novas=$(comm -13 "$D/imagens-antes.txt" <(docker images -q --no-trunc | LC_ALL=C sort -u) \
+            | grep -vxF -f <(printf '%s\n' "$ids") || true)
+          [ -z "$novas" ] || reprova T4 "$(wc -l <<< "$novas") imagem(ns) baixada(s) ou criada(s) fora da lista fixada"
+          grep -q '^T4' "$D/travas.tsv" || echo "trava T4: PASS ($n_pilha contêiner(es) da pilha e o Redis em imagens fixadas)"
+
+          reprovadas=$(cut -f1 "$D/travas.tsv" | LC_ALL=C sort -u | xargs)
+          if [ "$MODO" = normal ]; then
+            [ -z "$reprovadas" ] || { echo "travas CI-AUT (normal): FAIL ($reprovadas)"; exit 1; }
+            echo "travas CI-AUT (normal): PASS (T1, T2, T4)"
+          else
+            [ "$reprovadas" = "$E2E_TRAVAS_CONTROLE" ] \
+              || { echo "travas CI-AUT (controle): FAIL (reprovadas: ${reprovadas:-nenhuma}; esperado: $E2E_TRAVAS_CONTROLE)"; exit 1; }
+            echo "travas CI-AUT (controle): PASS (o pai sem a correção e o kong fora do digest reprovam $reprovadas)"
           fi
 
       - name: Desmonta só a pilha deste job
@@ -1224,14 +1425,20 @@ jobs:
           D="$RUNNER_TEMP/e2e"
           # Encerrar o servidor e a pilha é melhor esforço: o servidor já pode ter saído no passo do Playwright.
           if [ -f "$D/server.pid" ]; then kill "$(cat "$D/server.pid")" 2> /dev/null || true; fi
+          # O adaptador para o próprio Redis no SIGTERM; o rm -f do contêiner rotulado é a rede de segurança.
+          if [ -f "$D/redis-keeper.pid" ]; then
+            kill "$(cat "$D/redis-keeper.pid")" 2> /dev/null || true
+            for _ in $(seq 1 15); do kill -0 "$(cat "$D/redis-keeper.pid")" 2> /dev/null || break; sleep 1; done
+          fi
+          docker ps -aq --filter label=qoro.synthetic=billing-operational | xargs -r docker rm -f > /dev/null 2>&1 || true
           if [ -f "$D/stack/supabase/config.toml" ]; then
             npx --yes "$SUPABASE_CLI" stop --workdir "$D/stack" --no-backup > /dev/null 2>&1 || true
           fi
           # A remoção dos arquivos com chaves roda sempre e não é mascarada: se falhar, o passo falha.
-          arquivos=("$D/app.env" "$D/user.env" "$D/status.json" "$D/tls.key")
+          arquivos=("$D/app.env" "$D/user.env" "$D/status.json" "$D/tls.key" "$D/redis.env")
           rm -f "${arquivos[@]}"
           for f in "${arquivos[@]}"; do [ ! -e "$f" ] || { echo "desmontagem: $(basename "$f") ainda existe"; exit 1; }; done
-          echo "desmontagem: app.env, user.env, status.json e tls.key ausentes"
+          echo "desmontagem: app.env, user.env, status.json, tls.key e redis.env ausentes"
 
   relatorio:
     name: relatorio
