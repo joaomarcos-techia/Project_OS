@@ -222,7 +222,7 @@ describe('cadastro rápido de paciente no novo atendimento', () => {
     fireEvent.change(date, { target: { value: '2026-12-20' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cadastrar novo paciente' }));
     const group = screen.getByRole('group', { name: 'Novo paciente' });
-    fireEvent.click(within(group).getByRole('button', { name: 'Cancelar', exact: true }));
+    fireEvent.click(within(group).getByRole('button', { name: /^Cancelar$/ }));
 
     expect(screen.queryByRole('group', { name: 'Novo paciente' })).toBeNull();
     // A gaveta continua aberta, com a data escolhida, e a busca volta a ser o campo de paciente.
