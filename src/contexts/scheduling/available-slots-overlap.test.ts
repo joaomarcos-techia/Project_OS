@@ -285,6 +285,87 @@ describe('getAvailableSlots — A1: ocupação sobreposta à busca', () => {
   });
 });
 
+describe('getAvailableSlots — A2: cada oferta cabe no período pedido', () => {
+  const TUESDAY = '2026-12-08'; // weekday 2
+  /** Pares [início, fim] devolvidos pela busca, SEM filtro do teste. */
+  async function raw(from: Date, to: Date, opts: { notBefore?: Date } = {}) {
+    const slots = await getAvailableSlots({
+      clinicId: CLINIC,
+      from,
+      to,
+      doctorId: DOCTOR,
+      ...opts,
+    });
+    return slots.map((s) => [s.startAt, s.endAt]);
+  }
+
+  it('expediente 13h30–15h30, busca 14h–15h, blocos de 30 min: só 14h e 14h30 (Orion A2, caso 1)', async () => {
+    fakeTx([availability(1, '13:30', '15:30')], []);
+    expect(await raw(sp(MONDAY, '14:00'), sp(MONDAY, '15:00'))).toEqual([
+      [iso(MONDAY, '14:00'), iso(MONDAY, '14:30')],
+      [iso(MONDAY, '14:30'), iso(MONDAY, '15:00')],
+    ]);
+  });
+
+  it('segunda até 00h de terça não oferece horário de terça (Orion A2, caso 2)', async () => {
+    fakeTx([availability(1, '08:00', '09:00'), availability(2, '08:00', '10:00')], []);
+    expect(await raw(sp(MONDAY, '08:00'), sp(TUESDAY, '00:00'))).toEqual([
+      [iso(MONDAY, '08:00'), iso(MONDAY, '08:30')],
+      [iso(MONDAY, '08:30'), iso(MONDAY, '09:00')],
+    ]);
+  });
+
+  it('bloco que começa antes do período ou termina depois dele fica de fora', async () => {
+    fakeTx([availability(1, '13:30', '15:30')], []);
+    // 14h começa antes de 14h15; 15h termina 15h30, depois de 15h15.
+    expect(await raw(sp(MONDAY, '14:15'), sp(MONDAY, '15:15'))).toEqual([
+      [iso(MONDAY, '14:30'), iso(MONDAY, '15:00')],
+    ]);
+  });
+
+  it('piso de antecedência anterior ao período não faz o início recuar', async () => {
+    fakeTx([availability(1, '13:30', '15:30')], []);
+    expect(
+      await raw(sp(MONDAY, '14:00'), sp(MONDAY, '15:00'), { notBefore: sp(MONDAY, '13:00') }),
+    ).toEqual([
+      [iso(MONDAY, '14:00'), iso(MONDAY, '14:30')],
+      [iso(MONDAY, '14:30'), iso(MONDAY, '15:00')],
+    ]);
+  });
+
+  it('piso de antecedência dentro do período corta separadamente', async () => {
+    fakeTx([availability(1, '13:30', '15:30')], []);
+    expect(
+      await raw(sp(MONDAY, '14:00'), sp(MONDAY, '15:00'), { notBefore: sp(MONDAY, '14:15') }),
+    ).toEqual([[iso(MONDAY, '14:30'), iso(MONDAY, '15:00')]]);
+  });
+
+  it('a proteção A1 continua: ocupação 13h45–14h15 bloqueia 14h dentro do período', async () => {
+    fakeTx(
+      [availability(1, '13:30', '15:30')],
+      [{ doctorId: DOCTOR, scheduledAt: sp(MONDAY, '13:45'), durationMin: 30 }],
+    );
+    expect(await raw(sp(MONDAY, '14:00'), sp(MONDAY, '15:00'))).toEqual([
+      [iso(MONDAY, '14:30'), iso(MONDAY, '15:00')],
+    ]);
+  });
+
+  it('Relatórios: janela passada de dia inteiro, sem piso, mantém a capacidade do dia e só dele', async () => {
+    // Mesmo formato de relatorios/data.ts: [início do dia, início do dia seguinte), sem notBefore.
+    const PAST_MONDAY = '2020-01-06';
+    const PAST_TUESDAY = '2020-01-07';
+    fakeTx([availability(1, '08:00', '12:00'), availability(2, '08:00', '12:00')], []);
+    const slots = await getAvailableSlots({
+      clinicId: CLINIC,
+      from: sp(PAST_MONDAY, '00:00'),
+      to: sp(PAST_TUESDAY, '00:00'),
+    });
+    expect(slots).toHaveLength(8);
+    expect(slots.reduce((sum, s) => sum + s.durationMin, 0)).toBe(240);
+    expect(slots.every((s) => s.startAt.startsWith('2020-01-06T'))).toBe(true);
+  });
+});
+
 describe('APPOINTMENT_MAX_DURATION_MIN — coincide com o CHECK do schema (QA1 D2)', () => {
   it('o CHECK appointments_duration_chk usa exatamente o teto da constante', () => {
     const check = getTableConfig(appointments).checks.find(
