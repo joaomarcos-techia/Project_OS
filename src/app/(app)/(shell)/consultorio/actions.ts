@@ -294,7 +294,10 @@ export async function completeConsulta(
     // transição). Processa logo depois da resposta; o cron é a reserva (e o Preview não
     // tem cron). Atendimento particular não publica esse evento: nada é processado.
     processOutboxSoon('appointment_completed', [
-      { eventType: SCHEDULING_EVENTS.INSURANCE_COMPLETED, idempotencyKeys: [`${idempotencyKey}:atendido:convenio`] },
+      {
+        eventType: SCHEDULING_EVENTS.INSURANCE_COMPLETED,
+        idempotencyKeys: [`${idempotencyKey}:atendido:convenio`],
+      },
     ]);
     return ok(undefined);
   } catch (err) {
