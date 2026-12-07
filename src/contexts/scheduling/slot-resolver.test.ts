@@ -287,7 +287,9 @@ describe('zonedWallToUtc na virada do horário de verão (política de recurrenc
     ],
     ['SP · 02:30 comum', [2027, 3, 14, 2, 30, TZ], '2027-03-14T05:30:00.000Z'],
   ] as const)('%s', (_case, args, expected) => {
-    expect(zonedWallToUtc(...args).toISOString()).toBe(expected);
+    expect(zonedWallToUtc(...(args as Parameters<typeof zonedWallToUtc>)).toISOString()).toBe(
+      expected,
+    );
   });
 
   it.each([
@@ -298,7 +300,7 @@ describe('zonedWallToUtc na virada do horário de verão (política de recurrenc
     [[2018, 11, 4, 0, 30, TZ], false],
     [[2027, 3, 14, 2, 30, TZ], true],
   ] as const)('wallClockExists(%j) = %s', (args, expected) => {
-    expect(wallClockExists(...args)).toBe(expected);
+    expect(wallClockExists(...(args as Parameters<typeof wallClockExists>))).toBe(expected);
   });
 });
 
