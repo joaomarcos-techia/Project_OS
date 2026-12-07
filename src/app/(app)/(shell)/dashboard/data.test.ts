@@ -1,23 +1,35 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { executeMock } = vi.hoisted(() => ({ executeMock: vi.fn() }));
+const {
+  AuthError,
+  captureBackgroundError,
+  executeMock,
+  getCheckInTimes,
+  getWaitingQueueEntries,
+  listAppointments,
+  listPatientCards,
+} = vi.hoisted(() => ({
+  AuthError: class AuthError extends Error {},
+  captureBackgroundError: vi.fn(),
+  executeMock: vi.fn(),
+  getCheckInTimes: vi.fn(),
+  getWaitingQueueEntries: vi.fn(),
+  listAppointments: vi.fn(),
+  listPatientCards: vi.fn(),
+}));
+vi.mock('@/lib/auth/tenant-context', () => ({ AuthError }));
+vi.mock('@/lib/observability/capture', () => ({ captureBackgroundError }));
+vi.mock('@/contexts/scheduling/queries', () => ({
+  getCheckInTimes,
+  getWaitingQueueEntries,
+  listAppointments,
+}));
+vi.mock('@/contexts/patient/queries', () => ({ listPatientCards }));
 vi.mock('@/lib/db/tenant', () => ({
   withTenant: vi.fn(async (_clinicId: string, fn: (tx: unknown) => unknown) =>
     fn({ execute: executeMock }),
   ),
 }));
-
-// Leituras do pulso do dia: só a janela enviada a `listAppointments` importa aqui (TEMPO-D1).
-const reads = vi.hoisted(() => ({
-  listAppointments: vi.fn(),
-  getCheckInTimes: vi.fn(),
-  listPatientCards: vi.fn(),
-}));
-vi.mock('@/contexts/scheduling/queries', () => ({
-  listAppointments: reads.listAppointments,
-  getCheckInTimes: reads.getCheckInTimes,
-}));
-vi.mock('@/contexts/patient/queries', () => ({ listPatientCards: reads.listPatientCards }));
 
 import { withTenant } from '@/lib/db/tenant';
 
@@ -28,17 +40,18 @@ describe('getDashboard — janela do dia civil no fuso da clínica (TEMPO-D1)', 
 
   /** Bordas que `getDashboard` envia a `listAppointments` com o relógio parado em `at`. */
   async function windowAt(tz: string, at: string): Promise<string[]> {
-    reads.listAppointments.mockResolvedValueOnce([]);
-    reads.getCheckInTimes.mockResolvedValueOnce({});
-    reads.listPatientCards.mockResolvedValueOnce([]);
+    // Só a janela enviada a `listAppointments` importa aqui; sem fila, a leitura da fila não acontece.
+    listAppointments.mockResolvedValueOnce([]);
+    getCheckInTimes.mockResolvedValueOnce({});
+    listPatientCards.mockResolvedValueOnce([]);
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(at));
     try {
-      await getDashboard(CLINIC, tz);
+      await getDashboard(CLINIC, tz, { kind: 'none' });
     } finally {
       vi.useRealTimers();
     }
-    const [clinicId, opts] = reads.listAppointments.mock.calls.at(-1)!;
+    const [clinicId, opts] = listAppointments.mock.calls.at(-1)!;
     expect(clinicId).toBe(CLINIC);
     return [opts.from.toISOString(), opts.to.toISOString()];
   }
@@ -144,5 +157,115 @@ describe('getWhatsappSendAlert — saúde de envio gravada (0116)', () => {
   ])('%s: nenhuma faixa', async (_label, rows) => {
     executeMock.mockResolvedValueOnce(rows);
     expect((await getWhatsappSendAlert(CLINIC)).account).toBeNull();
+  });
+});
+
+describe('getDashboard — próxima ação', () => {
+  const CLINIC = '11111111-1111-4111-8111-111111111111';
+  const consulta = (id: string, status: string, hora: string, extra: object = {}) => ({
+    id,
+    status,
+    doctorId: 'dra-ana',
+    patientId: `paciente-${id}`,
+    scheduledAt: `2026-08-20T${hora}:00.000Z`,
+    snapshotProcedureName: 'Consulta',
+    snapshotDoctorNome: 'Dra. Ana',
+    urgencia: false,
+    faturamentoPendente: false,
+    ...extra,
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date('2026-08-20T13:00:00.000Z') });
+    getCheckInTimes.mockResolvedValue({ b: '2026-08-20T12:40:00.000Z' });
+    getWaitingQueueEntries.mockReset().mockResolvedValue([{ appointmentId: 'b' }]);
+    listPatientCards.mockImplementation(async (_clinic: string, ids: string[]) =>
+      ids.map((id) => ({ id, nome: `Nome ${id}` })),
+    );
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('usa a ordem da fila, resolve o nome e conta a espera pelo check-in', async () => {
+    listAppointments.mockResolvedValue([
+      consulta('a', 'chegou', '12:00'),
+      consulta('b', 'chegou', '12:30', { urgencia: true }),
+    ]);
+
+    const d = await getDashboard(CLINIC, 'America/Sao_Paulo', { kind: 'reception' });
+
+    expect(getWaitingQueueEntries).toHaveBeenCalledWith(CLINIC, ['a', 'b']);
+    expect(d.proximaAcao).toMatchObject({
+      kind: 'chamar',
+      consulta: { nome: 'Nome paciente-b', esperaMin: 20, urgencia: true, noConsultorio: true },
+    });
+    // Sem check-in registrado não há espera, nem zero.
+    expect(d.proximos[0]).toMatchObject({ appointmentId: 'a', esperaMin: null });
+  });
+
+  it('a próxima ação tem nome mesmo fora das seis primeiras da agenda', async () => {
+    const outros = Array.from({ length: 6 }, (_, i) =>
+      consulta(`o${i}`, 'agendado', `13:0${i}`, { doctorId: 'dr-caio' }),
+    );
+    listAppointments.mockResolvedValue([...outros, consulta('minha', 'confirmado', '18:00')]);
+
+    const d = await getDashboard(CLINIC, 'America/Sao_Paulo', {
+      kind: 'professional',
+      userId: 'dra-ana',
+    });
+
+    expect(d.proximos).toHaveLength(6);
+    expect(d.proximos.every((p) => !p.noConsultorio)).toBe(true);
+    expect(d.proximaAcao).toMatchObject({
+      kind: 'receber',
+      consulta: { appointmentId: 'minha', nome: 'Nome paciente-minha' },
+    });
+  });
+
+  it('sem Consultório, a fila nem é consultada', async () => {
+    listAppointments.mockResolvedValue([consulta('a', 'chegou', '12:00')]);
+
+    const d = await getDashboard(CLINIC, 'America/Sao_Paulo', { kind: 'none' });
+
+    expect(getWaitingQueueEntries).not.toHaveBeenCalled();
+    expect(d.proximaAcao).toBeNull();
+    expect(d.aguardando).toBe(1);
+    expect(d.filaIndisponivel).toBe(false);
+  });
+
+  it('fila fora do ar: agenda, espera e indicadores ficam; ninguém é apontado', async () => {
+    const failure = new Error('db fora do ar');
+    getWaitingQueueEntries.mockRejectedValue(failure);
+    listAppointments.mockResolvedValue([
+      consulta('a', 'chegou', '12:00'),
+      consulta('b', 'chegou', '12:30'),
+      consulta('c', 'confirmado', '13:30'),
+    ]);
+
+    const d = await getDashboard(CLINIC, 'America/Sao_Paulo', { kind: 'reception' });
+
+    expect(d).toMatchObject({
+      filaIndisponivel: true,
+      proximaAcao: null,
+      consultasHoje: 3,
+      aguardando: 2,
+      maiorEsperaMin: 20,
+    });
+    expect(d.proximos.map((p) => p.appointmentId)).toEqual(['a', 'b', 'c']);
+    expect(captureBackgroundError).toHaveBeenCalledWith(failure, {
+      flow: 'dashboard.waiting_queue',
+      clinicId: CLINIC,
+    });
+  });
+
+  it('sessão derrubada na leitura da fila sobe, sem virar falha de bloco', async () => {
+    const denied = new AuthError('sessão revogada');
+    getWaitingQueueEntries.mockRejectedValue(denied);
+    listAppointments.mockResolvedValue([consulta('a', 'chegou', '12:00')]);
+
+    await expect(getDashboard(CLINIC, 'America/Sao_Paulo', { kind: 'reception' })).rejects.toBe(
+      denied,
+    );
   });
 });

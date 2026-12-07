@@ -36,18 +36,20 @@ export default function Loading() {
           }
         />
         <div className={styles.body}>
-          <MetricStrip variant="joined" aria-hidden="true" className={styles.kpis}>
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} data-slot="stat-card" className={styles.skCell}>
-                <Skeleton className={styles.skLabel} />
-                <Skeleton className={styles.skValue} />
-                <Skeleton className={styles.skHint} />
-              </div>
-            ))}
-          </MetricStrip>
           <div className={styles.row}>
             <SkeletonCard lines={8} className={cn(styles.wide, styles.skRowAgenda)} />
-            <SkeletonCard lines={5} className={cn(styles.narrow, styles.skRowAgenda)} />
+            <div className={cn(styles.narrow, styles.side)}>
+              <MetricStrip variant="joined" aria-hidden="true" className={styles.kpis}>
+                {Array.from({ length: 2 }).map((_, i) => (
+                  <div key={i} data-slot="stat-card" className={styles.skCell}>
+                    <Skeleton className={styles.skLabel} />
+                    <Skeleton className={styles.skValue} />
+                    <Skeleton className={styles.skHint} />
+                  </div>
+                ))}
+              </MetricStrip>
+              <SkeletonCard lines={5} className={styles.grow} />
+            </div>
           </div>
           <div className={styles.row}>
             <SkeletonCard lines={4} className={cn(styles.wide, styles.skRowShift)} />

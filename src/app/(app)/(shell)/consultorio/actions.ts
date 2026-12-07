@@ -32,6 +32,7 @@ import {
   markNoShow,
   startAppointment,
 } from '@/contexts/scheduling/actions';
+import { AppointmentNotFoundError } from '@/contexts/scheduling/errors';
 import {
   getAppointmentOrThrow,
   getCheckInTimes,
@@ -54,6 +55,7 @@ import {
   buildCard,
   clinicDayBounds,
   fail,
+  isUuid,
   motivoOf,
   ok,
   pickByStatus,
@@ -260,6 +262,8 @@ export async function checkInPatient(
   appointmentId: string,
   idempotencyKey: string,
 ): Promise<ActionResult> {
+  // Id fora do formato não vai ao banco: lá viraria 22P02 com o SQL na mensagem.
+  if (!isUuid(appointmentId)) return fail(new AppointmentNotFoundError(String(appointmentId)));
   try {
     await checkInAppointment(appointmentId, idempotencyKey);
     return ok(undefined);
