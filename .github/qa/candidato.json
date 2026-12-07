@@ -1,0 +1,53 @@
+{
+  "versao": 1,
+  "unidade": "QORO-EVOL01-E1",
+  "sha_codigo": "e318d2085643173c9490b98d7ae3d249bc631ecc",
+  "sha_pai_controle": "2ff488d4948a7f187a308e517e4a43358ed707a5",
+  "base_publicacao": "79577d3a50621d74253ad4c66914f6c1544a5eb4",
+  "focal": [
+    "src/app/(app)/(shell)/configuracoes/settings-category.test.tsx",
+    "src/app/(app)/(shell)/configuracoes/settings-navigation.test.ts",
+    "src/app/(app)/(shell)/configuracoes/settings-status.test.ts",
+    "src/app/(app)/(shell)/documentacao/content.test.ts",
+    "src/app/(app)/(shell)/documentacao/help-index.test.tsx",
+    "src/app/(app)/(shell)/documentacao/page.test.tsx",
+    "src/app/(app)/(shell)/documentacao/restart-tour.test.tsx",
+    "src/app/not-found-status.test.ts",
+    "src/app/page-titles.test.ts",
+    "src/components/painel/painel-shell.test.tsx",
+    "src/lib/auth/page-guard.test.ts",
+    "src/lib/security/route-test-ratchet.test.ts",
+    "src/middleware.test.ts"
+  ],
+  "controle": {
+    "testes_sobrepostos": ["src/app/(app)/(shell)/configuracoes/settings-navigation.test.ts"],
+    "ausentes_no_pai": [],
+    "falhas_esperadas": [
+      {
+        "arquivo": "src/app/(app)/(shell)/configuracoes/settings-navigation.test.ts",
+        "nome": "navegação das configurações > permite o bypass somente na sessão super-admin AAL2 já validada pelo layout",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/configuracoes/settings-navigation.test.ts",
+        "nome": "navegação das configurações > oferece Equipe e Financeiro pelo menu conforme o perfil: 'gestão de equipe'",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/configuracoes/settings-navigation.test.ts",
+        "nome": "navegação das configurações > oferece Equipe e Financeiro pelo menu conforme o perfil: 'leitura financeira'",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/configuracoes/settings-navigation.test.ts",
+        "nome": "navegação das configurações > oferece Equipe e Financeiro pelo menu conforme o perfil: 'gestão de equipe e leitura financeira'",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(app)/(shell)/configuracoes/settings-navigation.test.ts",
+        "nome": "navegação das configurações > oferece Equipe e Financeiro pelo menu conforme o perfil: 'super-admin AAL2'",
+        "erro": "assercao"
+      }
+    ]
+  }
+}
