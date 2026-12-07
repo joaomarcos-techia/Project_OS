@@ -21,6 +21,17 @@ import {
   type CardPatient,
 } from './board-logic';
 
+// Formato do erro do Drizzle 0.45 ao falhar uma consulta: SQL e parâmetros na
+// mensagem, o erro do Postgres (com o SQLSTATE) em `.cause`. No escopo do módulo:
+// dois `describe` irmãos usam o mesmo formato.
+const drizzle = (sqlstate: string, pgMessage: string) =>
+  Object.assign(
+    new Error(
+      'Failed query: select "id" from "appointments" where "id" = $1 for update\nparams: abc',
+    ),
+    { name: 'DrizzleQueryError', cause: Object.assign(new Error(pgMessage), { code: sqlstate }) },
+  );
+
 // --- ok / fail (contrato do banner de concorrência) ------------------------
 
 describe('board-logic — ok', () => {
@@ -54,16 +65,6 @@ describe('board-logic — fail (erro de domínio → ActionResult)', () => {
     code: 'error',
     message: 'Não foi possível concluir a ação. Tente novamente.',
   };
-  // Formato do erro do Drizzle 0.45 ao falhar uma consulta: SQL e parâmetros na
-  // mensagem, o erro do Postgres (com o SQLSTATE) em `.cause`.
-  const drizzle = (sqlstate: string, pgMessage: string) =>
-    Object.assign(
-      new Error(
-        'Failed query: select "id" from "appointments" where "id" = $1 for update\nparams: abc',
-      ),
-      { name: 'DrizzleQueryError', cause: Object.assign(new Error(pgMessage), { code: sqlstate }) },
-    );
-
   describe('erro desconhecido: mensagem genérica, sem texto técnico', () => {
     let log: ReturnType<typeof vi.spyOn>;
     beforeEach(() => {
