@@ -44,14 +44,20 @@
   overflow: hidden;
 }
 
-/* ---- Agora no consultório: quatro indicadores numa faixa só ---- */
-.kpis {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+/* ---- Turno: sala de espera, atendimento e composição do dia, ao lado da agenda ---- */
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
-.waitValue {
-  color: var(--warning-700);
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.grow {
+  flex: 1;
 }
 
 /* ---- Consultas hoje ---- */
@@ -189,13 +195,14 @@
   border-top: 1px solid var(--border-soft);
 }
 
+/* Cada consulta é uma linha com a própria ação à direita. */
 .upRow {
   display: grid;
-  min-height: 52px;
-  grid-template-columns: 52px minmax(0, 1.2fr) minmax(0, 1fr) 120px;
+  min-height: 60px;
+  grid-template-columns: 48px minmax(0, 1fr) 156px 156px;
   align-items: center;
-  column-gap: 16px;
-  padding: 8px 20px;
+  gap: 4px 16px;
+  padding: 10px 20px;
   font-size: 14px;
 }
 
@@ -216,22 +223,79 @@
   flex-direction: column;
 }
 
-.cell > b {
+.upName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.upName > b {
+  min-width: 0;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
-.trunc {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* O respiro leva o alvo a 24 px ou mais (WCAG 2.5.8) sem afastar as linhas. */
+.nameLink {
+  display: inline-block;
+  margin-block: -4px;
+  padding-block: 4px;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
 }
 
-.upProc {
+.nameLink:hover {
+  color: var(--text-link);
+  text-decoration-color: currentColor;
+}
+
+.upDetail {
   color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.4;
+  text-wrap: pretty;
 }
 
 .upStatus {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.upFact {
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.upAction {
   justify-self: end;
+}
+
+.checkIn {
+  display: inline-flex;
+  max-width: 100%;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+/* Mesmo visual do botão desabilitado, sem tirar o foco dele. */
+.checkIn [aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.checkInError {
+  max-width: 28ch;
+  color: var(--danger-600);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: end;
 }
 
 .foot {
@@ -246,6 +310,67 @@
   border-top: 1px solid var(--border-soft);
   color: var(--text-2);
   font-size: 13px;
+}
+
+/* ---- Próxima ação: o destaque da tela, com o único botão primário ---- */
+.lead {
+  display: flex;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 18px 20px;
+  background: var(--primary-soft);
+}
+
+.leadTime {
+  flex: none;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.leadCopy {
+  min-width: 0;
+  flex: 1;
+}
+
+.leadCopy > p {
+  margin: 0;
+}
+
+.leadKicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--text-body);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.leadName {
+  color: var(--text);
+  font-size: 18px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.leadName > b {
+  font-weight: 600;
+}
+
+.leadMeta {
+  color: var(--text-body);
+  font-size: 13px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.leadAction {
+  flex: none;
 }
 
 /* ---- Precisa de você: cada linha leva ao lugar onde a pendência se resolve ---- */
@@ -598,7 +723,7 @@
 }
 
 .skRowShift {
-  min-height: 228px;
+  min-height: 148px;
 }
 
 .skRowAgenda {
@@ -621,6 +746,7 @@
   .turn,
   .upRow,
   .foot,
+  .lead,
   .pending,
   .actRow,
   .chart {
@@ -630,26 +756,6 @@
 }
 
 @media (max-width: 720px) {
-  .upRow {
-    grid-template-columns: 44px minmax(0, 1fr) auto;
-  }
-
-  /* O procedimento cede primeiro: hora, nome e status são o que a recepção lê
-     de relance; o procedimento volta na largura de computador. */
-  .upProc {
-    display: none;
-  }
-
-  /* Sem a coluna do procedimento, o nome pode ocupar duas linhas: em 390 px,
-     dois nomes longos cortados em uma linha ficavam iguais. */
-  .cell > b {
-    display: -webkit-box;
-    overflow-wrap: anywhere;
-    white-space: normal;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  }
-
   .legend {
     gap: 8px 16px;
   }
@@ -671,22 +777,43 @@
   }
 }
 
-@container dash (max-width: 759px) {
-  .kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@container dash (max-width: 479px) {
-  .kpis {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 /* A partir daqui a referência é o próprio cartão (.wide/.narrow). */
 @container (max-width: 479px) {
   .finStrip {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* No celular a linha vira duas: quem é, e embaixo a situação com a ação à direita. */
+@container (max-width: 559px) {
+  .upRow {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    padding-block: 12px;
+  }
+
+  .cell {
+    grid-column: 2 / -1;
+  }
+
+  .upStatus {
+    grid-column: 1 / 3;
+  }
+
+  .lead {
+    flex-wrap: wrap;
+    align-items: baseline;
+    row-gap: 14px;
+  }
+
+  .leadCopy {
+    flex-basis: calc(100% - 92px);
+  }
+
+  .leadAction,
+  .leadAction > *,
+  .leadAction button {
+    width: 100%;
   }
 }
 
@@ -702,13 +829,5 @@
 
   .pendingCta {
     margin-left: 44px;
-  }
-}
-
-/* Cartão largo sozinho na linha (perfil sem financeiro): sem o limite, nome e
-   procedimento ficam a mais de 500 px um do outro. */
-@container (min-width: 900px) {
-  .upRow {
-    grid-template-columns: 52px 320px minmax(0, 1fr) 120px;
   }
 }

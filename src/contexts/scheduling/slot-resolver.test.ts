@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  busyLocalSegments,
   computeSlots,
   eachLocalDayInRange,
   filterSlotsFrom,
@@ -298,5 +299,42 @@ describe('zonedWallToUtc na virada do horário de verão (política de recurrenc
     [[2027, 3, 14, 2, 30, TZ], true],
   ] as const)('wallClockExists(%j) = %s', (args, expected) => {
     expect(wallClockExists(...args)).toBe(expected);
+  });
+});
+
+describe('busyLocalSegments — ocupação por dia local (QORO-1202-07 A1)', () => {
+  const at = (iso: string) => new Date(iso);
+
+  it('no mesmo dia, um trecho com a conta de sempre (início + duração)', () => {
+    // 08:45 local = 11:45Z.
+    expect(busyLocalSegments('d1', at('2026-12-07T11:45:00Z'), 30, TZ)).toEqual([
+      { doctorId: 'd1', date: '2026-12-07', startMin: 525, endMin: 555 },
+    ]);
+  });
+
+  it('atravessando a meia-noite, um trecho em cada dia local', () => {
+    // Domingo 23:45 local = segunda 02:45Z; termina segunda 00:15 local.
+    expect(busyLocalSegments('d1', at('2026-12-07T02:45:00Z'), 30, TZ)).toEqual([
+      { doctorId: 'd1', date: '2026-12-06', startMin: 1425, endMin: 1440 },
+      { doctorId: 'd1', date: '2026-12-07', startMin: 0, endMin: 15 },
+    ]);
+  });
+
+  it('terminando exatamente à meia-noite, nada no dia seguinte (fim exclusivo)', () => {
+    expect(busyLocalSegments('d1', at('2026-12-07T02:30:00Z'), 30, TZ)).toEqual([
+      { doctorId: 'd1', date: '2026-12-06', startMin: 1410, endMin: 1440 },
+    ]);
+  });
+
+  it('o trecho da segunda bloqueia 00:00 e libera 00:30 em computeSlots', () => {
+    const monday: LocalDay = { date: '2026-12-07', weekday: 1 };
+    const slots = computeSlots({
+      days: [monday],
+      availabilities: [avail({ startMin: 0, endMin: 120 })],
+      busy: busyLocalSegments('d1', at('2026-12-07T02:45:00Z'), 30, TZ),
+      holidays: [],
+      slotMinutes: 30,
+    });
+    expect(slots.map((s) => s.startMin)).toEqual([30, 60, 90]);
   });
 });

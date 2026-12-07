@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { InvalidTransitionError } from '@/contexts/scheduling/state-machine';
+import { IdempotencyInFlightError, IdempotencyPurgedError } from '@/lib/idempotency/errors';
 
 import {
   ageFromBirthdate,
@@ -8,6 +11,7 @@ import {
   clinicDayBounds,
   demographicsLine,
   fail,
+  isUuid,
   motivoOf,
   ok,
   pickByStatus,
@@ -16,6 +20,17 @@ import {
   tzOffsetMs,
   type CardPatient,
 } from './board-logic';
+
+// Formato do erro do Drizzle 0.45 ao falhar uma consulta: SQL e parâmetros na
+// mensagem, o erro do Postgres (com o SQLSTATE) em `.cause`. No escopo do módulo:
+// dois `describe` irmãos usam o mesmo formato.
+const drizzle = (sqlstate: string, pgMessage: string) =>
+  Object.assign(
+    new Error(
+      'Failed query: select "id" from "appointments" where "id" = $1 for update\nparams: abc',
+    ),
+    { name: 'DrizzleQueryError', cause: Object.assign(new Error(pgMessage), { code: sqlstate }) },
+  );
 
 // --- ok / fail (contrato do banner de concorrência) ------------------------
 
@@ -45,14 +60,158 @@ describe('board-logic — fail (erro de domínio → ActionResult)', () => {
     expect(fail(named('ProntuarioConflitoError')).code).toBe('conflict');
   });
 
-  it('erro desconhecido (Error) → code error com a própria message', () => {
-    const r = fail(new Error('algo quebrou'));
-    expect(r).toEqual({ ok: false, code: 'error', message: 'algo quebrou' });
+  const GENERICA = {
+    ok: false,
+    code: 'error',
+    message: 'Não foi possível concluir a ação. Tente novamente.',
+  };
+  describe('erro desconhecido: mensagem genérica, sem texto técnico', () => {
+    let log: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+    afterEach(() => log.mockRestore());
+
+    it('Error qualquer → genérica; a mensagem crua não volta nem vai ao log', () => {
+      expect(fail(new Error('algo quebrou'))).toEqual(GENERICA);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(log.mock.calls)).not.toContain('algo quebrou');
+    });
+
+    it('id fora de UUID no banco (22P02): o SQL e os parâmetros não chegam ao cliente', () => {
+      const r = fail(drizzle('22P02', 'invalid input syntax for type uuid: "abc"'));
+      expect(r).toEqual(GENERICA);
+      expect(r.message).not.toMatch(/select|params|uuid/i);
+      expect(JSON.stringify(log.mock.calls)).not.toMatch(/Failed query|params: abc/);
+    });
+
+    it('valor não-Error → genérica', () => {
+      expect(fail('x')).toEqual(GENERICA);
+      expect(fail(null)).toEqual(GENERICA);
+    });
+
+    it('SQL multilinha com linha iniciada por "at" não entra no log; os quadros entram', () => {
+      const err = new Error(
+        'Failed query: select scheduled_at\n  at time zone \'America/Sao_Paulo\' from "appointments"\nparams: segredo',
+      );
+      err.name = 'DrizzleQueryError';
+      expect(fail(err)).toEqual(GENERICA);
+      const logado = JSON.stringify(log.mock.calls);
+      expect(logado).not.toMatch(/time zone|segredo|Failed query/);
+      expect(logado).toMatch(/ at /);
+    });
   });
 
-  it('valor não-Error → mensagem genérica', () => {
-    expect(fail('x')).toEqual({ ok: false, code: 'error', message: 'Erro inesperado.' });
-    expect(fail(null).code).toBe('error');
+  it('bloqueio por cobrança → clinic_blocked com texto fixo, sem o status cru', () => {
+    const err = Object.assign(new Error("[billing] escrita bloqueada: clínica está 'suspended'"), {
+      name: 'ClinicAccessError',
+      status: 'suspended',
+    });
+    const r = fail(err);
+    expect(r).toEqual({
+      ok: false,
+      code: 'clinic_blocked',
+      message:
+        'As alterações estão bloqueadas pela situação da assinatura da clínica. Fale com o responsável pela conta.',
+    });
+    expect(r.message).not.toMatch(/suspended|billing/);
+  });
+
+  it.each([
+    ['PremiumAccessError', 'Este recurso faz parte do plano Premium.'],
+    [
+      'OperationalAccessError',
+      'Este recurso exige uma assinatura paga e ativa, incluída no seu plano.',
+    ],
+  ])('%s mantém a própria mensagem, já escrita para o usuário', (nome, texto) => {
+    expect(fail(Object.assign(new Error(texto), { name: nome }))).toEqual({
+      ok: false,
+      code: 'error',
+      message: texto,
+    });
+  });
+
+  it('erros de validação com mensagem para o usuário continuam como antes', () => {
+    for (const nome of [
+      'ClinicalValidationError',
+      'SchedulingValidationError',
+      'ProntuarioImutavelError',
+    ]) {
+      expect(
+        fail(Object.assign(new Error('Prontuário já está assinado.'), { name: nome })),
+      ).toEqual({ ok: false, code: 'error', message: 'Prontuário já está assinado.' });
+    }
+  });
+});
+
+describe('board-logic — fail no check-in (respostas ao usuário)', () => {
+  it('chegou→chegou: a chegada já foi registrada (2ª chamada depois do sucesso)', () => {
+    expect(fail(new InvalidTransitionError('chegou', 'chegou'))).toEqual({
+      ok: false,
+      code: 'already_checked_in',
+      message: 'A chegada já foi registrada.',
+    });
+  });
+
+  it('outras transições inválidas continuam "mudou de etapa"', () => {
+    for (const [from, to] of [
+      ['em_atendimento', 'chegou'],
+      ['chegou', 'atendido'],
+      ['atendido', 'chegou'],
+    ] as const) {
+      expect(fail(new InvalidTransitionError(from, to)).code).toBe('invalid_transition');
+    }
+  });
+
+  const EM_PROCESSAMENTO = {
+    ok: false,
+    code: 'in_flight',
+    message: 'Esta ação ainda está sendo processada. Aguarde alguns segundos e atualize a tela.',
+  };
+
+  it('pedido ainda em processamento (mesma chave) → português, sem a chave', () => {
+    expect(fail(new IdempotencyInFlightError('scheduling:checkin:abc123'))).toEqual(
+      EM_PROCESSAMENTO,
+    );
+  });
+
+  it('espera de bloqueio estourada no FOR UPDATE (55P03 embrulhado pelo Drizzle)', () => {
+    expect(fail(drizzle('55P03', 'canceling statement due to lock timeout'))).toEqual(
+      EM_PROCESSAMENTO,
+    );
+    // Só pela mensagem canônica do Postgres, sem o código (outro driver).
+    const semCodigo = Object.assign(new Error('Failed query: select 1'), {
+      cause: new Error('canceling statement due to lock timeout'),
+    });
+    expect(fail(semCodigo)).toEqual(EM_PROCESSAMENTO);
+  });
+
+  it('resposta apagada de chave já concluída → português, sem a chave', () => {
+    expect(fail(new IdempotencyPurgedError('scheduling:checkin:abc123'))).toEqual({
+      ok: false,
+      code: 'already_done',
+      message: 'Esta ação já foi concluída. Atualize a tela para ver a situação atual.',
+    });
+  });
+});
+
+describe('board-logic — isUuid (fronteira da action)', () => {
+  it('aceita o formato canônico, em qualquer caixa', () => {
+    expect(isUuid('3f2b8c1e-9a4d-4e7b-8c21-5d6e7f8a9b0c')).toBe(true);
+    expect(isUuid('3F2B8C1E-9A4D-4E7B-8C21-5D6E7F8A9B0C')).toBe(true);
+  });
+
+  it('recusa o que viraria 22P02 no banco', () => {
+    for (const v of [
+      'abc',
+      '',
+      ' 3f2b8c1e-9a4d-4e7b-8c21-5d6e7f8a9b0c',
+      "1' or '1'='1",
+      null,
+      42,
+    ]) {
+      expect(isUuid(v)).toBe(false);
+    }
   });
 });
 

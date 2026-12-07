@@ -18,6 +18,7 @@ import { withTenant } from '@/lib/db/tenant';
 
 import { AppointmentNotFoundError } from './errors';
 import {
+  APPOINTMENT_MAX_DURATION_MIN,
   appointments,
   appointmentStateLog,
   clinicHolidays,
@@ -32,6 +33,7 @@ import {
   type ProcedureRow,
 } from './schema';
 import {
+  busyLocalSegments,
   computeSlots,
   eachLocalDayInRange,
   filterSlotsFrom,
@@ -1010,14 +1012,13 @@ export interface GetAvailableSlotsOpts {
   procedureId?: string;
   unitId?: string | null;
   /**
-   * OPT-IN (C12/F-03) — descarta slots que começam antes deste instante.
+   * OPT-IN (C12/F-03) — piso de antecedência: descarta slots que começam antes deste instante.
    *
-   * `from` sozinho não basta: ele é reduzido a uma DATA local por
-   * `eachLocalDayInRange`, então uma janela que começa às 15:00 ainda devolvia os
-   * blocos das 08:00. Quem agenda (o agente) passa isto; quem mede capacidade
-   * histórica NÃO passa — `relatorios/data.ts` consulta janelas PASSADAS de
-   * propósito para calcular a taxa de ocupação, e filtrar lá zeraria
-   * `freeMinutes`.
+   * É aplicado SEPARADAMENTE do período: todo slot devolvido já cabe inteiro em [from, to)
+   * (A2, QORO-1202-07), e o piso só corta mais; um `notBefore` anterior a `from` não faz o
+   * início recuar. Quem agenda (o agente) passa isto; quem mede capacidade histórica NÃO passa —
+   * `relatorios/data.ts` consulta janelas PASSADAS de propósito para calcular a taxa de
+   * ocupação, e filtrar lá zeraria `freeMinutes`.
    */
   notBefore?: Date;
 }
@@ -1058,10 +1059,20 @@ export async function getAvailableSlots(opts: GetAvailableSlotsOpts): Promise<Sl
     }));
 
     // 4. busy appointments (non-terminal) → local date + minutes.
+    // A1 (QORO-1202-07): toda ocupação que SE SOBREPÕE a [from, to), inclusive a que começou antes
+    // de `from` e ainda está em curso. O piso de início (`from` menos a duração máxima do CHECK de
+    // `appointments.duration_min`) só mantém a consulta no índice; quem decide é a sobreposição.
     const busyConds: SQL[] = [
       eq(appointments.clinicId, clinicId),
-      gte(appointments.scheduledAt, from),
+      gte(
+        appointments.scheduledAt,
+        new Date(from.getTime() - APPOINTMENT_MAX_DURATION_MIN * 60_000),
+      ),
       lt(appointments.scheduledAt, to),
+      // Instante como texto ISO + cast: num `sql` cru o Drizzle não aplica o mapeamento da coluna, e o
+      // driver postgres-js (serializador de timestamptz trocado por identidade em drizzle-orm/postgres-js)
+      // não serializa um `Date` cru no Bind. Mesmo padrão de admin/_lib/repositories/audit.repo.ts.
+      sql`${appointments.scheduledAt} + ${appointments.durationMin} * interval '1 minute' > ${from.toISOString()}::timestamptz`,
       eq(appointments.slotOccupiesInstant, true),
     ];
     if (opts.doctorId) busyConds.push(eq(appointments.doctorId, opts.doctorId));
@@ -1073,10 +1084,9 @@ export async function getAvailableSlots(opts: GetAvailableSlotsOpts): Promise<Sl
       })
       .from(appointments)
       .where(and(...busyConds));
-    const busy: LocalBusy[] = busyRows.map((b) => {
-      const { date, minutes } = localDateMinutes(b.scheduledAt as Date, timeZone);
-      return { doctorId: b.doctorId, date, startMin: minutes, endMin: minutes + b.durationMin };
-    });
+    const busy: LocalBusy[] = busyRows.flatMap((b) =>
+      busyLocalSegments(b.doctorId, b.scheduledAt as Date, b.durationMin, timeZone),
+    );
 
     // 5. holidays within the local date window.
     const fromDate = localDateMinutes(from, timeZone).date;
@@ -1117,9 +1127,15 @@ export async function getAvailableSlots(opts: GetAvailableSlotsOpts): Promise<Sl
 
     // Vaga ordinária, sem o deslocamento da recorrência: início inexistente no salto do horário
     // de verão não é oferecido, e toda vaga sai com início < fim (fim = início + duração).
+    // A2 (QORO-1202-07): `computeSlots` trabalha com dias civis inteiros, incluindo o dia de `to`
+    // (`eachLocalDayInRange` é inclusivo). Só sai o slot que cabe inteiro no período pedido:
+    // início ≥ from e fim ≤ to, comparados como instantes.
+    const fromMs = from.getTime();
+    const toMs = to.getTime();
     return localSlots.flatMap((s): Slot[] => {
       const at = localSlotInstants(s, timeZone);
       if (!at) return [];
+      if (at.startAt.getTime() < fromMs || at.endAt.getTime() > toMs) return [];
       return [
         {
           doctorId: s.doctorId,

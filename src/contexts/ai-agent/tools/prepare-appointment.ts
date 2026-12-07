@@ -61,7 +61,7 @@ import {
   reconcileRequestedTime,
   resolveRequestedDateTime,
 } from '../internal/relative-datetime';
-import { agentSlotFloor } from './list-slots';
+import { agentSlotFloor, slotLookupWindow } from './list-slots';
 import { registerTool, type ToolContext } from './registry';
 
 const InputSchema = z.object({
@@ -344,7 +344,6 @@ async function privateBookingCheck(
   }
 }
 
-const HOUR_MS = 60 * 60 * 1000;
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const moneyForMessage = (value: number): string => money.format(value).replace(/\u00a0/g, ' ');
 
@@ -499,14 +498,11 @@ registerTool({
     // numa que atende à noite, 21:00 é legítimo. Só pergunta quando os DOIS
     // horários existem de verdade — aí a dúvida é real.
     if (requested.mode === 'candidates') {
-      const instants = requested.candidatesIso
-        .map((iso) => new Date(iso))
-        .sort((a, b) => a.getTime() - b.getTime());
-      // Uma única consulta cobre os dois candidatos (12h de distância).
+      const instants = requested.candidatesIso.map((iso) => new Date(iso));
+      // Uma única consulta cobre os dois candidatos (12h de distância), até o fim do slot do último.
       const slots = await schedulingApiV1.listSlots({
         clinicId: ctx.clinicId,
-        from: new Date(instants[0]!.getTime() - HOUR_MS),
-        to: new Date(instants[instants.length - 1]!.getTime() + HOUR_MS),
+        ...slotLookupWindow(instants, procedure!.duracaoPadraoMin),
         notBefore: agentSlotFloor(now),
         procedureId: procedure!.id,
       });
@@ -579,8 +575,7 @@ registerTool({
       });
       const slots = await schedulingApiV1.listSlots({
         clinicId: ctx.clinicId,
-        from: new Date(at.getTime() - HOUR_MS),
-        to: new Date(at.getTime() + HOUR_MS),
+        ...slotLookupWindow([at], procedure!.duracaoPadraoMin),
         notBefore: agentSlotFloor(now),
         procedureId: procedure!.id,
       });

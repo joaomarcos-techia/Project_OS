@@ -18,6 +18,34 @@ import { schedulingApiV1 } from '@/contexts/scheduling';
 import { AGENT_MIN_LEAD_MINUTES } from '../limits';
 import { registerTool } from './registry';
 
+/**
+ * Teto de `procedures.duracao_padrao_min` (CHECK `procedures_duracao_chk`), que é a duração do slot
+ * quando a busca recebe `procedureId`. Usado quando o chamador não conhece essa duração.
+ */
+export const SLOT_MAX_DURATION_MIN = 480;
+
+/** Tolerância com que prepare/reschedule casam o início pedido com o slot (< 60 s). */
+const SLOT_START_TOLERANCE_MS = 60_000;
+
+/**
+ * Período da consulta de agenda para conferir instantes pedidos (prepare/reschedule).
+ *
+ * A busca só devolve slots que cabem inteiros no período (A2, QORO-1202-07); a antiga janela ±1h
+ * descartava o slot de um procedimento de mais de 60 min que começa no instante. O período começa
+ * 1 min antes do menor instante (a tolerância de casamento) e termina no maior instante + a duração
+ * do slot + 1 min. Ocupações que começaram antes continuam vistas pelo filtro de sobreposição (A1).
+ * Duração ausente ou inválida cai no teto do catálogo.
+ */
+export function slotLookupWindow(instants: Date[], durationMin: number): { from: Date; to: Date } {
+  const times = instants.map((instant) => instant.getTime());
+  const minutes =
+    Number.isFinite(durationMin) && durationMin > 0 ? durationMin : SLOT_MAX_DURATION_MIN;
+  return {
+    from: new Date(Math.min(...times) - SLOT_START_TOLERANCE_MS),
+    to: new Date(Math.max(...times) + minutes * 60_000 + SLOT_START_TOLERANCE_MS),
+  };
+}
+
 /** Piso de disponibilidade do agente: agora + antecedência mínima. */
 export function agentSlotFloor(now = new Date()): Date {
   return new Date(now.getTime() + AGENT_MIN_LEAD_MINUTES * 60_000);

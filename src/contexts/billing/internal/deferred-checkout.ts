@@ -26,6 +26,7 @@ import type { RecoveredCheckout } from '@/lib/payments/abacatepay/checkout-recov
 
 import { OFFER_2026_PLAN_CODES } from '../proposed-offer';
 import { toCents } from './money';
+import { selectCentralBinding } from './central-assinatura-store';
 import { reconcileMissingAbacatePayInitialPayment } from './abacatepay-processing';
 import { recoverAbacatePayCheckout } from './abacatepay-checkout-recovery';
 import { readInitialReplacementCheckout } from './abacatepay-initial-checkout-replacement';
@@ -320,6 +321,11 @@ const overviewSchema = z.object({
   paid_period_active: z.boolean(),
   activation_pending: z.boolean(),
 });
+/** The caller obtained this subscription under tenant RLS. Only read its pinned gateway facts. */
+export function readCentralBinding(clinicId: string, subscriptionId: string) {
+  return selectCentralBinding(dbAdmin, clinicId, subscriptionId);
+}
+
 export async function getDeferredSubscriptionOverview(clinicId: string) {
   if (!env.ABACATEPAY_STORE_ID) return null;
   z.uuid().parse(clinicId);
