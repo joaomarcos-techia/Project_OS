@@ -661,6 +661,10 @@ jobs:
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_ci'
         run: |
           set -euo pipefail
+          # Sentinela do Sentry logo antes do build, o único passo com rede que executa o código do app:
+          # DSN presente e vazio (sem ele, sentry.*.config.ts cai no DSN fixo) e nenhum SENTRY_AUTH_TOKEN.
+          [ "${NEXT_PUBLIC_SENTRY_DSN+x}" = x ] && [ -z "$NEXT_PUBLIC_SENTRY_DSN" ] || { echo "DSN do Sentry deve ser vazio"; exit 1; }
+          [ -z "${SENTRY_AUTH_TOKEN+x}" ] || { echo "SENTRY_AUTH_TOKEN não pode existir"; exit 1; }
           tok=$(openssl rand -hex 16); echo "::stop-commands::$tok"
           set +e; pnpm build; rc=$?; set -e
           echo "::$tok::"
