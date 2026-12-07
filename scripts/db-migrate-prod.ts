@@ -11,8 +11,9 @@
  *   - SUPABASE_PROJECT_ENV=prod              (explicit opt-in)
  *   - DATABASE_URL_PROD                      (target connection)
  *   - URL contains sslmode=require
- *   - pg_dump and gpg available on PATH; BACKUP_PASSPHRASE configured, except the two narrowly gated managed-backup
- *     modes for TISS 0169–0174 and the commercial 0175 (see scripts/prod-migration-target.ts `decideBackupMode`).
+ *   - pg_dump and gpg available on PATH; BACKUP_PASSPHRASE configured, except the three narrowly gated managed-backup
+ *     modes for TISS 0169–0174, the commercial 0175 and the Feedback hotfix 0176 (see scripts/prod-migration-target.ts
+ *     `decideBackupMode`).
  *   - MIGRATION_FAILED.md absent from repo root
  *   - migration composition guard (src/lib/db/migration-composition.ts): the journal is
  *     contiguous, the cross-branch boundary 0158 → 0159 (#53) → 0160 (#55) is present with the
@@ -26,7 +27,8 @@
  *     on a single labelled connection (`application_name`), so Postgres itself refuses any write.
  *   - `--expect-to <tag>` (required to migrate, scripts/prod-migration-target.ts): the LAST pending
  *     migration must be exactly that tag — nothing beyond it is ever applied. TISS 0169–0174 needs its own daily GO;
- *     the 0175 must be the only pending entry and needs a separate daily commercial GO.
+ *     the 0175 must be the only pending entry and needs a separate daily commercial GO; the same for the 0176, with
+ *     its own daily GO (FEEDBACK_0176_PRODUCTION_DDL_GO).
  *     Checked read-only before the backup and again inside the lock.
  *   - SESSION LIMITS (scripts/migrate-session-limits.ts, `PRODUCTION_MIGRATION_LIMITS`): the Drizzle migrator runs
  *     in-process on ONE session-pooler connection with `lock_timeout` 3s, `statement_timeout` 60s,

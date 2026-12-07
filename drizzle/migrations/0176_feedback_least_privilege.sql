@@ -35,17 +35,9 @@
 -- Esta migration não foi aplicada em DEV nem em produção.
 --
 -- RECUO. Preferido: manter a 0176 e voltar só a aplicação; o envio fica indisponível e a leitura
--- segura continua. Voltar à 0072 reabre a exposição e só com decisão explícita:
---   DROP FUNCTION public.feedback_submit(uuid, text, text, feedback_category, feedback_priority, text, text, text);
---   DROP FUNCTION public.feedback_submission_state(uuid, text, text, feedback_category, feedback_priority);
---   DROP FUNCTION public.feedback_protocol(uuid, uuid, uuid);
---   DROP FUNCTION public.feedback_rate_limit();
---   DROP POLICY feedback_suggestions_command_read, feedback_suggestions_command_insert ON public.feedback_suggestions;
---   DROP POLICY feedback_history_command_insert ON public.feedback_history;
---   recriar feedback_suggestions_read/_write e feedback_history_read/_write como na 0072;
---   GRANT SELECT, INSERT ON public.feedback_suggestions, public.feedback_history TO authenticated;
---   REVOKE ALL ON public.feedback_suggestions, public.feedback_history FROM feedback_command;
---   REVOKE USAGE ON SCHEMA public FROM feedback_command; DROP ROLE feedback_command;
+-- segura continua. Voltar ao estado anterior reabre a exposição e só com decisão explícita, pelo
+-- `scripts/security/feedback-0176-rollback.ts`: recebe a impressão digital tirada antes da 0176,
+-- desfaz numa transação e só confirma se o estado final for igual a ela (ACL exato restaurado).
 -- Nenhum dado é alterado: relatos, eventos e protocolos existentes ficam como estão.
 
 -- ── Papel do comando ────────────────────────────────────────────────────────
@@ -74,7 +66,33 @@ GRANT USAGE ON SCHEMA public TO feedback_command;
 --> statement-breakpoint
 
 -- ── Acesso direto: só o resumo, só leitura ─────────────────────────────────
-REVOKE ALL ON public.feedback_suggestions, public.feedback_history FROM PUBLIC, anon, authenticated;
+-- O ponto de partida varia: no Supabase o ACL padrão do schema dá a `authenticated` SELECT, INSERT,
+-- UPDATE, DELETE e MAINTAIN, e o provisionamento do `qoro_runtime` (fora das migrations) dá a ele
+-- SELECT, INSERT, UPDATE e DELETE. Revogar por nome de papel deixaria sobras. Por isso zera todo
+-- beneficiário do ACL das duas tabelas (de tabela e de coluna), menos o dono e o `service_role`.
+-- O REVOKE de tabela também retira os privilégios de coluna do mesmo beneficiário. O que quem aplica
+-- não conseguir revogar (grant de outro concedente) fica, e a conferência final aborta.
+DO $$
+DECLARE
+  v_table regclass;
+  v_grantee text;
+BEGIN
+  FOREACH v_table IN ARRAY ARRAY['public.feedback_suggestions'::regclass, 'public.feedback_history'::regclass] LOOP
+    FOR v_grantee IN
+      SELECT DISTINCT CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(r.rolname) END
+        FROM (
+          SELECT (aclexplode(c.relacl)).grantee FROM pg_class c WHERE c.oid = v_table AND c.relacl IS NOT NULL
+          UNION
+          SELECT (aclexplode(a.attacl)).grantee FROM pg_attribute a WHERE a.attrelid = v_table AND a.attacl IS NOT NULL
+        ) g
+        LEFT JOIN pg_roles r ON r.oid = g.grantee
+       WHERE g.grantee <> (SELECT c.relowner FROM pg_class c WHERE c.oid = v_table)
+         AND g.grantee IS DISTINCT FROM (SELECT oid FROM pg_roles WHERE rolname = 'service_role')
+    LOOP
+      EXECUTE format('REVOKE ALL ON TABLE %s FROM %s', v_table, v_grantee);
+    END LOOP;
+  END LOOP;
+END $$;
 --> statement-breakpoint
 GRANT SELECT (id, clinic_id, user_id, title, category, priority, status, created_at, updated_at, deleted_at)
   ON public.feedback_suggestions TO authenticated;
@@ -420,6 +438,50 @@ BEGIN
      OR NOT has_function_privilege('feedback_command', v_protocol, 'EXECUTE')
      OR NOT has_function_privilege('feedback_command', v_limit, 'EXECUTE') THEN
     RAISE EXCEPTION '0176: execução das funções de Feedback fora do contrato.' USING ERRCODE = '42501';
+  END IF;
+  -- Tabelas: só o dono, o service_role e o comando; o comando só SELECT e INSERT, sem repassar.
+  SELECT string_agg(format('%s:%s:%s', c.relname,
+           CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type),
+           ', ' ORDER BY c.relname, a.grantee, a.privilege_type)
+    INTO v_bad
+    FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
+   WHERE c.oid IN ('public.feedback_suggestions'::regclass, 'public.feedback_history'::regclass)
+     AND a.grantee <> c.relowner
+     AND a.grantee IS DISTINCT FROM (SELECT oid FROM pg_roles WHERE rolname = 'service_role')
+     AND NOT (a.grantee = 'feedback_command'::regrole AND a.privilege_type IN ('SELECT', 'INSERT')
+              AND NOT a.is_grantable);
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION '0176: grant de tabela fora do contrato nas tabelas de Feedback: %', v_bad USING ERRCODE = '42501';
+  END IF;
+  IF (SELECT count(*) FROM pg_class c, aclexplode(c.relacl) a
+       WHERE c.oid IN ('public.feedback_suggestions'::regclass, 'public.feedback_history'::regclass)
+         AND a.grantee = 'feedback_command'::regrole AND a.privilege_type IN ('SELECT', 'INSERT')) <> 4 THEN
+    RAISE EXCEPTION '0176: feedback_command sem SELECT e INSERT nas duas tabelas.' USING ERRCODE = '42501';
+  END IF;
+  -- Colunas: só SELECT de authenticated, sem repassar, e exatamente nas colunas do resumo.
+  SELECT string_agg(format('%s.%s:%s:%s', c.relname, at.attname,
+           CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type),
+           ', ' ORDER BY c.relname, at.attnum, a.grantee, a.privilege_type)
+    INTO v_bad
+    FROM pg_class c
+    JOIN pg_attribute at ON at.attrelid = c.oid AND at.attacl IS NOT NULL
+    CROSS JOIN LATERAL aclexplode(at.attacl) a
+   WHERE c.oid IN ('public.feedback_suggestions'::regclass, 'public.feedback_history'::regclass)
+     AND NOT (a.grantee = 'authenticated'::regrole AND a.privilege_type = 'SELECT' AND NOT a.is_grantable
+              AND c.relname || '.' || at.attname = ANY (ARRAY[
+                'feedback_suggestions.id', 'feedback_suggestions.clinic_id', 'feedback_suggestions.user_id',
+                'feedback_suggestions.title', 'feedback_suggestions.category', 'feedback_suggestions.priority',
+                'feedback_suggestions.status', 'feedback_suggestions.created_at', 'feedback_suggestions.updated_at',
+                'feedback_suggestions.deleted_at', 'feedback_history.id', 'feedback_history.clinic_id',
+                'feedback_history.feedback_id', 'feedback_history.action', 'feedback_history.from_status',
+                'feedback_history.to_status', 'feedback_history.created_at']));
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION '0176: grant de coluna fora do resumo do authenticated: %', v_bad USING ERRCODE = '42501';
+  END IF;
+  IF (SELECT count(*) FROM pg_attribute at, aclexplode(at.attacl) a
+       WHERE at.attrelid IN ('public.feedback_suggestions'::regclass, 'public.feedback_history'::regclass)
+         AND at.attacl IS NOT NULL AND a.grantee = 'authenticated'::regrole AND a.privilege_type = 'SELECT') <> 17 THEN
+    RAISE EXCEPTION '0176: resumo do authenticated incompleto (esperadas 17 colunas).' USING ERRCODE = '42501';
   END IF;
 END $$;
 --> statement-breakpoint

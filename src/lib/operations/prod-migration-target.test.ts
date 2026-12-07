@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  FEEDBACK_BACKUP_MODE,
+  FEEDBACK_MIGRATION,
   RELEASE_GATED_FROM_IDX,
   RECEIPT_BACKUP_MODE,
   RECEIPT_MIGRATION,
   assertPendingWithinTarget,
   decideBackupMode,
+  feedbackGoFor,
+  feedbackRecoveryAcceptanceFor,
   parseExpectTo,
   receiptGoFor,
   receiptRecoveryAcceptanceFor,
@@ -127,17 +131,18 @@ describe('db:migrate:prod — 0175 com GO e recuperação próprios', () => {
   });
 
   it('recusa migrations futuras sem gate próprio', () => {
-    expect(() =>
-      assertPendingWithinTarget(
-        tail(176, 176),
-        '0176_m176',
-        {
-          TISS_PRODUCTION_DDL_GO: releaseGoFor(NOW),
-          ABACATEPAY_RECEIPT_PRODUCTION_DDL_GO: receiptGoFor(NOW),
-        },
-        NOW,
-      ),
-    ).toThrow(/posterior à 0175/u);
+    const allGo = {
+      TISS_PRODUCTION_DDL_GO: releaseGoFor(NOW),
+      ABACATEPAY_RECEIPT_PRODUCTION_DDL_GO: receiptGoFor(NOW),
+      FEEDBACK_0176_PRODUCTION_DDL_GO: feedbackGoFor(NOW),
+    };
+    expect(() => assertPendingWithinTarget(tail(177, 177), '0177_m177', allGo, NOW)).toThrow(
+      /posterior à 0176/u,
+    );
+    // A 0176 sob outra tag não herda o gate da 0176.
+    expect(() => assertPendingWithinTarget(tail(176, 176), '0176_m176', allGo, NOW)).toThrow(
+      /0176 como única pendente/u,
+    );
   });
 
   it('backup gerenciado da 0175 exige backup recente e aceite específico do risco de recuperação', () => {
@@ -278,5 +283,142 @@ describe('db:migrate:prod — backup B2 do release TISS 0169–0174 (decisão do
     expect(src).toMatch(
       /decideBackupMode\(process\.env, entries\(pendingInLock\), new Date\(\)\)\.mode !== backup\.mode/u,
     );
+  });
+});
+
+describe('db:migrate:prod — hotfix 0176 (Feedback com privilégio mínimo) com GO e recuperação próprios', () => {
+  const pending = [FEEDBACK_MIGRATION];
+  const backupAt = '2026-12-02T09:00:00Z';
+  const go = { FEEDBACK_0176_PRODUCTION_DDL_GO: feedbackGoFor(NOW) };
+
+  it('a 0176 sozinha e com o GO do dia passa; o GO tem o formato combinado', () => {
+    expect(feedbackGoFor(NOW)).toBe('hotfix-feedback-0176-2026-12-02');
+    expect(() => assertPendingWithinTarget(pending, FEEDBACK_MIGRATION.tag, go, NOW)).not.toThrow();
+  });
+
+  it('recusa a 0176 sem o GO do dia, mesmo com os GOs TISS e comercial', () => {
+    for (const value of [
+      undefined,
+      '',
+      'true',
+      'hotfix-feedback-0176-2026-12-01',
+      'hotfix-feedback-0176-2026-12-03',
+      receiptGoFor(NOW),
+    ]) {
+      expect(() =>
+        assertPendingWithinTarget(
+          pending,
+          FEEDBACK_MIGRATION.tag,
+          {
+            TISS_PRODUCTION_DDL_GO: releaseGoFor(NOW),
+            ABACATEPAY_RECEIPT_PRODUCTION_DDL_GO: receiptGoFor(NOW),
+            FEEDBACK_0176_PRODUCTION_DDL_GO: value,
+          },
+          NOW,
+        ),
+      ).toThrow(/FEEDBACK_0176_PRODUCTION_DDL_GO=hotfix-feedback-0176-2026-12-02/u);
+    }
+  });
+
+  it('recusa a 0176 junto com a 0175, com migration posterior ou parando antes dela', () => {
+    const allGo = {
+      ...go,
+      ABACATEPAY_RECEIPT_PRODUCTION_DDL_GO: receiptGoFor(NOW),
+    };
+    expect(() =>
+      assertPendingWithinTarget(
+        [RECEIPT_MIGRATION, FEEDBACK_MIGRATION],
+        FEEDBACK_MIGRATION.tag,
+        allGo,
+        NOW,
+      ),
+    ).toThrow(/única pendente/u);
+    expect(() =>
+      assertPendingWithinTarget(
+        [FEEDBACK_MIGRATION, { idx: 177, tag: '0177_m177' }],
+        '0177_m177',
+        allGo,
+        NOW,
+      ),
+    ).toThrow(/única pendente/u);
+    expect(() =>
+      assertPendingWithinTarget(
+        [FEEDBACK_MIGRATION, { idx: 177, tag: '0177_m177' }],
+        FEEDBACK_MIGRATION.tag,
+        allGo,
+        NOW,
+      ),
+    ).toThrow(/além do alvo/u);
+  });
+
+  it('backup gerenciado da 0176: só ela pendente, backup de até 36 h e o aceite do dia do recuo por DDL', () => {
+    const env = {
+      PROD_MIGRATION_BACKUP_MODE: FEEDBACK_BACKUP_MODE,
+      PROD_MANAGED_BACKUP_CONFIRMED_AT: backupAt,
+    };
+    expect(FEEDBACK_BACKUP_MODE).toBe('managed-feedback-0176');
+    expect(feedbackRecoveryAcceptanceFor(NOW)).toBe('accept-0176-ddl-rollback-2026-12-02');
+    expect(() => decideBackupMode(env, pending, NOW)).toThrow(/FEEDBACK_0176_RECOVERY_ACCEPTED/u);
+    expect(() =>
+      decideBackupMode(
+        { ...env, FEEDBACK_0176_RECOVERY_ACCEPTED: 'accept-0176-ddl-rollback-2026-12-01' },
+        pending,
+        NOW,
+      ),
+    ).toThrow(/FEEDBACK_0176_RECOVERY_ACCEPTED/u);
+    const accepted = {
+      ...env,
+      FEEDBACK_0176_RECOVERY_ACCEPTED: feedbackRecoveryAcceptanceFor(NOW),
+    };
+    expect(decideBackupMode(accepted, pending, NOW)).toEqual({
+      mode: 'managed-feedback-0176',
+      managedBackupAt: '2026-12-02T09:00:00.000Z',
+    });
+    expect(() => decideBackupMode(accepted, [RECEIPT_MIGRATION, ...pending], NOW)).toThrow(
+      /única pendente/u,
+    );
+    expect(() => decideBackupMode(accepted, [{ idx: 176, tag: '0176_outra' }], NOW)).toThrow(
+      /única pendente/u,
+    );
+    for (const at of ['2026-11-30T09:00:00Z', '2026-12-02T11:00:00Z', 'ontem', undefined]) {
+      expect(() =>
+        decideBackupMode({ ...accepted, PROD_MANAGED_BACKUP_CONFIRMED_AT: at }, pending, NOW),
+      ).toThrow(/36 h|CONFIRMED_AT/u);
+    }
+  });
+
+  it('os aceites de outros modos não valem para a 0176, e o da 0176 não vale para eles', () => {
+    expect(() =>
+      decideBackupMode(
+        {
+          PROD_MIGRATION_BACKUP_MODE: RECEIPT_BACKUP_MODE,
+          PROD_MANAGED_BACKUP_CONFIRMED_AT: backupAt,
+          ABACATEPAY_RECEIPT_RECOVERY_RISK_ACCEPTED: receiptRecoveryAcceptanceFor(NOW),
+        },
+        pending,
+        NOW,
+      ),
+    ).toThrow(/0175 como única pendente/u);
+    expect(() =>
+      decideBackupMode(
+        {
+          PROD_MIGRATION_BACKUP_MODE: 'managed-b2-0169-0174',
+          PROD_MANAGED_BACKUP_CONFIRMED_AT: backupAt,
+        },
+        pending,
+        NOW,
+      ),
+    ).toThrow(/exatamente 0169–0174/u);
+    expect(() =>
+      decideBackupMode(
+        {
+          PROD_MIGRATION_BACKUP_MODE: FEEDBACK_BACKUP_MODE,
+          PROD_MANAGED_BACKUP_CONFIRMED_AT: backupAt,
+          FEEDBACK_0176_RECOVERY_ACCEPTED: feedbackRecoveryAcceptanceFor(NOW),
+        },
+        [RECEIPT_MIGRATION],
+        NOW,
+      ),
+    ).toThrow(/0176 como única pendente/u);
   });
 });

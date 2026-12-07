@@ -199,6 +199,10 @@ const config = [
       // P15.8/P15.9: monitor do piloto TISS, operador SÓ LEITURA (cada bloco em transação READ ONLY, sem SET de
       // sessão; --expected-ref conferido contra a URL). Mesma entrada no scripts/arch-db-check.ts.
       'scripts/ops/tiss-pilot-monitor.ts',
+      // Hotfix 0176: recuo guardado (transação com limites, --expected-ref, ensaio por padrão, conferência final
+      // contra a impressão de antes) e o módulo de impressão digital, só leitura. Mesma entrada no arch-db-check.
+      'scripts/security/feedback-0176-rollback.ts',
+      'scripts/security/feedback-0176-state.ts',
     ],
     rules: {
       'no-restricted-imports': [
