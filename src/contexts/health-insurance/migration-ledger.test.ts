@@ -93,7 +93,12 @@ const pr53Tags = new Set(pr53Pinned(MANIFEST).map((p) => p.tag));
 /** A união na ordem do DEV (main + #53 + #55): igual nos dois estados do journal. */
 const union = withPr53(journal, MANIFEST);
 /** Comprovantes SaaS entram após a faixa atual do convênio, em 0175. */
-const commercialTags = new Set([...pr53Tags, '0175_saas_payment_receipt_reference']);
+const commercialTags = new Set([
+  ...pr53Tags,
+  '0175_saas_payment_receipt_reference',
+  // 0176 é da frente de feedback (least privilege), não do convênio: fica fora da faixa TISS.
+  '0176_feedback_least_privilege',
+]);
 const tiss = journal.filter((e) => e.idx >= 136 && !commercialTags.has(e.tag));
 
 describe('ordem das migrations na composição com o #53 (D22)', () => {
