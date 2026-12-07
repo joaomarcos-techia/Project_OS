@@ -49,6 +49,10 @@ Super-admin não recebe `clinic_id`. Para operar a UI de uma clínica precisa in
 
 Sugestão de tenant é privada ao autor por `userId`; outro membro da mesma clínica não pode lê-la. Super-admin tem visão global e exportação. Attachments não fazem parte da implementação atual.
 
+- O envio devolve o protocolo, que é o ID do registro e deriva de clínica, autor e chave da tentativa. Repetir o mesmo conteúdo devolve o mesmo protocolo, mesmo depois de o cache idempotente expirar; conteúdo diferente não altera o que já foi recebido e pede um novo relato.
+- Limite: 5 envios novos por autor e clínica em 10 minutos. Repetições não contam.
+- `/configuracoes/sugestoes?protocolo=<id>` mostra ao autor a situação e as datas de cada mudança, sem nota interna nem quem mudou. Protocolo alheio, inexistente ou excluído recebe a mesma resposta.
+
 ## Failure modes
 
 - Esconder botão não autoriza action.

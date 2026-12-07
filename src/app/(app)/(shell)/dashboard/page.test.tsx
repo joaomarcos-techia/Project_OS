@@ -12,6 +12,7 @@ const {
   getActivationChecklist,
   getCashFlowToday,
   getClinicTimezone,
+  getCurrentPractitioner,
   getCurrentUser,
   getDashboard,
   getProfileNames,
@@ -32,6 +33,7 @@ const {
   getActivationChecklist: vi.fn(),
   getCashFlowToday: vi.fn(),
   getClinicTimezone: vi.fn(),
+  getCurrentPractitioner: vi.fn(),
   getCurrentUser: vi.fn(),
   getDashboard: vi.fn(),
   getProfileNames: vi.fn(),
@@ -69,6 +71,8 @@ vi.mock('@/lib/env', async (importOriginal) => {
   };
 });
 vi.mock('@/contexts/tenancy/queries', () => ({ getClinicTimezone }));
+vi.mock('@/contexts/identity/internal/practitioner', () => ({ getCurrentPractitioner }));
+vi.mock('../consultorio/actions', () => ({ checkInPatient: vi.fn() }));
 vi.mock('@/contexts/identity/queries', () => ({ getProfileNames }));
 vi.mock('@/contexts/financial/queries', () => ({ getCashFlowToday, listCashFlowDaily }));
 vi.mock('@/lib/audit/recent', () => ({ getRecentActivity }));
@@ -102,8 +106,24 @@ const dashboard = {
       nome: 'Maria Silva',
       procedimento: 'Consulta cardiologia',
       status: 'confirmado',
+      patientId: 'patient-1',
+      urgencia: false,
+      esperaMin: null,
+      noConsultorio: false,
     },
   ],
+  proximaAcao: null,
+  filaIndisponivel: false,
+};
+const RECEPCAO = ['view:consultorio', 'view:agenda', 'edit:agenda', 'view:patient'];
+const doConsultorio = { ...dashboard.proximos[0]!, noConsultorio: true };
+const caixa = {
+  receber: 0,
+  pagar: 0,
+  recebidoHoje: 0,
+  pagoHoje: 0,
+  saldoHoje: 0,
+  contagens: { receber: 0, receberVencidos: 0, pagar: 0, recebimentos: 0, pagamentos: 0 },
 };
 
 const checklist = {
@@ -144,6 +164,7 @@ describe('DashboardPage', () => {
     demoEnv.DASHBOARD_DEMO_USER_ID = undefined;
     demoEnv.DASHBOARD_DEMO_CLINIC_ID = undefined;
     getCurrentUser.mockResolvedValue(currentUser(['view:financial', 'view:audit']));
+    getCurrentPractitioner.mockResolvedValue(false);
     getClinicTimezone.mockResolvedValue('America/Sao_Paulo');
     getDashboard.mockResolvedValue(dashboard);
     getActivationChecklist.mockResolvedValue(checklist);
@@ -225,9 +246,9 @@ describe('DashboardPage', () => {
 
   // UX-011 — a ordem do DOM é a ordem de leitura em qualquer largura: o CSS não
   // reordena mais os blocos no celular.
-  it('pendências vêm antes da ativação, dos indicadores, da agenda e do financeiro', async () => {
+  it('pendências vêm antes da ativação, da agenda, do turno e do financeiro', async () => {
     getCurrentUser.mockResolvedValue(
-      currentUser(['view:financial', 'view:audit', 'view:conversations']),
+      currentUser([...RECEPCAO, 'view:financial', 'view:audit', 'view:conversations']),
     );
     countOpenHandoffs.mockResolvedValue({ abertos: 2, vencidos: 1 });
 
@@ -235,8 +256,8 @@ describe('DashboardPage', () => {
 
     const ordem = [
       screen.getByRole('region', { name: 'Precisa de você' }),
-      screen.getByRole('region', { name: 'Sala de espera e atendimento' }),
       screen.getByRole('region', { name: 'Próximos na agenda' }),
+      screen.getByRole('region', { name: 'Sala de espera e atendimento' }),
       screen.getByRole('region', { name: 'Operação do turno' }),
       screen.getByRole('region', { name: 'Resumo financeiro' }),
       screen.getByRole('region', { name: 'Faturamento recebido' }),
@@ -285,7 +306,7 @@ describe('DashboardPage', () => {
     render(await DashboardPage());
 
     expect(screen.queryByText(/Dados ilustrativos somente nesta página/u)).toBeNull();
-    expect(getDashboard).toHaveBeenCalledWith(clinicId, 'America/Sao_Paulo');
+    expect(getDashboard).toHaveBeenCalledWith(clinicId, 'America/Sao_Paulo', { kind: 'none' });
     expect(getCashFlowToday).toHaveBeenCalled();
     expect(getRecentActivity).toHaveBeenCalled();
   });
@@ -297,7 +318,7 @@ describe('DashboardPage', () => {
     render(await DashboardPage());
 
     expect(screen.queryByText(/Dados ilustrativos somente nesta página/u)).toBeNull();
-    expect(getDashboard).toHaveBeenCalledWith(clinicId, 'America/Sao_Paulo');
+    expect(getDashboard).toHaveBeenCalledWith(clinicId, 'America/Sao_Paulo', { kind: 'none' });
   });
 
   it('mantém os gates financeiros e de auditoria também na prévia', async () => {
@@ -355,24 +376,9 @@ describe('DashboardPage', () => {
   it('mostra os horários no fuso da clínica', async () => {
     render(await DashboardPage());
 
-    // 13:30 UTC é 10:30 em São Paulo, no indicador e na lista.
-    expect(screen.getAllByText('10:30')).toHaveLength(2);
+    // 13:30 UTC é 10:30 em São Paulo; a hora aparece uma vez, na linha da consulta.
+    expect(screen.getAllByText('10:30')).toHaveLength(1);
     expect(screen.queryByText('13:30')).toBeNull();
-  });
-
-  it('a próxima consulta pula quem já está na sala de espera', async () => {
-    getDashboard.mockResolvedValue({
-      ...dashboard,
-      proximos: [
-        { ...dashboard.proximos[0], appointmentId: 'a', nome: 'Ana Lima', status: 'chegou' },
-        { ...dashboard.proximos[0], appointmentId: 'b', nome: 'Bia Reis', status: 'agendado' },
-      ],
-    });
-
-    render(await DashboardPage());
-
-    expect(screen.getByText('A seguir: Ana Lima')).toBeTruthy();
-    expect(screen.getByText('Bia Reis · Consulta cardiologia')).toBeTruthy();
   });
 
   it('o selo mostra o tempo de espera sem comparar com um limite', async () => {
@@ -434,7 +440,6 @@ describe('DashboardPage', () => {
 
     expect(screen.getByText('Sem próximas consultas hoje')).toBeTruthy();
     expect(screen.getByText('Nenhum paciente a chegar ou aguardando.')).toBeTruthy();
-    expect(screen.getByText('Nenhuma consulta pela frente hoje')).toBeTruthy();
     expect(screen.queryByText('Agenda livre hoje')).toBeNull();
   });
 
@@ -492,6 +497,112 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Próximos na agenda')).toBeTruthy();
   });
 
+  describe('a próxima ação de cada perfil', () => {
+    const comAcao = (kind: string, consulta: object = doConsultorio) =>
+      getDashboard.mockResolvedValue({
+        ...dashboard,
+        proximos: [consulta],
+        proximaAcao: { kind, consulta },
+      });
+    const primarios = () =>
+      [...document.querySelectorAll('a, button')].filter((el) =>
+        el.className.split(/\s+/u).includes('bg-primary'),
+      );
+
+    it('recepção: registra a chegada do painel, num único botão primário', async () => {
+      getCurrentUser.mockResolvedValue(currentUser(RECEPCAO));
+      comAcao('receber');
+
+      render(await DashboardPage());
+
+      expect(getDashboard).toHaveBeenCalledWith(clinicId, 'America/Sao_Paulo', {
+        kind: 'reception',
+      });
+      const pendencias = within(screen.getByRole('region', { name: 'Precisa de você' }));
+      expect(pendencias.getByText('Próxima chegada')).toBeTruthy();
+      expect(
+        pendencias.getByRole('button', { name: 'Registrar chegada de Maria Silva' }),
+      ).toBeTruthy();
+      expect(pendencias.getByRole('link', { name: 'Maria Silva' }).getAttribute('href')).toBe(
+        '/pacientes/patient-1',
+      );
+      expect(primarios()).toHaveLength(1);
+      expect(primarios()[0]!.textContent).toBe('Registrar chegada');
+    });
+
+    it('quem atende: a leitura leva a identidade e o destaque abre o Consultório', async () => {
+      getCurrentUser.mockResolvedValue(currentUser(RECEPCAO));
+      getCurrentPractitioner.mockResolvedValue(true);
+      comAcao('chamar', { ...doConsultorio, status: 'chegou', esperaMin: 24, urgencia: true });
+
+      render(await DashboardPage());
+
+      expect(getDashboard).toHaveBeenCalledWith(clinicId, 'America/Sao_Paulo', {
+        kind: 'professional',
+        userId: 'user-1',
+      });
+      const pendencias = within(screen.getByRole('region', { name: 'Precisa de você' }));
+      expect(pendencias.getByText('Próximo da fila')).toBeTruthy();
+      expect(pendencias.getByText('Urgência')).toBeTruthy();
+      expect(pendencias.getByText(/Na sala há 24 min/u)).toBeTruthy();
+      expect(pendencias.getByText('Maria Silva')).toBeTruthy();
+      // A rota abre a fila padrão: nenhum link a ela pode prometer um paciente.
+      const links = [...document.querySelectorAll('a[href="/consultorio"]')].filter(
+        (link) => link.getAttribute('data-slot') !== 'stat-card',
+      );
+      expect(links).toHaveLength(3);
+      for (const link of links) {
+        expect(link.textContent).toBe('Abrir o Consultório');
+        expect(link.getAttribute('aria-label')).toBeNull();
+      }
+    });
+
+    it('sem edit:agenda não oferece a chegada; sem view:patient não linka a ficha', async () => {
+      getCurrentUser.mockResolvedValue(currentUser(['view:consultorio']));
+      comAcao('receber');
+
+      const { container } = render(await DashboardPage());
+
+      expect(screen.queryByRole('button', { name: /Registrar chegada/u })).toBeNull();
+      expect(container.innerHTML).not.toContain('/pacientes/patient-1');
+      expect(container.querySelector('a[href="/agenda"]')).toBeNull();
+    });
+
+    it('financeiro: entra pelo Caixa, vê o dinheiro primeiro e nenhum link ao Consultório', async () => {
+      getCurrentUser.mockResolvedValue(
+        currentUser(['view:financial', 'view:agenda', 'view:patient']),
+      );
+      getCashFlowToday.mockResolvedValue({
+        ...caixa,
+        contagens: { ...caixa.contagens, receber: 5, receberVencidos: 3 },
+      });
+
+      const { container } = render(await DashboardPage());
+
+      expect(getCurrentPractitioner).not.toHaveBeenCalled();
+      expect(container.querySelector('a[href="/consultorio"]')).toBeNull();
+      expect(screen.getAllByRole('link', { name: 'Abrir o Caixa' })[0]!.getAttribute('href')).toBe(
+        '/caixa',
+      );
+      expect(
+        screen
+          .getByRole('link', { name: /3 cobranças a receber estão vencidas/u })
+          .getAttribute('href'),
+      ).toBe('/financeiro?tipo=receber');
+      expect(
+        screen
+          .getByRole('region', { name: 'Resumo financeiro' })
+          .compareDocumentPosition(screen.getByRole('region', { name: 'Próximos na agenda' })) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it('a única falta do dia aparece com o nome', async () => {
+      render(await DashboardPage());
+      expect(screen.getByText('Faltou: Rita Bueno')).toBeTruthy();
+    });
+  });
+
   describe('leitura secundária que falha', () => {
     const FAILED = 'Não foi possível carregar este bloco.';
     const regionOf = (name: string) => within(screen.getByRole('region', { name }));
@@ -545,6 +656,36 @@ describe('DashboardPage', () => {
       expect(pendencias.getByText(FAILED)).toBeTruthy();
       expect(pendencias.getByText('2 conversas da IA precisam de alguém da equipe')).toBeTruthy();
       expect(pendencias.getByText('1 com prazo de atendimento vencido')).toBeTruthy();
+    });
+
+    it('sem saber de quem é a fila, não aponta paciente e avisa', async () => {
+      getCurrentUser.mockResolvedValue(currentUser(RECEPCAO));
+      getCurrentPractitioner.mockRejectedValue(new Error('db fora do ar'));
+
+      render(await DashboardPage());
+
+      expect(getDashboard).toHaveBeenCalledWith(clinicId, 'America/Sao_Paulo', { kind: 'none' });
+      expect(regionOf('Precisa de você').getByText(FAILED)).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Abrir o Consultório' })).toBeTruthy();
+    });
+
+    it('ordem da fila fora do ar: avisa em "Precisa de você" e mantém o resto', async () => {
+      getCurrentUser.mockResolvedValue(currentUser([...RECEPCAO, 'view:conversations']));
+      countOpenHandoffs.mockResolvedValue({ abertos: 2, vencidos: 0 });
+      getDashboard.mockResolvedValue({
+        ...dashboard,
+        proximos: [doConsultorio],
+        filaIndisponivel: true,
+      });
+
+      const { container } = render(await DashboardPage());
+
+      const pendencias = regionOf('Precisa de você');
+      expect(pendencias.getByText('Não foi possível carregar a ordem da fila.')).toBeTruthy();
+      expect(pendencias.getByText('2 conversas da IA precisam de alguém da equipe')).toBeTruthy();
+      expect(container.querySelector('[data-next-action]')).toBeNull();
+      expect(regionOf('Próximos na agenda').getByText('Maria Silva')).toBeTruthy();
+      expect(regionOf('Sala de espera e atendimento').getByText('24 min de espera')).toBeTruthy();
     });
 
     it('sem a permissão, a leitura nem acontece e não há bloco de falha', async () => {

@@ -4,12 +4,44 @@ import type { HandoffPulse } from '@/contexts/ai-agent/queries';
 import type { CashFlowDTO } from '@/contexts/financial/types';
 import type { AuditActivity } from '@/lib/audit/recent';
 
-import type { DashboardDTO } from './data';
+import type { DashboardDTO, DashboardUpcoming } from './data';
 
 /** Prévia visual de uma conta de teste; nenhum registro é escrito no domínio. */
 export function dashboardDemoData(userId: string, days: string[], now = new Date()) {
   const appointmentAt = (minutes: number) =>
     new Date(now.getTime() + minutes * 60_000).toISOString();
+  // Sem ficha e sem Consultório: são pessoas inventadas, e a ação cairia em dados reais.
+  const semAcao = { patientId: null, urgencia: false, esperaMin: null, noConsultorio: false };
+  const proximos: DashboardUpcoming[] = [
+    {
+      appointmentId: 'demo-appointment-1',
+      horario: appointmentAt(20),
+      nome: 'Paciente ilustrativo A',
+      procedimento: 'Consulta de retorno',
+      profissional: 'Profissional ilustrativo',
+      status: 'chegou',
+      ...semAcao,
+      esperaMin: 14,
+    },
+    {
+      appointmentId: 'demo-appointment-2',
+      horario: appointmentAt(50),
+      nome: 'Paciente ilustrativo B',
+      procedimento: 'Primeira consulta',
+      profissional: 'Profissional ilustrativo',
+      status: 'confirmado',
+      ...semAcao,
+    },
+    {
+      appointmentId: 'demo-appointment-3',
+      horario: appointmentAt(80),
+      nome: 'Paciente ilustrativo C',
+      procedimento: 'Consulta de acompanhamento',
+      profissional: 'Profissional ilustrativo',
+      status: 'agendado',
+      ...semAcao,
+    },
+  ];
   const dashboard: DashboardDTO = {
     consultasHoje: 11,
     aguardando: 1,
@@ -21,32 +53,9 @@ export function dashboardDemoData(userId: string, days: string[], now = new Date
     maiorEsperaMin: 14,
     maiorEsperaNome: 'Paciente ilustrativo A',
     naoFaturados: 0,
-    proximos: [
-      {
-        appointmentId: 'demo-appointment-1',
-        horario: appointmentAt(20),
-        nome: 'Paciente ilustrativo A',
-        procedimento: 'Consulta de retorno',
-        profissional: 'Profissional ilustrativo',
-        status: 'chegou',
-      },
-      {
-        appointmentId: 'demo-appointment-2',
-        horario: appointmentAt(50),
-        nome: 'Paciente ilustrativo B',
-        procedimento: 'Primeira consulta',
-        profissional: 'Profissional ilustrativo',
-        status: 'confirmado',
-      },
-      {
-        appointmentId: 'demo-appointment-3',
-        horario: appointmentAt(80),
-        nome: 'Paciente ilustrativo C',
-        procedimento: 'Consulta de acompanhamento',
-        profissional: 'Profissional ilustrativo',
-        status: 'agendado',
-      },
-    ],
+    proximos,
+    proximaAcao: null,
+    filaIndisponivel: false,
   };
   const flow: CashFlowDTO = {
     receber: 2360,

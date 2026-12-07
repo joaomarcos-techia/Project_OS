@@ -1,3 +1,5 @@
+import Link from 'next/link';
+
 import { Alert } from '@/components/ui/alert';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PageHeader } from '@/components/ui/page-header';
@@ -9,12 +11,27 @@ import { getSubscriptionInvoiceHistory } from '@/contexts/billing/internal/subsc
 
 import { PlanChangeForm } from './plan-change-form';
 import { DeferredSubscription } from './deferred-subscription';
+import { DetalhesAssinatura } from './detalhes-assinatura';
 
 export const dynamic = 'force-dynamic';
 
 const crumbs = [{ label: 'Configurações', href: '/configuracoes' }, { label: 'Assinatura' }];
+const verDetalhes = (
+  <Link
+    prefetch={false}
+    className="text-sm text-primary underline underline-offset-2"
+    href="/configuracoes/assinatura?visao=detalhes"
+  >
+    Ver detalhes da assinatura
+  </Link>
+);
 
-export default async function AssinaturaPage() {
+export default async function AssinaturaPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ visao?: string | string[] }>;
+} = {}) {
+  if ((await searchParams)?.visao === 'detalhes') return DetalhesAssinatura();
   const user = await requireUser();
   // O menu de configurações pode ser alcançado por perfis sem esta permissão.
   // Negativa de RBAC é estado esperado de UI, não exceção de servidor/Sentry.
@@ -42,6 +59,7 @@ export default async function AssinaturaPage() {
           crumbs={crumbs}
           title="Assinatura"
           description="Acompanhe sua avaliação e a contratação do plano."
+          actions={verDetalhes}
         />
         <DeferredSubscription {...deferred} />
         {deferred.paid ? (
@@ -123,6 +141,7 @@ export default async function AssinaturaPage() {
             crumbs={crumbs}
             title="Assinatura"
             description="Acompanhe o plano da sua clínica."
+            actions={verDetalhes}
           />
           <Alert variant="warning" title="Gestão da assinatura temporariamente indisponível">
             Não foi possível carregar a integração desta assinatura. Tente novamente em instantes ou
@@ -153,6 +172,7 @@ export default async function AssinaturaPage() {
         crumbs={crumbs}
         title="Assinatura"
         description="Compare planos, acompanhe limites e altere sua assinatura com segurança."
+        actions={verDetalhes}
       />
       <PlanChangeForm {...overview} />
     </>
