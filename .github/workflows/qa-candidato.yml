@@ -1220,13 +1220,18 @@ jobs:
       - name: Desmonta só a pilha deste job
         if: always()
         run: |
+          set -euo pipefail
           D="$RUNNER_TEMP/e2e"
-          if [ -f "$D/server.pid" ]; then kill "$(cat "$D/server.pid")" 2> /dev/null; fi
+          # Encerrar o servidor e a pilha é melhor esforço: o servidor já pode ter saído no passo do Playwright.
+          if [ -f "$D/server.pid" ]; then kill "$(cat "$D/server.pid")" 2> /dev/null || true; fi
           if [ -f "$D/stack/supabase/config.toml" ]; then
-            npx --yes "$SUPABASE_CLI" stop --workdir "$D/stack" --no-backup > /dev/null 2>&1
+            npx --yes "$SUPABASE_CLI" stop --workdir "$D/stack" --no-backup > /dev/null 2>&1 || true
           fi
-          rm -f "$D/app.env" "$D/user.env" "$D/status.json" "$D/tls.key"
-          true
+          # A remoção dos arquivos com chaves roda sempre e não é mascarada: se falhar, o passo falha.
+          arquivos=("$D/app.env" "$D/user.env" "$D/status.json" "$D/tls.key")
+          rm -f "${arquivos[@]}"
+          for f in "${arquivos[@]}"; do [ ! -e "$f" ] || { echo "desmontagem: $(basename "$f") ainda existe"; exit 1; }; done
+          echo "desmontagem: app.env, user.env, status.json e tls.key ausentes"
 
   relatorio:
     name: relatorio
