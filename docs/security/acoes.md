@@ -6,7 +6,7 @@ Escopo: AST de arquivos JS/TS de runtime sob `src` (test/spec excluídos); leitu
 
 **Limite da evidência:** `session` significa caminho de chamadas resolvido até `requireUser`, não prova de que esse guard precede todo efeito em todo ramo. Exceções públicas listam a chamada revisada; presença não substitui teste de rejeição. Props indiretas por estado/spread, dispatch dinâmico e chamadas por reflexão exigem teste de runtime. `REVIEW_REQUIRED` bloqueia o check; não equivale automaticamente a vulnerabilidade.
 
-Contagem: 301 actions (0 inline); 78 métodos em 74 handlers; 97 props com referência de action; 1284 acessos diretos a process.env; 10 nomes NEXT_PUBLIC.
+Contagem: 301 actions (0 inline); 78 métodos em 74 handlers; 97 props com referência de action; 1294 acessos diretos a process.env; 10 nomes NEXT_PUBLIC.
 
 O snapshot `inventory-before.json` registra o estado bruto inicial desta subfase. Não é regravado por `--write`. Correções de outras subfases podem preceder essa captura; não é apresentado como snapshot do HEAD original.
 
@@ -697,9 +697,9 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `scripts/db-migrate-dev-limited.ts:48`                                                  | `MIGRATE_LOCK_TIMEOUT`                 | `process.env.MIGRATE_LOCK_TIMEOUT`                                          |
 | `scripts/db-migrate-dev-limited.ts:49`                                                  | `MIGRATE_STATEMENT_TIMEOUT`            | `process.env.MIGRATE_STATEMENT_TIMEOUT`                                     |
 | `scripts/db-migrate-dev.ts:35`                                                          | `<object>`                             | `process.env`                                                               |
-| `scripts/db-migrate-prod.ts:264`                                                        | `<object>`                             | `process.env`                                                               |
-| `scripts/db-migrate-prod.ts:282`                                                        | `<object>`                             | `process.env`                                                               |
-| `scripts/db-migrate-prod.ts:302`                                                        | `<object>`                             | `process.env`                                                               |
+| `scripts/db-migrate-prod.ts:266`                                                        | `<object>`                             | `process.env`                                                               |
+| `scripts/db-migrate-prod.ts:284`                                                        | `<object>`                             | `process.env`                                                               |
+| `scripts/db-migrate-prod.ts:304`                                                        | `<object>`                             | `process.env`                                                               |
 | `scripts/db-studio.ts:13`                                                               | `NODE_ENV`                             | `process.env.NODE_ENV`                                                      |
 | `scripts/db-studio.ts:23`                                                               | `<object>`                             | `process.env`                                                               |
 | `scripts/delete-test-clinics-prod.ts:159`                                               | `<dynamic>`                            | `process.env[name]`                                                         |
@@ -1004,6 +1004,16 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
 | `scripts/security/dev-order-chain.ts:22`                                                | `PR53_REF`                             | `process.env.PR53_REF`                                                      |
 | `scripts/security/dev-order-chain.ts:63`                                                | `PR53_CANDIDATE_REF`                   | `process.env.PR53_CANDIDATE_REF`                                            |
 | `scripts/security/dev-order-chain.ts:84`                                                | `PR53_REF`                             | `process.env.PR53_REF`                                                      |
+| `scripts/security/feedback-0176-rollback.ts:239`                                        | `FEEDBACK_0176_ROLLBACK_DATABASE_URL`  | `process.env.FEEDBACK_0176_ROLLBACK_DATABASE_URL`                           |
+| `scripts/security/feedback-migrator-role-db.ts:49`                                      | `FEEDBACK_0176_SQL`                    | `process.env.FEEDBACK_0176_SQL`                                             |
+| `scripts/security/feedback-migrator-role-db.ts:50`                                      | `FEEDBACK_0176_MODE`                   | `process.env.FEEDBACK_0176_MODE`                                            |
+| `scripts/security/feedback-migrator-role-db.ts:57`                                      | `FEEDBACK_0176_PRE`                    | `process.env.FEEDBACK_0176_PRE`                                             |
+| `scripts/security/feedback-submission-db.ts:25`                                         | `FEEDBACK_0176_PRE`                    | `process.env.FEEDBACK_0176_PRE`                                             |
+| `scripts/security/feedback-submission-db.ts:26`                                         | `FEEDBACK_0176_SQL`                    | `process.env.FEEDBACK_0176_SQL`                                             |
+| `scripts/security/feedback-submission-db.ts:70`                                         | `DATABASE_URL`                         | `process.env.DATABASE_URL`                                                  |
+| `scripts/security/feedback-submission-db.ts:71`                                         | `DATABASE_URL_RUNTIME`                 | `process.env.DATABASE_URL_RUNTIME`                                          |
+| `scripts/security/feedback-submission-db.ts:72`                                         | `NEXT_PUBLIC_SUPABASE_URL`             | `process.env.NEXT_PUBLIC_SUPABASE_URL`                                      |
+| `scripts/security/feedback-submission-db.ts:73`                                         | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`                          |
 | `scripts/security/health-insurance-appeal-xml-db.ts:20`                                 | `DATABASE_URL`                         | `process.env.DATABASE_URL`                                                  |
 | `scripts/security/health-insurance-appeal-xml-db.ts:21`                                 | `DATABASE_URL_RUNTIME`                 | `process.env.DATABASE_URL_RUNTIME`                                          |
 | `scripts/security/health-insurance-appeal-xml-db.ts:22`                                 | `NEXT_PUBLIC_SUPABASE_URL`             | `process.env.NEXT_PUBLIC_SUPABASE_URL`                                      |
