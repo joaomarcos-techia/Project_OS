@@ -14,13 +14,27 @@
  * Este teste é o guard permanente da CLASSE (regra #62): qualquer página que
  * chame `notFound()` não pode ter um `loading.tsx` irmão, senão o soft-404
  * volta silenciosamente na próxima rota criada.
+ *
+ * E1-ERR-2: "chama `notFound()`" agora inclui o 404 dado por um helper (ex.: `guardAdminAccess()`), descoberto
+ * por ponto fixo em `src/lib/test/not-found-graph.ts`, com os comentários removidos antes da busca. A regra vale
+ * também para `layout.tsx` que dá 404: nenhum `loading.tsx` nos segmentos ACIMA dele.
+ * Limites (escapam da detecção): reexportação, import de namespace com chamada por membro e chamada dinâmica
+ * (`import()`, função guardada em variável). Alias de import é seguido.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { analisar404, lerFontes, loadingsAcima } from '@/lib/test/not-found-graph';
+
 const APP_DIR = resolve(process.cwd(), 'src/app');
+const SRC_DIR = resolve(process.cwd(), 'src');
+const analise = analisar404(lerFontes(SRC_DIR));
+/** Arquivos de rota que dão 404, relativos a `src/app`. */
+const rotas404 = [...analise.modulos]
+  .filter((m) => m.startsWith('app/'))
+  .map((m) => m.slice('app/'.length));
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
@@ -34,12 +48,26 @@ function walk(dir: string, out: string[] = []): string[] {
 const files = walk(APP_DIR);
 const pages = files.filter((f) => f.endsWith(`${'page'}.tsx`));
 
-/** Páginas que decidem ausência de recurso via `notFound()`. */
-const notFoundPages = pages.filter((f) => readFileSync(f, 'utf8').includes('notFound()'));
+/** Páginas que decidem ausência de recurso via `notFound()`, direto ou por helper. */
+const notFoundPages = pages.filter((f) =>
+  rotas404.includes(relative(APP_DIR, f).split('\\').join('/')),
+);
+/** Layouts que dão 404, direto ou por helper. */
+const notFoundLayouts = rotas404.filter((r) => /(^|\/)layout\.tsx$/u.test(r));
 
 describe('HTTP-001 — 404 antes do commit dos headers', () => {
   it('existem páginas que sinalizam ausência (o teste não é vazio)', () => {
     expect(notFoundPages.length).toBeGreaterThan(0);
+  });
+
+  it('a descoberta de helpers encontra o guardAdminAccess (a busca não quebrou em silêncio)', () => {
+    expect([...analise.helpers]).toContain('guardAdminAccess');
+    expect(notFoundLayouts).toContain('(admin)/admin/layout.tsx');
+  });
+
+  it.each(notFoundLayouts)('layout %s não tem loading.tsx em nenhum segmento acima', (layout) => {
+    const acima = loadingsAcima(APP_DIR, layout, existsSync);
+    expect(acima, `boundaries de streaming acima de ${layout}`).toEqual([]);
   });
 
   it.each(notFoundPages.map((f) => relative(APP_DIR, f)))(
