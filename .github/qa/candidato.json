@@ -1,0 +1,60 @@
+{
+  "versao": 1,
+  "unidade": "QORO-EVOL01-hotfix-0176",
+  "sha_codigo": "18ba132e631001dc1156213c20f42d86ffb50d76",
+  "sha_pai_controle": "f3ec2edf4bf576a049698dfa160d8505dd8a7676",
+  "base_publicacao": "79577d3a50621d74253ad4c66914f6c1544a5eb4",
+  "focal": [
+    "src/app/(app)/(shell)/configuracoes/sugestoes/actions.test.ts",
+    "src/app/(app)/(shell)/configuracoes/sugestoes/feedback-form.test.tsx",
+    "src/app/(app)/(shell)/configuracoes/sugestoes/page.test.tsx",
+    "src/contexts/feedback/internal/submission.test.ts",
+    "src/contexts/feedback/internal/suggestions.test.ts",
+    "src/contexts/health-insurance/migration-ledger.test.ts",
+    "src/lib/operations/prod-migration-target.test.ts",
+    "src/lib/security/route-test-ratchet.test.ts"
+  ],
+  "controle": {
+    "testes_sobrepostos": [
+      "src/contexts/feedback/internal/suggestions.test.ts"
+    ],
+    "ausentes_no_pai": [],
+    "falhas_esperadas": [
+      {
+        "arquivo": "src/contexts/feedback/internal/suggestions.test.ts",
+        "nome": "data impossível 2026-02-31T12:00:00.123456Z volta à primeira página",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/feedback/internal/suggestions.test.ts",
+        "nome": "data impossível 2026-02-29T12:00:00.123456Z volta à primeira página",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/feedback/internal/suggestions.test.ts",
+        "nome": "data impossível 2026-13-03T12:00:00.123456Z volta à primeira página",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/feedback/internal/suggestions.test.ts",
+        "nome": "data impossível 2026-00-10T12:00:00.123456Z volta à primeira página",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/feedback/internal/suggestions.test.ts",
+        "nome": "data impossível 2026-12-03T25:61:00.123456Z volta à primeira página",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/feedback/internal/suggestions.test.ts",
+        "nome": "data impossível 2026-12-03T23:59:60.123456Z volta à primeira página",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/contexts/feedback/internal/suggestions.test.ts",
+        "nome": "data impossível 0000-01-01T00:00:00.123456Z volta à primeira página",
+        "erro": "assercao"
+      }
+    ]
+  }
+}
