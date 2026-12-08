@@ -21,6 +21,7 @@ import { loadTrialAccessForRequest } from './_painel/trial-access-request';
 import { TrialAccessNotice } from './_painel/trial-access-notice';
 import { LastAccessNotice } from '@/app/(app)/_lib/last-access-notice';
 
+import { FeedbackLauncher } from './_painel/feedback-launcher';
 import { HandoffWatcher } from './_painel/handoff-watcher';
 import { TOUR_STEPS } from '@/contexts/onboarding';
 
@@ -139,6 +140,8 @@ export default async function ShellLayout({ children }: { children: ReactNode })
         <LastAccessNotice />
         {children}
       </PainelShell>
+      {/* Relato é gravado em nome da pessoa na clínica: fora de impersonação e só com clínica. */}
+      {user.clinicId && !impersonation ? <FeedbackLauncher /> : null}
     </>
   );
 }

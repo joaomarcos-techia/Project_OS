@@ -1,0 +1,108 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type * as Navigation from 'next/navigation';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const m = vi.hoisted(() => ({ submitFeedbackAction: vi.fn(), pathname: '/dashboard' }));
+vi.mock('../configuracoes/sugestoes/actions', () => ({
+  submitFeedbackAction: m.submitFeedbackAction,
+}));
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof Navigation>()),
+  usePathname: () => m.pathname,
+}));
+
+import { FeedbackLauncher } from './feedback-launcher';
+
+const PROTOCOL = '50000000-0000-8000-8000-000000000001';
+const trigger = () => screen.getByRole('button', { name: 'Enviar feedback' });
+const title = () => screen.getByLabelText<HTMLInputElement>(/Título/u);
+const description = () => screen.getByLabelText<HTMLTextAreaElement>(/Descrição/u);
+const sent = (call: number) =>
+  Object.fromEntries(m.submitFeedbackAction.mock.calls[call]![1] as FormData) as Record<
+    string,
+    string
+  >;
+const close = () => fireEvent.click(screen.getByRole('button', { name: 'Fechar' }));
+const fill = () => {
+  fireEvent.change(title(), { target: { value: 'Filtro por médico' } });
+  fireEvent.change(description(), { target: { value: 'Quero filtrar a agenda por médico.' } });
+  fireEvent.change(screen.getByLabelText(/Categoria/u), { target: { value: 'bug' } });
+};
+
+beforeEach(() => {
+  m.submitFeedbackAction.mockReset();
+  m.pathname = '/dashboard';
+});
+afterEach(cleanup);
+
+describe('FeedbackLauncher', () => {
+  it('abre o formulário sobre a tela atual, com o caminho para os envios', () => {
+    render(<FeedbackLauncher />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(trigger());
+
+    expect(screen.getByRole('dialog', { name: 'Enviar feedback' })).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: 'Meus envios e protocolos' }).getAttribute('href'),
+    ).toBe('/configuracoes/sugestoes');
+  });
+
+  it.each(['/conversas', '/conversas/abc', '/configuracoes/sugestoes'])(
+    'não aparece em %s',
+    (pathname) => {
+      m.pathname = pathname;
+      render(<FeedbackLauncher />);
+      expect(screen.queryByRole('button', { name: 'Enviar feedback' })).toBeNull();
+    },
+  );
+
+  it('fecha o painel quando a pessoa muda de tela', () => {
+    const view = render(<FeedbackLauncher />);
+    fireEvent.click(trigger());
+
+    m.pathname = '/agenda';
+    view.rerender(<FeedbackLauncher />);
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('devolve o texto e a mesma chave a quem fechou depois de um envio sem confirmação', async () => {
+    m.submitFeedbackAction.mockRejectedValueOnce(new Error('rede'));
+    m.submitFeedbackAction.mockResolvedValue({ error: null, success: true, protocol: PROTOCOL });
+    render(<FeedbackLauncher />);
+    fireEvent.click(trigger());
+    fill();
+    fireEvent.submit(title().form!);
+    await screen.findByRole('alert');
+    close();
+
+    fireEvent.click(trigger());
+    expect(title().value).toBe('Filtro por médico');
+    expect(description().value).toBe('Quero filtrar a agenda por médico.');
+    fireEvent.submit(title().form!);
+    await screen.findByRole('link', { name: `Protocolo ${PROTOCOL}` });
+
+    expect(sent(1).idempotencyKey).toBe(sent(0).idempotencyKey);
+    expect(sent(1).category).toBe('bug');
+  });
+
+  it('depois do sucesso o formulário volta vazio, também ao reabrir um rascunho', async () => {
+    m.submitFeedbackAction.mockResolvedValue({ error: null, success: true, protocol: PROTOCOL });
+    render(<FeedbackLauncher />);
+    fireEvent.click(trigger());
+    fill();
+    close();
+    fireEvent.click(trigger());
+
+    fireEvent.submit(title().form!);
+    await screen.findByRole('link', { name: `Protocolo ${PROTOCOL}` });
+    await vi.waitFor(() => expect(title().value).toBe(''));
+    close();
+    fireEvent.click(trigger());
+
+    expect(title().value).toBe('');
+    expect(description().value).toBe('');
+  });
+});

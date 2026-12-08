@@ -39,7 +39,19 @@ async function submit(
   }
 }
 
-export function FeedbackForm() {
+/** Rascunho de quem fecha o painel flutuante antes de terminar; vive só na memória da aba. */
+export type FeedbackDraft = {
+  title: string;
+  description: string;
+  category: string;
+  priority: string;
+  /** A mesma chave acompanha o texto: reenviar depois de reabrir não duplica o relato. */
+  idempotencyKey: string;
+};
+
+const DRAFT_FIELDS = ['title', 'description', 'category', 'priority'] as const;
+
+export function FeedbackForm({ draft }: { draft?: { current: FeedbackDraft | null } }) {
   const [state, action, pending] = useActionState(submit, INITIAL);
   const [idempotencyKey, setIdempotencyKey] = useState('');
   const [browser, setBrowser] = useState('');
@@ -48,19 +60,40 @@ export function FeedbackForm() {
   const resultRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setIdempotencyKey(uuidv4());
+    // Pelos campos, e não por `defaultValue`: assim o `reset()` do sucesso volta ao vazio.
+    const saved = draft?.current;
+    for (const name of saved ? DRAFT_FIELDS : []) {
+      const field = formRef.current?.elements.namedItem(name);
+      if (field) (field as HTMLInputElement).value = saved![name];
+    }
+    setIdempotencyKey(saved?.idempotencyKey || uuidv4());
     setBrowser(navigator.userAgent.slice(0, 512));
     setPlatform((navigator.platform || 'unknown').slice(0, 256));
-  }, []);
+  }, [draft]);
   useEffect(() => {
     if (state === INITIAL) return;
     if (state.success) {
+      if (draft) draft.current = null;
       formRef.current?.reset();
       setIdempotencyKey(uuidv4());
     }
     // O botão fica desabilitado durante o envio e perde o foco.
     resultRef.current?.focus();
-  }, [state]);
+  }, [draft, state]);
+
+  const remember = (key: string) => {
+    const form = formRef.current;
+    if (!draft || !form) return;
+    const data = new FormData(form);
+    const text = (name: string) => String(data.get(name) ?? '');
+    draft.current = {
+      title: text('title'),
+      description: text('description'),
+      category: text('category'),
+      priority: text('priority'),
+      idempotencyKey: key,
+    };
+  };
 
   // Por `onSubmit`: com `action`, o React limpa o formulário também quando o envio falha.
   const send = (newKey?: string) => {
@@ -71,6 +104,7 @@ export function FeedbackForm() {
       setIdempotencyKey(newKey);
       formData.set('idempotencyKey', newKey);
     }
+    remember(newKey ?? idempotencyKey);
     startTransition(() => action(formData));
   };
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -82,7 +116,12 @@ export function FeedbackForm() {
   };
 
   return (
-    <form ref={formRef} onSubmit={handleSubmit} className="flex flex-col gap-4">
+    <form
+      ref={formRef}
+      onSubmit={handleSubmit}
+      onChange={() => remember(idempotencyKey)}
+      className="flex flex-col gap-4"
+    >
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
       <input type="hidden" name="browser" value={browser} />
       <input type="hidden" name="platform" value={platform} />
