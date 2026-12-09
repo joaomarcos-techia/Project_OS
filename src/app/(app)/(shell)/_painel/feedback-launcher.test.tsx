@@ -149,6 +149,38 @@ describe('FeedbackLauncher', () => {
     expect(title().value).toBe('');
   });
 
+  it('quem escreve no instante em que o protocolo aparece já está em outro relato', async () => {
+    const confirm = pendingSend();
+    await vi.waitFor(() => expect(m.submitFeedbackAction).toHaveBeenCalledTimes(1));
+    // O observador dispara logo após a tela mudar, antes dos efeitos adiados do React.
+    const typed = new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (title().disabled || !screen.queryByRole('link', { name: `Protocolo ${PROTOCOL}` })) {
+          return;
+        }
+        observer.disconnect();
+        fireEvent.change(title(), { target: { value: 'Outra ideia' } });
+        resolve();
+      });
+      observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+    });
+    // Sem `act`, que aplicaria os efeitos de uma vez e esconderia o intervalo.
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+    try {
+      confirm();
+      await typed;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    close();
+    fireEvent.click(trigger());
+    expect(title().value).toBe('Outra ideia');
+    fireEvent.submit(title().form!);
+
+    await vi.waitFor(() => expect(m.submitFeedbackAction).toHaveBeenCalledTimes(2));
+    expect(sent(1).idempotencyKey).not.toBe(sent(0).idempotencyKey);
+  });
+
   it('texto novo escrito depois de um sucesso sobrevive a fechar e reabrir', async () => {
     m.submitFeedbackAction.mockResolvedValue({ error: null, success: true, protocol: PROTOCOL });
     render(<FeedbackLauncher />);

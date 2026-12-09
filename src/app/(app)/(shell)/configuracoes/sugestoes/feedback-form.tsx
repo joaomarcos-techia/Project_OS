@@ -6,6 +6,7 @@ import {
   startTransition,
   useActionState,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -89,16 +90,18 @@ export function FeedbackForm({
     setBrowser(navigator.userAgent.slice(0, 512));
     setPlatform((navigator.platform || 'unknown').slice(0, 256));
   }, [draft]);
-  useEffect(() => {
-    if (state === INITIAL) return;
+  // Antes de a tela aceitar outra edição: o próximo relato já nasce vazio e com chave própria.
+  useLayoutEffect(() => {
     // Com rascunho guardado, é texto novo (ou envio em curso) depois deste sucesso: não apagar.
     if (state.success && !draft?.current) {
       formRef.current?.reset();
       setIdempotencyKey(uuidv4());
     }
-    // O botão fica desabilitado durante o envio e perde o foco.
-    resultRef.current?.focus();
   }, [draft, state]);
+  useEffect(() => {
+    // O botão fica desabilitado durante o envio e perde o foco.
+    if (state !== INITIAL) resultRef.current?.focus();
+  }, [state]);
 
   const remember = (key: string) => {
     const form = formRef.current;
