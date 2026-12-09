@@ -65,6 +65,9 @@ const ACTION_LABEL: Record<SeatAction, string> = {
   revogar: 'Revogar',
 };
 
+/** Clínica não elegível: o vínculo continua registrado, mas o parceiro não acessa. */
+const BLOCKED = { label: 'Acesso bloqueado', tone: 'amber' } as const;
+
 /** Sem assinatura elegível não se convida nem reativa; retirar acesso continua possível. */
 const NEEDS_ELIGIBILITY: SeatAction[] = ['convidar', 'reativar', 'substituir'];
 
@@ -94,11 +97,14 @@ export function PartnerSeats({
   return (
     <section aria-label="Acessos de parceiros" className="flex flex-col gap-3">
       {seats.some((seat) => !seat.elegivel) ? (
-        <Alert variant="info">Novos convites ficam disponíveis com a assinatura ativa.</Alert>
+        <Alert variant="info">
+          Sem assinatura ativa, os parceiros ficam sem acesso e não é possível convidar nem
+          reativar.
+        </Alert>
       ) : null}
       <ul className="flex flex-col gap-3">
         {seats.map((seat) => {
-          const state = STATE[seat.estado];
+          const state = seat.estado === 'ativo' && !seat.elegivel ? BLOCKED : STATE[seat.estado];
           const actions = seatActions(seat, canManage);
           // Vaga livre não mostra quem passou por ela: o histórico fica na auditoria.
           const occupied = ['convite_pendente', 'ativo', 'suspenso'].includes(seat.estado);

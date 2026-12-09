@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type * as Navigation from 'next/navigation';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -104,5 +104,64 @@ describe('FeedbackLauncher', () => {
 
     expect(title().value).toBe('');
     expect(description().value).toBe('');
+  });
+
+  const pendingSend = () => {
+    let answer!: (state: unknown) => void;
+    m.submitFeedbackAction.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    render(<FeedbackLauncher />);
+    fireEvent.click(trigger());
+    fill();
+    fireEvent.submit(title().form!);
+    return () => answer({ error: null, success: true, protocol: PROTOCOL });
+  };
+
+  it('resposta que chega com o painel fechado: reabre vazio e com o protocolo', async () => {
+    const confirm = pendingSend();
+    await vi.waitFor(() => expect(m.submitFeedbackAction).toHaveBeenCalledTimes(1));
+    close();
+
+    await act(async () => confirm());
+    fireEvent.click(trigger());
+
+    expect(await screen.findByRole('link', { name: `Protocolo ${PROTOCOL}` })).toBeTruthy();
+    expect(title().value).toBe('');
+    expect(description().value).toBe('');
+  });
+
+  it('reaberto durante o envio continua enviando e não chama de novo', async () => {
+    const confirm = pendingSend();
+    await vi.waitFor(() => expect(m.submitFeedbackAction).toHaveBeenCalledTimes(1));
+    close();
+    fireEvent.click(trigger());
+
+    expect(title().disabled).toBe(true);
+    expect(title().value).toBe('Filtro por médico');
+    fireEvent.submit(title().form!);
+    await act(async () => confirm());
+
+    await screen.findByRole('link', { name: `Protocolo ${PROTOCOL}` });
+    expect(m.submitFeedbackAction).toHaveBeenCalledTimes(1);
+    expect(title().value).toBe('');
+  });
+
+  it('texto novo escrito depois de um sucesso sobrevive a fechar e reabrir', async () => {
+    m.submitFeedbackAction.mockResolvedValue({ error: null, success: true, protocol: PROTOCOL });
+    render(<FeedbackLauncher />);
+    fireEvent.click(trigger());
+    fill();
+    fireEvent.submit(title().form!);
+    await screen.findByRole('link', { name: `Protocolo ${PROTOCOL}` });
+    await vi.waitFor(() => expect(title().value).toBe(''));
+
+    fireEvent.change(title(), { target: { value: 'Outra ideia' } });
+    close();
+    fireEvent.click(trigger());
+
+    expect(title().value).toBe('Outra ideia');
   });
 });

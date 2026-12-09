@@ -69,7 +69,17 @@ describe('PartnerSeats', () => {
     expect(seatActions(seat('convite_pendente', { elegivel: false }), true)).toEqual(['cancelar']);
     show([seat('ativo', { elegivel: false })]);
     expect(buttons()).toEqual(['Suspender', 'Revogar']);
-    expect(screen.getByText('Novos convites ficam disponíveis com a assinatura ativa.'));
+    expect(
+      screen.getByText(
+        'Sem assinatura ativa, os parceiros ficam sem acesso e não é possível convidar nem reativar.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('vaga ativa em clínica não elegível não aparece como "Ativa"', () => {
+    show([seat('ativo', { elegivel: false })]);
+    expect(screen.getByText('Acesso bloqueado')).toBeTruthy();
+    expect(screen.queryByText('Ativa')).toBeNull();
   });
 
   it('quem não gerencia vê o estado e nenhuma ação', () => {

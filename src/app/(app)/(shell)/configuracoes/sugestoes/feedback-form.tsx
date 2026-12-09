@@ -51,8 +51,27 @@ export type FeedbackDraft = {
 
 const DRAFT_FIELDS = ['title', 'description', 'category', 'priority'] as const;
 
-export function FeedbackForm({ draft }: { draft?: { current: FeedbackDraft | null } }) {
-  const [state, action, pending] = useActionState(submit, INITIAL);
+type DraftRef = { current: FeedbackDraft | null };
+
+/** O envio vive em quem continua na tela: fechar o painel não perde o "enviando" nem o resultado. */
+export function useFeedbackSubmission(draft?: DraftRef) {
+  return useActionState(async (previous: SubmitFeedbackState, formData: FormData) => {
+    const result = await submit(previous, formData);
+    // Aqui, e não num efeito: o formulário pode já ter saído da tela quando a resposta chega.
+    if (result.success && draft) draft.current = null;
+    return result;
+  }, INITIAL);
+}
+
+export function FeedbackForm({
+  draft,
+  submission,
+}: {
+  draft?: DraftRef;
+  submission?: ReturnType<typeof useFeedbackSubmission>;
+}) {
+  const own = useFeedbackSubmission(draft);
+  const [state, action, pending] = submission ?? own;
   const [idempotencyKey, setIdempotencyKey] = useState('');
   const [browser, setBrowser] = useState('');
   const [platform, setPlatform] = useState('');
@@ -72,8 +91,8 @@ export function FeedbackForm({ draft }: { draft?: { current: FeedbackDraft | nul
   }, [draft]);
   useEffect(() => {
     if (state === INITIAL) return;
-    if (state.success) {
-      if (draft) draft.current = null;
+    // Com rascunho guardado, é texto novo (ou envio em curso) depois deste sucesso: não apagar.
+    if (state.success && !draft?.current) {
       formRef.current?.reset();
       setIdempotencyKey(uuidv4());
     }

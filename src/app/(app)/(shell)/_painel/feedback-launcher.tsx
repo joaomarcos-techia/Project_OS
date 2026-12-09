@@ -15,7 +15,11 @@ import {
   DrawerTrigger,
 } from '@/components/ui/drawer';
 
-import { FeedbackForm, type FeedbackDraft } from '../configuracoes/sugestoes/feedback-form';
+import {
+  FeedbackForm,
+  useFeedbackSubmission,
+  type FeedbackDraft,
+} from '../configuracoes/sugestoes/feedback-form';
 
 /**
  * Onde o botão não aparece: em Conversas ele cobriria o envio de mensagem; em Sugestões o mesmo
@@ -28,6 +32,7 @@ export function FeedbackLauncher() {
   const pathname = usePathname() ?? '';
   const [open, setOpen] = useState(false);
   const draft = useRef<FeedbackDraft | null>(null);
+  const submission = useFeedbackSubmission(draft);
 
   // O protocolo e "Meus envios" levam a outra tela: o painel não acompanha.
   useEffect(() => {
@@ -43,6 +48,7 @@ export function FeedbackLauncher() {
       <DrawerTrigger
         aria-label="Enviar feedback"
         title="Enviar feedback"
+        data-feedback-launcher=""
         className="fixed right-4 bottom-4 z-(--z-sticky) grid size-12 place-items-center rounded-full border border-border-2 bg-surface text-primary shadow-(--elev-popover) transition-colors hover:bg-surface-hover focus-visible:shadow-(--focus-ring) focus-visible:outline-none print:hidden"
       >
         <MessageSquarePlus aria-hidden="true" className="size-5" />
@@ -62,7 +68,7 @@ export function FeedbackLauncher() {
           </Link>
         </DrawerHeader>
         <DrawerBody>
-          <FeedbackForm draft={draft} />
+          <FeedbackForm draft={draft} submission={submission} />
         </DrawerBody>
       </DrawerContent>
     </Drawer>

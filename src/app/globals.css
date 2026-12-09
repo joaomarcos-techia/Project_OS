@@ -3163,3 +3163,8 @@ svg:is(
     transition-duration: 0.01ms !important;
   }
 }
+
+/* O botão flutuante de feedback ocupa os 64px de baixo: o fim da página rola até acima dele. */
+body:has([data-feedback-launcher]) #qoro-main {
+  padding-bottom: 80px;
+}
