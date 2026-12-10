@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState } from 'react';
+import { startTransition, useActionState, useEffect, useRef, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
@@ -17,15 +17,33 @@ const STATUSES = [
   ['in_development', 'Em desenvolvimento'],
   ['completed', 'Concluído'],
   ['rejected', 'Recusado'],
+  ['archived', 'Arquivado'],
 ] as const;
 
 export function FeedbackManager({ feedbackId, status }: { feedbackId: string; status: string }) {
   const [state, action, pending] = useActionState(manageFeedbackAction, INITIAL);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (state.success && noteRef.current) noteRef.current.value = '';
+  }, [state]);
+
+  // Por `onSubmit`: com `action`, o React restaura o formulário depois do envio, a lista volta à
+  // situação antiga e a nota digitada se perde quando salvar falha.
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const { submitter } = event.nativeEvent as SubmitEvent;
+    if (submitter instanceof HTMLButtonElement) data.set('operation', submitter.value);
+    startTransition(() => action(data));
+  };
+
   return (
-    <form action={action} className="flex flex-col gap-3">
+    <form onSubmit={handleSubmit} className="flex flex-col gap-3">
       <input type="hidden" name="feedbackId" value={feedbackId} />
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+        {/* A chave recria a lista quando a situação gravada muda (ex.: depois de Arquivar). */}
         <Select
+          key={status}
           name="status"
           defaultValue={status}
           aria-label="Status do feedback"
@@ -42,6 +60,7 @@ export function FeedbackManager({ feedbackId, status }: { feedbackId: string; st
         </Button>
       </div>
       <Textarea
+        ref={noteRef}
         name="note"
         maxLength={4000}
         disabled={pending}

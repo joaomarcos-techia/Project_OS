@@ -11,8 +11,11 @@ import {
   isFeedbackStatus,
 } from '../../_lib/repositories/feedback.repo';
 
+/** Texto de usuário que a planilha leria como fórmula entra como texto (CSV injection). */
 function csvCell(value: string | null | undefined): string {
-  return `"${(value ?? '').replace(/"/g, '""')}"`;
+  const text = value ?? '';
+  const safe = /^(?:[=+\-@\t\r\n]|\s+[=+\-@])/u.test(text) ? `'${text}` : text;
+  return `"${safe.replace(/"/g, '""')}"`;
 }
 
 export async function GET(request: Request) {

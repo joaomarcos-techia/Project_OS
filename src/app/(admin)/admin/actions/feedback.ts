@@ -95,9 +95,14 @@ export async function manageFeedbackAction(
           .set({
             status: nextStatus,
             adminNotes: nextNotes,
-            closedAt: ['completed', 'rejected', 'archived'].includes(nextStatus)
-              ? sql`now()`
-              : null,
+            // Só a troca de situação mexe no encerramento: nota posterior não muda o tempo de solução.
+            ...(nextStatus === feedback.status
+              ? {}
+              : {
+                  closedAt: ['completed', 'rejected', 'archived'].includes(nextStatus)
+                    ? sql`now()`
+                    : null,
+                }),
           })
           .where(eq(feedbackSuggestions.id, feedbackId));
         await tx.insert(feedbackHistory).values({
