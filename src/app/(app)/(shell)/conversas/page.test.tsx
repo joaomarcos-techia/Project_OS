@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { ComponentProps } from 'react';
-import { cleanup, render, screen, within, fireEvent } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AIConversationListItem, AIConversationThread } from '@/contexts/ai-agent/types';
 
@@ -29,7 +29,6 @@ vi.mock('./[id]/_components/conversa-actions', () => ({
 }));
 
 import { getClinicTimezone } from '@/contexts/tenancy/queries';
-import { registerFeedbackLauncher } from '../_painel/feedback-header-button';
 import ConversasPage from './page';
 
 const firstId = '11111111-1111-4111-8111-111111111111';
@@ -89,17 +88,6 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('inbox de conversas', () => {
-  it('oferece o feedback no cabeçalho, sem botão sobre o campo de resposta', async () => {
-    const open = vi.fn();
-    const unregister = registerFeedbackLauncher(open);
-    render(await ConversasPage({ searchParams: Promise.resolve({}) }));
-    fireEvent.click(screen.getByRole('button', { name: 'Enviar feedback' }));
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(document.querySelector('[data-feedback-launcher]')).toBeNull();
-    cleanup();
-    unregister();
-  });
-
   it('mostra contato e histórico lado a lado, com telefone inclusive para paciente cadastrado', async () => {
     render(await ConversasPage({ searchParams: Promise.resolve({}) }));
     expect(getConversationThread).toHaveBeenCalledWith('clinic-1', firstId);

@@ -21,7 +21,6 @@ import { SearchField } from '@/components/ui/filter-bar';
 import { PageHeader } from '@/components/ui/page-header';
 import { Select } from '@/components/ui/select';
 import { TablePager } from '@/components/ui/table-pager';
-import { FeedbackHeaderButton } from '../_painel/feedback-header-button';
 import { identidadeDoContato } from './contact-identity';
 import { apresentacaoDoStatus, prazoRelativo } from './status-presentation';
 import { ConversasNoAccess } from './_components/no-access';
@@ -135,13 +134,10 @@ export default async function ConversasPage({ searchParams }: { searchParams: Pr
           />
         }
         actions={
-          <>
-            <FeedbackHeaderButton />
-            <Link href="/configuracoes/agente" className={buttonVariants({ variant: 'secondary' })}>
-              <SlidersHorizontal aria-hidden="true" className="size-4 text-fg-subtle" />
-              Configurar o agente
-            </Link>
-          </>
+          <Link href="/configuracoes/agente" className={buttonVariants({ variant: 'secondary' })}>
+            <SlidersHorizontal aria-hidden="true" className="size-4 text-fg-subtle" />
+            Configurar o agente
+          </Link>
         }
         controls={
           <form id="conversas-filtros" className="flex flex-wrap items-center gap-2">
