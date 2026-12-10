@@ -1,5 +1,8 @@
+import { getPathMatch } from 'next/dist/shared/lib/router/utils/path-match';
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { nextConfig } from '../next.config';
 
 import { SUPABASE_SESSION_SELECTOR_COOKIE } from './lib/auth/supabase-session-cookie';
 import { config, middleware } from './middleware';
@@ -131,18 +134,44 @@ describe('matcher de sessão e cutover HttpOnly', () => {
   });
 
   it.each(['/documentação', '/documenta%C3%A7%C3%A3o', '/documenta%c3%a7%c3%a3o'])(
-    'mapeia %s sem perder a sessão, a consulta ou o endereço visível',
+    'deixa %s seguir com sessão, sem redirecionar nem reescrever no middleware',
     (root) => {
       const cookie = activeSessionCookie(Math.floor(Date.now() / 1000) + 3600);
       const response = middleware(request(`${root}/agenda?origem=ajuda`, cookie));
       expect(response.status).toBe(200);
-      expect(response.headers.get('x-middleware-rewrite')).toBe(
-        'https://qoro.test/documentacao/agenda?origem=ajuda',
-      );
+      expect(response.headers.get('x-middleware-next')).toBe('1');
+      expect(response.headers.get('x-middleware-rewrite')).toBeNull();
       expect(response.headers.get('location')).toBeNull();
       expect(response.headers.get('x-request-id')).toBeTruthy();
     },
   );
+
+  // Regressão do loop de 308: com o servidor preso em 127.0.0.1, a reescrita feita aqui saía
+  // como `localhost`, era tratada como proxy externo e voltava a passar pelo middleware.
+  it('não reescreve o endereço acentuado quando o host é 127.0.0.1', () => {
+    const cookie = activeSessionCookie(Math.floor(Date.now() / 1000) + 3600);
+    const response = middleware(
+      new NextRequest('http://127.0.0.1:3000/documenta%C3%A7%C3%A3o', { headers: { cookie } }),
+    );
+    expect(response.headers.get('x-middleware-rewrite')).toBeNull();
+    expect(response.headers.get('location')).toBeNull();
+  });
+
+  it.each([
+    ['/documenta%C3%A7%C3%A3o', '/documentacao'],
+    ['/documenta%c3%a7%c3%a3o', '/documentacao'],
+    ['/documenta%C3%A7%C3%A3o/agenda', '/documentacao/agenda'],
+  ])('o next.config entrega %s pela rota %s', async (url, route) => {
+    // Sem regra, o caso reprova por asserção (é o que o controle no pai exige).
+    const rules = (await nextConfig.rewrites?.()) ?? [];
+    if (!Array.isArray(rules)) throw new Error('rewrites precisa ser a lista afterFiles');
+    const rule = rules.find((item) => getPathMatch(item.source)(url));
+    const params = rule && getPathMatch(rule.source)(url);
+    const rest = params ? [params.path ?? []].flat() : [];
+    expect(rule?.destination.replace('/:path*', rest.map((part) => `/${part}`).join(''))).toBe(
+      route,
+    );
+  });
 
   it('encaminha o endereço anterior para a URL solicitada, sem loop', () => {
     const cookie = activeSessionCookie(Math.floor(Date.now() / 1000) + 3600);
