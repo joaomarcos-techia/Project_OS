@@ -1,0 +1,65 @@
+{
+  "versao": 1,
+  "unidade": "QORO-EVOL01-E1-DOC308",
+  "sha_codigo": "5a5821311439899fcea03ac607937dae28fc5259",
+  "sha_pai_controle": "211da601bf3cbf026ced5eb0494a7e67da7e8a73",
+  "base_publicacao": "79577d3a50621d74253ad4c66914f6c1544a5eb4",
+  "focal": [
+    "src/app/(app)/(shell)/documentacao/content.test.ts",
+    "src/app/(app)/(shell)/documentacao/help-index.test.tsx",
+    "src/app/(app)/(shell)/documentacao/page.test.tsx",
+    "src/app/(app)/(shell)/documentacao/restart-tour.test.tsx",
+    "src/app/(app)/cadastro/retomar/route.test.ts",
+    "src/lib/http/application-url.test.ts",
+    "src/lib/http/content-security-policy.test.ts",
+    "src/lib/http/cron-auth.test.ts",
+    "src/lib/http/cron.test.ts",
+    "src/lib/http/error-response.test.ts",
+    "src/lib/http/health-auth.test.ts",
+    "src/lib/http/health-probes.test.ts",
+    "src/lib/http/webhook-body.test.ts",
+    "src/lib/security/risk-register.test.ts",
+    "src/middleware.test.ts"
+  ],
+  "controle": {
+    "testes_sobrepostos": ["src/middleware.test.ts"],
+    "ausentes_no_pai": [],
+    "falhas_esperadas": [
+      {
+        "arquivo": "src/middleware.test.ts",
+        "nome": "matcher de sessão e cutover HttpOnly > deixa /documentação seguir com sessão, sem redirecionar nem reescrever no middleware",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/middleware.test.ts",
+        "nome": "matcher de sessão e cutover HttpOnly > deixa /documenta%C3%A7%C3%A3o seguir com sessão, sem redirecionar nem reescrever no middleware",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/middleware.test.ts",
+        "nome": "matcher de sessão e cutover HttpOnly > deixa /documenta%c3%a7%c3%a3o seguir com sessão, sem redirecionar nem reescrever no middleware",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/middleware.test.ts",
+        "nome": "matcher de sessão e cutover HttpOnly > não reescreve o endereço acentuado quando o host é 127.0.0.1",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/middleware.test.ts",
+        "nome": "matcher de sessão e cutover HttpOnly > o next.config entrega /documenta%C3%A7%C3%A3o pela rota /documentacao",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/middleware.test.ts",
+        "nome": "matcher de sessão e cutover HttpOnly > o next.config entrega /documenta%c3%a7%c3%a3o pela rota /documentacao",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/middleware.test.ts",
+        "nome": "matcher de sessão e cutover HttpOnly > o next.config entrega /documenta%C3%A7%C3%A3o/agenda pela rota /documentacao/agenda",
+        "erro": "assercao"
+      }
+    ]
+  }
+}
