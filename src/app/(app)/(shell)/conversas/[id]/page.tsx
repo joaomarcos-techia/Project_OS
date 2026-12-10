@@ -8,6 +8,7 @@ import { getProfileNames } from '@/contexts/identity/queries';
 import { pageGate } from '@/lib/auth/page-guard';
 import { PERMISSIONS } from '@/lib/auth/permissions';
 import { PageHeader } from '@/components/ui/page-header';
+import { FeedbackHeaderButton } from '../../_painel/feedback-header-button';
 import { identidadeDoContato } from '../contact-identity';
 import { ConversasNoAccess } from '../_components/no-access';
 import { ConversationAutoRefresh } from '../_components/conversation-auto-refresh';
@@ -47,6 +48,7 @@ export default async function ConversaThreadPage({ params }: { params: Promise<{
         ]}
         title="Conversas IA"
         description="Histórico e atendimento do contato."
+        actions={<FeedbackHeaderButton />}
       />
       <ConversationThread
         thread={thread}

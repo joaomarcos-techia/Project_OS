@@ -12,6 +12,7 @@ vi.mock('next/navigation', async (original) => ({
   usePathname: () => m.pathname,
 }));
 
+import { FeedbackHeaderButton } from './feedback-header-button';
 import { FeedbackLauncher } from './feedback-launcher';
 
 const PROTOCOL = '50000000-0000-8000-8000-000000000001';
@@ -49,14 +50,58 @@ describe('FeedbackLauncher', () => {
     ).toBe('/configuracoes/sugestoes');
   });
 
-  it.each(['/conversas', '/conversas/abc', '/configuracoes/sugestoes'])(
-    'não aparece em %s',
-    (pathname) => {
+  it('não aparece em Sugestões, onde o formulário já está na tela', () => {
+    m.pathname = '/configuracoes/sugestoes';
+    render(<FeedbackLauncher />);
+    expect(screen.queryByRole('button', { name: 'Enviar feedback' })).toBeNull();
+  });
+
+  it.each(['/conversas', '/conversas/abc'])(
+    'em %s não flutua: abre pelo cabeçalho e devolve o foco',
+    async (pathname) => {
       m.pathname = pathname;
-      render(<FeedbackLauncher />);
-      expect(screen.queryByRole('button', { name: 'Enviar feedback' })).toBeNull();
+      render(
+        <>
+          <FeedbackHeaderButton />
+          <FeedbackLauncher />
+        </>,
+      );
+      expect(document.querySelector('[data-feedback-launcher]')).toBeNull();
+
+      trigger().focus();
+      fireEvent.click(trigger());
+      expect(screen.getByRole('dialog', { name: 'Enviar feedback' })).toBeTruthy();
+
+      close();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.activeElement).toBe(trigger());
     },
   );
+
+  it('o cabeçalho abre o mesmo rascunho começado no botão flutuante', () => {
+    const tela = () => (
+      <>
+        {m.pathname === '/conversas' ? <FeedbackHeaderButton /> : null}
+        <FeedbackLauncher />
+      </>
+    );
+    const view = render(tela());
+    fireEvent.click(trigger());
+    fill();
+    close();
+
+    m.pathname = '/conversas';
+    view.rerender(tela());
+    fireEvent.click(trigger());
+
+    expect(title().value).toBe('Filtro por médico');
+  });
+
+  it('sem lançador o cabeçalho não oferece o feedback', () => {
+    render(<FeedbackHeaderButton />);
+    expect(screen.queryByRole('button', { name: 'Enviar feedback' })).toBeNull();
+  });
 
   it('fecha o painel quando a pessoa muda de tela', () => {
     const view = render(<FeedbackLauncher />);

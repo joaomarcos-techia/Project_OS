@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { ComponentProps } from 'react';
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { getConversationThread, getProfileNames, notFound, pageGate } = vi.hoisted(() => ({
@@ -32,6 +32,7 @@ vi.mock('../_components/no-access', () => ({
 }));
 
 import { getClinicTimezone } from '@/contexts/tenancy/queries';
+import { registerFeedbackLauncher } from '../../_painel/feedback-header-button';
 import ConversaThreadPage from './page';
 
 const conversationId = '11111111-1111-4111-8111-111111111111';
@@ -90,6 +91,17 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('workspace da conversa', () => {
+  it('oferece o feedback no cabeçalho, sem botão sobre o campo de resposta', async () => {
+    const open = vi.fn();
+    const unregister = registerFeedbackLauncher(open);
+    render(await ConversaThreadPage({ params: Promise.resolve({ id: conversationId }) }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar feedback' }));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[data-feedback-launcher]')).toBeNull();
+    cleanup();
+    unregister();
+  });
+
   it('mantém histórico, telefone e atendimento no mesmo painel', async () => {
     const { container } = render(
       await ConversaThreadPage({ params: Promise.resolve({ id: conversationId }) }),

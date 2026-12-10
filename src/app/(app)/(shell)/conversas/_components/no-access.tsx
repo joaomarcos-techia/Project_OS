@@ -1,5 +1,6 @@
 import { Alert } from '@/components/ui/alert';
 import { PageHeader } from '@/components/ui/page-header';
+import { FeedbackHeaderButton } from '../../_painel/feedback-header-button';
 
 /**
  * Painel "sem acesso" (ADR-047). O menu do painel não filtra por permissão —
@@ -12,7 +13,11 @@ import { PageHeader } from '@/components/ui/page-header';
 export function ConversasNoAccess() {
   return (
     <>
-      <PageHeader crumbs={[{ label: 'Gestão' }, { label: 'Conversas IA' }]} title="Conversas IA" />
+      <PageHeader
+        crumbs={[{ label: 'Gestão' }, { label: 'Conversas IA' }]}
+        title="Conversas IA"
+        actions={<FeedbackHeaderButton />}
+      />
       <Alert variant="warning" title="Sem acesso">
         Seu perfil não tem permissão para ver as conversas do agente de IA. Fale com um gestor da
         clínica se precisar de acesso.

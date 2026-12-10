@@ -46,26 +46,32 @@ describe('exportação de feedbacks', () => {
     expect(m.audit).not.toHaveBeenCalled();
   });
 
-  it.each(['=HYPERLINK("http://x";"ver")', '+1+1', '-2+3', '@SUM(A1)', '\t=1', '  =1', '\r=1'])(
-    'texto escrito por usuário não vira fórmula: %j',
-    async (value) => {
-      m.rows.mockResolvedValue([
-        row({
-          clinicName: value,
-          userName: value,
-          title: value,
-          description: value,
-          browser: value,
-          platform: value,
-        }),
-      ]);
+  // O nome do caso vai para o manifesto de QA, que recusa barra invertida: por isso o rótulo.
+  it.each([
+    ['link', '=HYPERLINK("http://x";"ver")'],
+    ['sinal de mais', '+1+1'],
+    ['sinal de menos', '-2+3'],
+    ['arroba', '@SUM(A1)'],
+    ['tabulação antes', '\t=1'],
+    ['espaços antes', '  =1'],
+    ['retorno de carro antes', '\r=1'],
+  ])('texto escrito por usuário não vira fórmula: %s', async (_caso, value) => {
+    m.rows.mockResolvedValue([
+      row({
+        clinicName: value,
+        userName: value,
+        title: value,
+        description: value,
+        browser: value,
+        platform: value,
+      }),
+    ]);
 
-      const body = await csv();
-      const safe = `"'${value.replace(/"/g, '""')}"`;
+    const body = await csv();
+    const safe = `"'${value.replace(/"/g, '""')}"`;
 
-      expect(body.split(safe)).toHaveLength(7);
-    },
-  );
+    expect(body.split(safe)).toHaveLength(7);
+  });
 
   it('mantém texto comum, dobra aspas e registra a exportação', async () => {
     const body = await csv();
