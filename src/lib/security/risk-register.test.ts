@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   auditRiskRegister,
+  CLOSED_RISKS,
   renderRiskRegister,
   RISK_REGISTER,
   type RiskEntry,
@@ -130,5 +131,51 @@ describe('registro real do repositório', () => {
     expect(RISK_REGISTER.some((entry) => entry.id === 'supabase-session-browser-readable')).toBe(
       false,
     );
+  });
+});
+
+describe('reabertura de 2026-12-10', () => {
+  const REABERTOS = [
+    'auditoria-sem-hash-chain',
+    'ci-supply-chain',
+    'csp-nonce-inline-script',
+    'csrf-sessao-valida',
+    'deployment-protection-vercel',
+    'dmarc-inerte',
+    'ia-gemini-adversarial',
+    'ia-teto-custo-corrida',
+    'idor-http-dois-usuarios',
+    'inventario-acesso-rotacao',
+    'lgpd-registro-tratamento',
+    'mfa-contas-operacionais',
+    'runtime-role-sem-bypassrls',
+    'sentry-regiao-retencao',
+    'spf-apex-ausente',
+    'webhook-replay-persistido',
+  ];
+
+  it('concilia os 17 itens vencidos: 16 ativos e 1 no histórico', () => {
+    expect(RISK_REGISTER.map((entry) => entry.id).sort()).toEqual(REABERTOS);
+    expect(CLOSED_RISKS.map((entry) => entry.id)).toEqual(['trilha-plataforma-alteravel']);
+    for (const entry of RISK_REGISTER) {
+      expect(entry.revisadoEm, entry.id).toBe('2026-12-10');
+      expect(entry.dono, entry.id).not.toContain('pendente');
+    }
+  });
+
+  it('só encerra com prova que existe no repositório', () => {
+    for (const entry of CLOSED_RISKS) {
+      expect(entry.evidencia.length, entry.id).toBeGreaterThan(0);
+      for (const file of entry.evidencia) {
+        expect(fs.existsSync(path.join(process.cwd(), file)), file).toBe(true);
+      }
+    }
+  });
+
+  it('volta a reprovar no dia seguinte a cada prazo', () => {
+    const vencidos = (hoje: string) => auditRiskRegister(RISK_REGISTER, hoje).length;
+    expect(vencidos('2026-12-11')).toBe(0);
+    expect(vencidos('2026-12-12')).toBe(4);
+    expect(vencidos('2026-12-15')).toBe(16);
   });
 });

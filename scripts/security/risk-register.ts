@@ -14,6 +14,9 @@
  *
  * Não preencher aceite em nome de ninguém. Enquanto a linha diz 'pendente', o
  * relatório não pode dizer que o risco foi aceito.
+ *
+ * O repositório é público: aqui ficam só id, situação, datas e equipe. Diagnóstico,
+ * situação por ambiente e prova ficam no acervo privado da equipe, nunca neste arquivo.
  */
 export interface RiskEntry {
   id: string;
@@ -21,10 +24,12 @@ export interface RiskEntry {
   peso: number;
   risco: string;
   status: 'pendente' | 'aceito';
-  /** Quem responde. 'pendente do humano' só é válido com status 'pendente'. */
+  /** Quem responde. Em 'pendente' é quem acompanha a prova, e não um aceite do risco. */
   dono: string;
   /** ISO (YYYY-MM-DD) de quando a linha foi escrita. */
   registradoEm: string;
+  /** ISO da última reabertura, com residual e evidência revistos. */
+  revisadoEm?: string;
   /** ISO. Obrigatório em 'pendente': data de reabrir o assunto. */
   revisarEm?: string;
   /** ISO. Obrigatório em 'aceito': data em que o aceite morre. */
@@ -33,211 +38,222 @@ export interface RiskEntry {
   evidencia: string;
 }
 
-/** Data de revisão padrão desta rodada: ~90 dias após 2026-09-10. */
-const REVISAR_EM = '2026-12-09';
+export interface ClosedRiskEntry {
+  id: string;
+  peso: number;
+  risco: string;
+  registradoEm: string;
+  prazoOriginal: string;
+  encerradoEm: string;
+  fundamento: string;
+  /** Arquivos do repositório que provam o fechamento. */
+  evidencia: string[];
+}
+
+/** Revisão técnica que reabriu os itens vencidos em 2026-12-09. */
+const REVISADO_EM = '2026-12-10';
 const REGISTRADO_EM = '2026-09-10';
+const DETALHE_PRIVADO = 'Em acompanhamento. Detalhe no acervo privado da equipe.';
+const PROVA_PRIVADA = 'Critério e prova no acervo privado da equipe.';
+const ENCERRADO_RISCO = 'Item encerrado. Detalhe no acervo privado da equipe.';
+const ENCERRADO_FUNDAMENTO = 'Critério de fechamento cumprido, sem aceite de risco.';
 
 export const RISK_REGISTER: RiskEntry[] = [
   {
     id: 'webhook-replay-persistido',
     peso: 9.5,
-    risco:
-      'Idempotência e dedup dos webhooks foram provadas em teste unitário com dependência substituída. A constraint UNIQUE e o comportamento transacional no Postgres real continuam sem prova local.',
+    risco: DETALHE_PRIVADO,
     status: 'pendente',
-    dono: 'pendente do humano',
+    dono: 'Engenharia e QA',
     registradoEm: REGISTRADO_EM,
-    revisarEm: REVISAR_EM,
-    evidencia:
-      'Banco local com schema completo; reenviar o mesmo id assinado e conferir linhas/outbox antes e depois.',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-11',
+    evidencia: PROVA_PRIVADA,
   },
   {
     id: 'idor-http-dois-usuarios',
     peso: 8,
-    risco:
-      'Isolamento entre clínicas foi provado no caminho SQL (RLS + withTenant, Postgres temporário). Falta o exercício HTTP com dois usuários autenticados sobre todos os recursos, incluindo export em massa.',
+    risco: DETALHE_PRIVADO,
     status: 'pendente',
-    dono: 'pendente do humano',
+    dono: 'QA',
     registradoEm: REGISTRADO_EM,
-    revisarEm: REVISAR_EM,
-    evidencia:
-      'pnpm security:tenant cobre o SQL; adaptar os E2E cross-tenant para dois usuários locais cobre o resto.',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-11',
+    evidencia: PROVA_PRIVADA,
   },
   {
     id: 'ia-gemini-adversarial',
     peso: 9,
-    risco:
-      'Os 15 vetores adversariais rodam contra registry, schemas e políticas reais — que são determinísticos. A resposta do modelo real (Gemini) não foi medida.',
+    risco: DETALHE_PRIVADO,
     status: 'pendente',
-    dono: 'pendente do humano',
+    dono: 'QA e coordenação',
     registradoEm: REGISTRADO_EM,
-    revisarEm: REVISAR_EM,
-    evidencia:
-      'scripts/ai-adversarial-check.ts, com destino e credencial revisados pelo humano antes de executar.',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-14',
+    evidencia: PROVA_PRIVADA,
   },
   {
     id: 'csrf-sessao-valida',
     peso: 7,
-    risco:
-      'A rejeição nativa de origem forjada foi provada sem sessão. Com cookie Supabase válido, e com double-submit nas ações de dinheiro, continua sem execução local.',
+    risco: DETALHE_PRIVADO,
     status: 'pendente',
-    dono: 'pendente do humano',
+    dono: 'QA',
     registradoEm: REGISTRADO_EM,
-    revisarEm: REVISAR_EM,
-    evidencia:
-      'pnpm exec tsx scripts/security/authenticated-csrf.ts <cookie-file-local> http://localhost:3217, contra Supabase Auth local.',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-11',
+    evidencia: PROVA_PRIVADA,
   },
   {
     id: 'inventario-acesso-rotacao',
     peso: 6.5,
-    risco:
-      'Chaves de serviço (Supabase, Meta, Asaas, Gemini, Redis, Sentry, CRON, HMAC/crypto) sem dono, data de emissão e validade registrados. Contratado que sai continua com token vivo até alguém lembrar.',
+    risco: DETALHE_PRIVADO,
     status: 'pendente',
-    dono: 'pendente do humano',
+    dono: 'Coordenação',
     registradoEm: REGISTRADO_EM,
-    revisarEm: REVISAR_EM,
-    evidencia: 'psql <URL-LOCAL> -v ON_ERROR_STOP=1 -f scripts/security/access-inventory.sql',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-14',
+    evidencia: PROVA_PRIVADA,
   },
   {
     id: 'sentry-regiao-retencao',
     peso: 6,
-    risco:
-      'O scrub de PII foi corrigido e testado no código. Região de ingestão (EUA), retenção, tags e breadcrumbs são configuração de projeto e não foram conferidas.',
+    risco: DETALHE_PRIVADO,
     status: 'pendente',
-    dono: 'pendente do humano',
+    dono: 'Administração',
     registradoEm: REGISTRADO_EM,
-    revisarEm: REVISAR_EM,
-    evidencia: 'Console do Sentry: settings do projeto qoro (ingestão, região, retention).',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-14',
+    evidencia: PROVA_PRIVADA,
   },
   {
     id: 'lgpd-registro-tratamento',
     peso: 5,
-    risco:
-      'A trilha de leitura de prontuário passou a existir (clinical.prontuario.viewed). O registro de tratamento, a base legal declarada e a rotina de descarte no prazo continuam sem documento aceito pelo controlador.',
+    risco: DETALHE_PRIVADO,
     status: 'pendente',
-    dono: 'pendente do humano',
+    dono: 'Coordenação e arquitetura',
     registradoEm: REGISTRADO_EM,
-    revisarEm: REVISAR_EM,
-    evidencia:
-      'docs/security/ia-privacidade.md descreve o pendente; o documento do controlador não é código.',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-14',
+    evidencia: PROVA_PRIVADA,
   },
   {
     id: 'csp-nonce-inline-script',
     peso: 3,
-    risco:
-      "A CSP é bloqueante e fecha connect-src/img-src por origem nomeada, mas script-src ainda mantém 'unsafe-inline'. O middleware já cobre as páginas públicas e de autenticação; o residual é gerar uma nonce por resposta HTML, propagá-la pelo request até o <script> de tema em app/layout.tsx e então remover 'unsafe-inline' sem quebrar hidratação ou cache.",
+    risco: DETALHE_PRIVADO,
     status: 'pendente',
-    dono: 'pendente do humano',
+    dono: 'Engenharia e QA',
     registradoEm: REGISTRADO_EM,
-    revisarEm: REVISAR_EM,
-    evidencia:
-      "Repo tem um dangerouslySetInnerHTML (script constante de tema em app/layout.tsx) e nenhum sink de HTML de usuário conhecido. O matcher atual já alcança /login, /convite, /reset-password, /auth/* e /join; falta implementar e testar a nonce antes de retirar 'unsafe-inline'.",
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-14',
+    evidencia: PROVA_PRIVADA,
   },
   {
     id: 'ia-teto-custo-corrida',
     peso: 2,
-    risco:
-      'O teto horário por clínica passou a existir e a ser aplicado antes do provider. Residual: a leitura acontece antes de o turno gravar o próprio custo, então turnos paralelos podem ultrapassar o teto em até OUTBOX_PARALLELISM x custo-de-um-turno (ordem de centavos) antes de o próximo turno bloquear.',
+    risco: DETALHE_PRIVADO,
     status: 'pendente',
-    dono: 'pendente do humano',
+    dono: 'Engenharia e produto',
     registradoEm: REGISTRADO_EM,
-    revisarEm: REVISAR_EM,
-    evidencia:
-      'Fechar exigiria reserva transacional antes da chamada ao LLM, que roda FORA de transação por decisão do R2/ADR-022.',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-14',
+    evidencia: PROVA_PRIVADA,
   },
   {
     id: 'runtime-role-sem-bypassrls',
     peso: 8,
-    risco:
-      'MEDIDO (contrafactual em Postgres real, 2026-09-11): com o papel do pool (BYPASSRLS) a MESMA policy deixa ler a linha de outra clínica — quem isola é o SET LOCAL ROLE dentro de withTenant. O withTenant agora VERIFICA o papel e aborta se divergir, mas a defesa continua em uma camada: o papel dedicado sem BYPASSRLS (DATABASE_URL_RUNTIME) existe no código e não está provisionado no Postgres.',
+    risco: DETALHE_PRIVADO,
     status: 'pendente',
-    dono: 'pendente do humano',
+    dono: 'Arquitetura',
     registradoEm: '2026-09-11',
-    revisarEm: REVISAR_EM,
-    evidencia:
-      'pnpm security:tenant imprime o contrafactual. Provisionar o papel no Supabase e apontar DATABASE_URL_RUNTIME fecha a segunda camada.',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-11',
+    evidencia: PROVA_PRIVADA,
   },
   {
     id: 'auditoria-sem-hash-chain',
     peso: 6,
-    risco:
-      'audit_events não tem FK com ON DELETE CASCADE. Na Production, o service_role ainda mantém UPDATE/DELETE (0010_c4_hardening.sql:72) e o dono pode reescrever a trilha. A barreira append-only (0171: REVOKE + gatilho ENABLE ALWAYS em audit_events, nas partições e em hi_account_events) e a ancoragem diária por hash encadeado com carimbo RFC 3161 e 2ª cópia existem, estão aplicadas e provadas no DEV (30/11/2026), mas NÃO na Production (release TISS). Resíduo honesto: o dono ainda desliga gatilho por DDL; isso só a ancoragem externa acusa.',
+    risco: DETALHE_PRIVADO,
     status: 'pendente',
-    dono: 'pendente do humano',
+    dono: 'Arquitetura e coordenação',
     registradoEm: '2026-09-11',
-    revisarEm: REVISAR_EM,
-    evidencia:
-      'drizzle/migrations/0171_audit_trails_append_only.sql (DEV: evidence/local-2026-11-29/dev-0171-0172, pós-voo 20/20); src/lib/db/audit-anchor.ts e o cron audit-anchor-seal (S5 DEV 21/21; Production só com AUDIT_ANCHOR_SEAL_PRODUCTION_GO). Fecha quando a 0171 e o selo operarem na Production, com os 22 specs production-*-a sem apagar a trilha.',
-  },
-  {
-    id: 'trilha-plataforma-alteravel',
-    peso: 7,
-    risco:
-      'super_admin_actions (trilha forense da plataforma: sessão de suporte, exports, abertura do texto de conversa) só é append-only para quem a RLS alcança. O dono (postgres: dbAdmin, scripts, migrador) e o service_role (BYPASSRLS, UPDATE/DELETE da 0010) alteram e apagam linhas, e um token de super_admin grava linha forjada pela Data API (a política de INSERT só pede app_role). Barreira da ADR-075 integrada ao #55 como 0172 e aplicada no DEV (30/11/2026, pós-voo 20/20); NÃO aplicada na Production.',
-    status: 'pendente',
-    dono: 'pendente do humano',
-    registradoEm: '2026-11-16',
-    revisarEm: REVISAR_EM,
-    evidencia:
-      'drizzle/migrations/0172_super_admin_actions_append_only.sql (ex-candidata 0165), provada por scripts/security/super-admin-actions-append-only-db.ts (job platform-audit-synthetic-db.yml, 10/10) e no DEV; a detecção do bypass por DDL (parte 2 da ADR-075) está no verificador único de /api/health (PLATFORM_AUDIT_BARRIER). Fecha ao aplicar a 0172 na Production, com o release.',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-14',
+    evidencia: PROVA_PRIVADA,
   },
   {
     id: 'ci-supply-chain',
     peso: 6,
-    risco:
-      'Workflows de CI não foram endurecidos: falta `permissions:` mínimo por job, pin de actions por SHA, `--ignore-scripts` com allowlist e proibição de `pull_request_target` com segredo. A cadeia PR -> segredo de deploy -> bundle adulterado atinge todos os tenants de uma vez.',
+    risco: DETALHE_PRIVADO,
     status: 'pendente',
-    dono: 'pendente do humano',
+    dono: 'Engenharia e arquitetura',
     registradoEm: '2026-09-11',
-    revisarEm: REVISAR_EM,
-    evidencia: '.github/workflows/ci.yml — revisar permissions, pin e scripts de instalação.',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-14',
+    evidencia: PROVA_PRIVADA,
   },
   {
     id: 'deployment-protection-vercel',
     peso: 6,
-    risco:
-      'A coerência de ambiente passou a ser verificada no parse de env (projeto de auth = projeto do banco; preview não declara prod). Mas de dentro do deployment não dá para saber se a DATABASE_URL deste preview é a mesma de produção quando ambas são refs gerenciados distintos. Preview é público por padrão na Vercel.',
+    risco: DETALHE_PRIVADO,
     status: 'pendente',
-    dono: 'pendente do humano',
+    dono: 'Administração e arquitetura',
     registradoEm: '2026-09-11',
-    revisarEm: REVISAR_EM,
-    evidencia:
-      'Painel da Vercel: ativar Deployment Protection e segregar env por ambiente. src/lib/env-coherence.ts cobre o que é detectável por código.',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-14',
+    evidencia: PROVA_PRIVADA,
   },
   {
     id: 'dmarc-inerte',
     peso: 3,
-    risco:
-      'MEDIDO em 2026-09-11 por consulta DNS pública: `_dmarc.qoro.dev` = "v=DMARC1; p=none;". A política não rejeita nada E não tem `rua=`, então ninguém recebe os relatórios agregados. O registro existe e não faz absolutamente nada: spoofing de @qoro.dev para paciente ou clínica passa, e não há telemetria para perceber.',
+    risco: DETALHE_PRIVADO,
     status: 'pendente',
-    dono: 'pendente do humano',
+    dono: 'Administração e produto',
     registradoEm: '2026-09-11',
-    revisarEm: REVISAR_EM,
-    evidencia:
-      'nslookup -type=TXT _dmarc.qoro.dev 8.8.8.8. Corrigir no painel de DNS (Hostinger, ns1/ns2.dns-parking.com): acrescentar rua=, observar, e só então subir para p=quarantine e p=reject.',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-14',
+    evidencia: PROVA_PRIVADA,
   },
   {
     id: 'spf-apex-ausente',
     peso: 2,
-    risco:
-      'MEDIDO em 2026-09-11: `send.qoro.dev` tem SPF ("v=spf1 include:amazonses.com ~all") e o DKIM do Resend está publicado em `resend._domainkey.qoro.dev`, mas o APEX `qoro.dev` não tem registro SPF nenhum. Envelope-from no apex fica sem política declarada.',
+    risco: DETALHE_PRIVADO,
     status: 'pendente',
-    dono: 'pendente do humano',
+    dono: 'Administração',
     registradoEm: '2026-09-11',
-    revisarEm: REVISAR_EM,
-    evidencia:
-      'nslookup -type=TXT qoro.dev 8.8.8.8 devolve só google-site-verification e hosting-site. Publicar "v=spf1 -all" no apex se ele nunca envia.',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-14',
+    evidencia: PROVA_PRIVADA,
   },
   {
     id: 'mfa-contas-operacionais',
     peso: 2,
-    risco:
-      'O apex qoro.dev NÃO tem MX (medido): ninguém recebe e-mail nesse domínio. Logo a recuperação de conta do time acontece em caixas de terceiros (ex.: Gmail pessoal), e o controle que importa é MFA obrigatório nas contas que administram Supabase, Vercel, Asaas, Meta e o registrador do domínio — não um registro de DNS.',
+    risco: DETALHE_PRIVADO,
     status: 'pendente',
-    dono: 'pendente do humano',
+    dono: 'Coordenação',
     registradoEm: '2026-09-11',
-    revisarEm: REVISAR_EM,
-    evidencia:
-      'nslookup -type=MX qoro.dev devolve SOA, sem MX. Conferir MFA conta a conta nos consoles; não é verificável a partir do repositório.',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-14',
+    evidencia: PROVA_PRIVADA,
+  },
+];
+
+/**
+ * Itens encerrados. Saem da lista ativa, mas não somem: guardam a origem e a prova.
+ * Encerrar não é aceitar o risco; só entra aqui o que teve o critério de fechamento cumprido.
+ */
+export const CLOSED_RISKS: ClosedRiskEntry[] = [
+  {
+    id: 'trilha-plataforma-alteravel',
+    peso: 7,
+    risco: ENCERRADO_RISCO,
+    registradoEm: '2026-11-16',
+    prazoOriginal: '2026-12-09',
+    encerradoEm: '2026-12-10',
+    fundamento: ENCERRADO_FUNDAMENTO,
+    evidencia: [
+      'evidence/local-2026-12-01/release-tiss/05-prepost-post.json',
+      'evidence/local-2026-12-01/pos-release/01-banco-estabilidade.json',
+    ],
   },
 ];
 
@@ -290,7 +306,10 @@ export function auditRiskRegister(
  * teste compara o arquivo em disco com esta saída, então prosa divergente
  * reprova em vez de virar a versão "de verdade".
  */
-export function renderRiskRegister(entries: readonly RiskEntry[] = RISK_REGISTER): string {
+export function renderRiskRegister(
+  entries: readonly RiskEntry[] = RISK_REGISTER,
+  closed: readonly ClosedRiskEntry[] = CLOSED_RISKS,
+): string {
   const ordered = [...entries].sort((a, b) => b.peso - a.peso || a.id.localeCompare(b.id));
   return [
     '# Registro de risco — endurecimento local',
@@ -299,15 +318,26 @@ export function renderRiskRegister(entries: readonly RiskEntry[] = RISK_REGISTER
     '',
     'Cada linha é um risco que o trabalho local NÃO fechou. `pendente` significa que ninguém aceitou nada: a data é de reabrir o assunto, não de aprovação. Um aceite de verdade exige `status: aceito`, dono com nome e `validoAte` — e vence sozinho, por design.',
     '',
-    '| Peso | Id | Status | Dono | Registrado | Prazo | Risco | Evidência / como fechar |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- |',
+    'Versão pública: situação, datas e equipe responsável. O diagnóstico e a prova de cada item ficam no acervo privado da equipe.',
+    '',
+    '| Peso | Id | Status | Dono | Registrado | Revisado | Prazo | Risco | Evidência / como fechar |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...ordered.map((entry) => {
       const prazo =
         entry.status === 'aceito'
           ? `aceite até ${entry.validoAte ?? '—'}`
           : `revisar em ${entry.revisarEm ?? '—'}`;
-      return `| ${entry.peso} | \`${entry.id}\` | ${entry.status} | ${entry.dono} | ${entry.registradoEm} | ${prazo} | ${entry.risco} | ${entry.evidencia} |`;
+      return `| ${entry.peso} | \`${entry.id}\` | ${entry.status} | ${entry.dono} | ${entry.registradoEm} | ${entry.revisadoEm ?? '—'} | ${prazo} | ${entry.risco} | ${entry.evidencia} |`;
     }),
+    '',
+    '## Encerrados',
+    '',
+    '| Id | Registrado | Prazo original | Encerrado | Risco original | Fundamento | Prova |',
+    '| --- | --- | --- | --- | --- | --- | --- |',
+    ...closed.map(
+      (entry) =>
+        `| \`${entry.id}\` | ${entry.registradoEm} | ${entry.prazoOriginal} | ${entry.encerradoEm} | ${entry.risco} | ${entry.fundamento} | ${entry.evidencia.join(', ')} |`,
+    ),
     '',
   ].join('\n');
 }
