@@ -1,0 +1,131 @@
+{
+  "versao": 1,
+  "unidade": "QORO-EVOL01-FEEDBACK-V1",
+  "sha_codigo": "f74f170c9eff7c0f5a5a7b63643f569e77a6ac82",
+  "sha_pai_controle": "211da601bf3cbf026ced5eb0494a7e67da7e8a73",
+  "base_publicacao": "79577d3a50621d74253ad4c66914f6c1544a5eb4",
+  "focal": [
+    "src/app/(admin)/admin/actions/feedback.test.ts",
+    "src/app/(admin)/admin/feedbacks/export/route.test.ts",
+    "src/app/(admin)/admin/feedbacks/feedback-manager.test.tsx",
+    "src/app/(app)/(shell)/_painel/feedback-launcher.test.tsx",
+    "src/app/(app)/(shell)/_painel/trial-access-notice.test.tsx",
+    "src/app/(app)/(shell)/agenda/actions-dia-civil.test.ts",
+    "src/app/(app)/(shell)/agenda/create-appointment-date.test.ts",
+    "src/app/(app)/(shell)/agenda/delivery-failure-copy.test.ts",
+    "src/app/(app)/(shell)/agenda/new-appointment-drawer.test.tsx",
+    "src/app/(app)/(shell)/agenda/range.test.ts",
+    "src/app/(app)/(shell)/configuracoes/assinatura/page.test.tsx",
+    "src/app/(app)/(shell)/configuracoes/pagamentos/page.test.tsx",
+    "src/app/(app)/(shell)/configuracoes/parceiros/partner-seats.test.tsx",
+    "src/app/(app)/(shell)/configuracoes/settings-navigation.test.ts",
+    "src/app/(app)/(shell)/configuracoes/sugestoes/actions.test.ts",
+    "src/app/(app)/(shell)/configuracoes/sugestoes/feedback-form.test.tsx",
+    "src/app/(app)/(shell)/configuracoes/sugestoes/page.test.tsx",
+    "src/app/(app)/(shell)/consultorio/actions.checkin.test.ts",
+    "src/app/(app)/(shell)/consultorio/board-logic.test.ts",
+    "src/app/(app)/(shell)/conversas/[id]/page.test.tsx",
+    "src/app/(app)/(shell)/conversas/page.test.tsx",
+    "src/app/(app)/(shell)/dashboard/_components/check-in-button.test.tsx",
+    "src/app/(app)/(shell)/dashboard/data.test.ts",
+    "src/app/(app)/(shell)/dashboard/format.test.ts",
+    "src/app/(app)/(shell)/dashboard/next-action.test.ts",
+    "src/app/(app)/(shell)/dashboard/page.test.tsx",
+    "src/app/(app)/(shell)/documentacao/page.test.tsx",
+    "src/app/(app)/(shell)/financeiro/lancamento-actions.test.ts",
+    "src/app/(app)/(shell)/financeiro/page.test.tsx",
+    "src/app/(app)/(shell)/layout.test.tsx",
+    "src/app/(app)/(shell)/relatorios/capacity-civil-day.test.ts",
+    "src/app/loading-coverage.test.ts",
+    "src/app/not-found-status.test.ts",
+    "src/contexts/ai-agent/tools/list-slots.test.ts",
+    "src/contexts/ai-agent/tools/long-procedure-lookup.test.ts",
+    "src/contexts/ai-agent/tools/slot-floor.test.ts",
+    "src/contexts/billing/internal/central-assinatura-notices.test.ts",
+    "src/contexts/billing/internal/central-assinatura-store.test.ts",
+    "src/contexts/billing/internal/central-assinatura.test.ts",
+    "src/contexts/feedback/internal/submission.test.ts",
+    "src/contexts/feedback/internal/suggestions.test.ts",
+    "src/contexts/financial/clinic-bounds.test.ts",
+    "src/contexts/financial/types.test.ts",
+    "src/contexts/health-insurance/migration-ledger.test.ts",
+    "src/contexts/scheduling/available-slots-dst.test.ts",
+    "src/contexts/scheduling/available-slots-overlap.test.ts",
+    "src/contexts/scheduling/recurrence-policy.test.ts",
+    "src/contexts/scheduling/slot-resolver.test.ts",
+    "src/lib/operations/prod-migration-target.test.ts",
+    "src/lib/test/not-found-graph.test.ts",
+    "src/lib/test/run-workflow-local.test.ts",
+    "src/lib/test/vitest-environment.test.ts"
+  ],
+  "controle": {
+    "testes_sobrepostos": [
+      "src/app/(admin)/admin/actions/feedback.test.ts",
+      "src/app/(admin)/admin/feedbacks/export/route.test.ts",
+      "src/app/(admin)/admin/feedbacks/feedback-manager.test.tsx"
+    ],
+    "ausentes_no_pai": [],
+    "falhas_esperadas": [
+      {
+        "arquivo": "src/app/(admin)/admin/actions/feedback.test.ts",
+        "nome": "manageFeedbackAction (triagem) > nota em relato já encerrado não muda a data de encerramento",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(admin)/admin/feedbacks/feedback-manager.test.tsx",
+        "nome": "FeedbackManager > relato arquivado aparece como arquivado e salvar uma nota não o reabre",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(admin)/admin/feedbacks/feedback-manager.test.tsx",
+        "nome": "FeedbackManager > depois de salvar, a lista continua na situação nova",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(admin)/admin/feedbacks/feedback-manager.test.tsx",
+        "nome": "FeedbackManager > depois de arquivar, salvar de novo mantém o arquivo",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(admin)/admin/feedbacks/feedback-manager.test.tsx",
+        "nome": "FeedbackManager > a nota digitada fica quando salvar falha e sai quando dá certo",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(admin)/admin/feedbacks/export/route.test.ts",
+        "nome": "exportação de feedbacks > texto escrito por usuário não vira fórmula: link",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(admin)/admin/feedbacks/export/route.test.ts",
+        "nome": "exportação de feedbacks > texto escrito por usuário não vira fórmula: sinal de mais",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(admin)/admin/feedbacks/export/route.test.ts",
+        "nome": "exportação de feedbacks > texto escrito por usuário não vira fórmula: sinal de menos",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(admin)/admin/feedbacks/export/route.test.ts",
+        "nome": "exportação de feedbacks > texto escrito por usuário não vira fórmula: arroba",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(admin)/admin/feedbacks/export/route.test.ts",
+        "nome": "exportação de feedbacks > texto escrito por usuário não vira fórmula: tabulação antes",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(admin)/admin/feedbacks/export/route.test.ts",
+        "nome": "exportação de feedbacks > texto escrito por usuário não vira fórmula: espaços antes",
+        "erro": "assercao"
+      },
+      {
+        "arquivo": "src/app/(admin)/admin/feedbacks/export/route.test.ts",
+        "nome": "exportação de feedbacks > texto escrito por usuário não vira fórmula: retorno de carro antes",
+        "erro": "assercao"
+      }
+    ]
+  }
+}
