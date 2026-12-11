@@ -1,0 +1,54 @@
+{
+  "versao": 1,
+  "unidade": "QORO-EVOL01-T-PAR",
+  "sha_codigo": "0f6c7a3d8426b4d52fa2c795a0436cb2418c0463",
+  "sha_pai_controle": "01f96df414c6e6215e326d6937c7ffcaaf2e631a",
+  "base_publicacao": "79577d3a50621d74253ad4c66914f6c1544a5eb4",
+  "focal": [
+    "src/app/(app)/(shell)/configuracoes/parceiros/partner-seats.test.tsx",
+    "src/app/(app)/(shell)/configuracoes/settings-navigation.test.ts",
+    "src/app/(app)/_lib/session-lock-redirect.test.ts",
+    "src/app/(app)/login/actions.test.ts",
+    "src/app/(app)/parceiro/convite/actions.test.ts",
+    "src/contexts/health-insurance/migration-ledger.test.ts",
+    "src/contexts/identity/internal/lifecycle.test.ts",
+    "src/contexts/identity/internal/partner-accept.test.ts",
+    "src/lib/auth/partner-capabilities.test.ts",
+    "src/lib/auth/partner-denial.test.ts",
+    "src/lib/auth/permission-enforcement-map.test.ts",
+    "src/lib/email/templates/partner-invite.test.ts",
+    "src/lib/http/application-url.test.ts",
+    "src/lib/sanitize/partner-invite-token.test.ts",
+    "src/lib/security/risk-register.test.ts",
+    "src/lib/security/security-inventory.test.ts",
+    "src/lib/trial-access/index.test.ts",
+    "src/lib/trial-access/policy.test.ts",
+    "src/middleware.test.ts"
+  ],
+  "controle": {
+    "testes_sobrepostos": ["src/lib/security/risk-register.test.ts"],
+    "ausentes_no_pai": [],
+    "falhas_esperadas": [
+      {
+        "arquivo": "src/lib/security/risk-register.test.ts",
+        "erro": "assercao",
+        "nome": "registro real do repositório > passa nas regras na data de hoje"
+      },
+      {
+        "arquivo": "src/lib/security/risk-register.test.ts",
+        "erro": "assercao",
+        "nome": "reabertura de 2026-12-10 > concilia os 17 itens vencidos: 16 ativos e 1 no histórico"
+      },
+      {
+        "arquivo": "src/lib/security/risk-register.test.ts",
+        "erro": "assercao",
+        "nome": "reabertura de 2026-12-10 > só encerra com prova que existe no repositório"
+      },
+      {
+        "arquivo": "src/lib/security/risk-register.test.ts",
+        "erro": "assercao",
+        "nome": "reabertura de 2026-12-10 > volta a reprovar no dia seguinte a cada prazo"
+      }
+    ]
+  }
+}
