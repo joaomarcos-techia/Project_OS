@@ -1240,6 +1240,13 @@
       "when": 1796505773857,
       "tag": "0176_feedback_least_privilege",
       "breakpoints": true
+    },
+    {
+      "idx": 177,
+      "version": "7",
+      "when": 1796592173857,
+      "tag": "0177_partner_links",
+      "breakpoints": true
     }
   ]
 }

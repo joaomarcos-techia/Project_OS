@@ -406,6 +406,7 @@ export default async function EquipePage({
                             assignableRoles={assignableRoles}
                             overrides={e.overrides}
                             canManagePermissions={canManagePermissions}
+                            canDelegatePartners={user.role === 'owner'}
                           />
                         ) : null}
                       </TableCell>

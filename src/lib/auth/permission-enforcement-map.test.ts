@@ -46,11 +46,29 @@ const NOT_ENFORCEMENT_DIRS: string[] = [];
 /**
  * Exceções — cada uma precisa ser explícita, justificada e DATADA.
  *
- * Vazia hoje: `export:audit` e `manage:agent` deixaram de ser órfãos nesta
- * mesma remediação (export de auditoria tenant e configuração do agente). Um
- * code novo que precise entrar aqui deve trazer a razão e a data no comentário.
+ * `export:audit` e `manage:agent` deixaram de ser órfãos na remediação de
+ * origem. As quatro entradas abaixo são semeadas pela migration 0177 junto com
+ * `manage:partners` (o seed renova as sessões uma única vez); os gates chegam com
+ * as fatias de marketing e pesquisas. Cada uma sai daqui quando ganhar gate.
  */
-const ALLOWLIST: Record<string, { reason: string; since: string }> = {};
+const ALLOWLIST: Record<string, { reason: string; since: string }> = {
+  'approve:marketing': {
+    reason: 'Semeada pela 0177; o gate chega com a fatia de marketing (DT-11).',
+    since: '2026-12-10',
+  },
+  'manage:surveys': {
+    reason: 'Semeada pela 0177; o gate chega com a fatia de pesquisas (DT-11).',
+    since: '2026-12-10',
+  },
+  'send:surveys': {
+    reason: 'Semeada pela 0177; o gate chega com a fatia de pesquisas (DT-11).',
+    since: '2026-12-10',
+  },
+  'view:survey_responses': {
+    reason: 'Semeada pela 0177; o gate chega com a fatia de pesquisas (DT-11).',
+    since: '2026-12-10',
+  },
+};
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {

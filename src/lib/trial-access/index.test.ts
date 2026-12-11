@@ -39,7 +39,7 @@ describe('trial persisted policy', () => {
       assertTrialPaidFeatureTx(connection([[{ released_at: new Date() }]]), clinic, 'whatsapp'),
     ).resolves.toBeUndefined();
   });
-  for (const feature of ['whatsapp', 'asaas', 'team_invites'] as const) {
+  for (const feature of ['whatsapp', 'asaas', 'team_invites', 'partner_invites'] as const) {
     it(`blocks ${feature} on the server`, async () => {
       await expect(
         assertTrialPaidFeatureTx(connection([[{ released_at: null }]]), clinic, feature),

@@ -16,7 +16,7 @@ import { readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import postgres, { type Sql } from 'postgres';
+import postgres, { type Sql, type TransactionSql } from 'postgres';
 import selfsigned from 'selfsigned';
 
 const bin =
@@ -25,6 +25,9 @@ const bin =
     ? 'C:/Program Files/PostgreSQL/17/bin'
     : '/usr/lib/postgresql/17/bin');
 const suffix = process.platform === 'win32' ? '.exe' : '';
+
+/** Transação do cluster descartável, para os harnesses tiparem sem importar o driver. */
+export type ScratchTx = TransactionSql;
 
 export interface ScratchCluster {
   sql: Sql;

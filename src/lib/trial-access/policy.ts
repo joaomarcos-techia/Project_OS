@@ -12,13 +12,15 @@ export const TRIAL_RESOURCE_LIMITS = {
 } as const;
 
 export type TrialResource = keyof typeof TRIAL_RESOURCE_LIMITS;
-export type TrialPaidFeature = 'whatsapp' | 'asaas' | 'team_invites';
+export type TrialPaidFeature = 'whatsapp' | 'asaas' | 'team_invites' | 'partner_invites';
 export const TRIAL_PAID_FEATURE_MESSAGES: Record<TrialPaidFeature, string> = {
   whatsapp:
     'A conexão com o WhatsApp fica disponível após a confirmação do pagamento da assinatura.',
   asaas: 'A conexão com o Asaas fica disponível após a confirmação do pagamento da assinatura.',
   team_invites:
     'Convites de equipe ficam disponíveis após a confirmação do pagamento da assinatura.',
+  partner_invites:
+    'Convites de contador e agência ficam disponíveis após a confirmação do pagamento da assinatura.',
 };
 
 export class TrialAccessError extends Error {
@@ -57,7 +59,13 @@ export function trialAccessErrorFrom(error: unknown): TrialAccessError | null {
           return new TrialAccessError(resource);
         }
       }
-      for (const feature of ['whatsapp', 'asaas', 'team_invites', 'expired'] as const) {
+      for (const feature of [
+        'whatsapp',
+        'asaas',
+        'team_invites',
+        'partner_invites',
+        'expired',
+      ] as const) {
         if (constraint === `qoro_trial_limit_${feature}`) return new TrialAccessError(feature);
       }
     }

@@ -17,6 +17,7 @@ import {
   InviteHasLinkedRecordsError,
   MemberHasActiveCommitmentsError,
   MemberNotFoundError,
+  OwnerOnlyPermissionError,
   ProtectedRoleError,
   ProfessionalCredentialError,
   RoleAssignmentError,
@@ -33,6 +34,7 @@ const KNOWN_ERRORS = [
   InviteAlreadyAcceptedError,
   SelfMutationError,
   ProtectedRoleError,
+  OwnerOnlyPermissionError,
   MemberHasActiveCommitmentsError,
   InviteHasLinkedRecordsError,
 ] as const;

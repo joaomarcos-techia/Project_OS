@@ -317,6 +317,20 @@ describe('setMemberOverrides', () => {
     ]);
   });
 
+  it('só um titular muda quem gere o contador e a agência', async () => {
+    // o mock devolve a mesma linha para alvo e ator: atendente não é titular
+    await expect(
+      setMemberOverrides({
+        clinicId: CLINIC,
+        actorUserId: ACTOR,
+        targetUserId: TARGET,
+        changes: [{ permissionCode: 'manage:partners', granted: true }],
+        requestContext: ctx,
+      }),
+    ).rejects.toMatchObject({ code: 'owner_only_permission' });
+    expect(logAudit).not.toHaveBeenCalled();
+  });
+
   it('recusa lote que tenta alterar as próprias permissões', async () => {
     await expect(
       setMemberOverrides({

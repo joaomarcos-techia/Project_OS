@@ -118,6 +118,16 @@ export class ProtectedRoleError extends Error {
   }
 }
 
+/** Permissão que só o titular da clínica concede ou retira (DJ-18). */
+export class OwnerOnlyPermissionError extends Error {
+  readonly code = 'owner_only_permission';
+  readonly httpStatus = 403;
+  constructor(message = 'Só o titular da clínica pode mudar quem gere o contador e a agência.') {
+    super(message);
+    this.name = 'OwnerOnlyPermissionError';
+  }
+}
+
 /**
  * A desativação foi bloqueada porque o médico tem agenda futura/consulta aberta
  * (ADR-032 §4). Carrega os números para a UI explicar o que remanejar. Não é

@@ -71,6 +71,11 @@ const PERMISSION_LABELS: Partial<Record<Permission, string>> = {
   'operate:convenios': 'Operar convênios (recepção)',
   'view:faturamento_convenio': 'Ver faturamento de convênios',
   'manage:faturamento_convenio': 'Faturar convênios',
+  'manage:partners': 'Gerir contador e agência',
+  'approve:marketing': 'Aprovar campanhas de marketing',
+  'manage:surveys': 'Montar pesquisas de satisfação',
+  'send:surveys': 'Enviar pesquisas de satisfação',
+  'view:survey_responses': 'Ver respostas das pesquisas',
 };
 
 export interface MemberRowActionsProps {
@@ -82,6 +87,8 @@ export interface MemberRowActionsProps {
   assignableRoles: readonly string[];
   overrides: Array<{ permission: Permission; granted: boolean }>;
   canManagePermissions: boolean;
+  /** DJ-18: só o titular muda quem gere o contador e a agência. */
+  canDelegatePartners: boolean;
 }
 
 /**
@@ -103,6 +110,7 @@ export function MemberRowActions({
   assignableRoles,
   overrides,
   canManagePermissions,
+  canDelegatePartners,
 }: MemberRowActionsProps) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -304,7 +312,9 @@ export function MemberRowActions({
             </div>
           </DialogHeader>
           <DialogBody className="max-h-[60vh] space-y-3 overflow-y-auto">
-            {ALL_PERMISSIONS.map((permission) => {
+            {ALL_PERMISSIONS.filter(
+              (permission) => canDelegatePartners || permission !== 'manage:partners',
+            ).map((permission) => {
               const value = permissionDraft[permission] ?? 'default';
               return (
                 <div key={permission} className="flex items-center justify-between gap-3">

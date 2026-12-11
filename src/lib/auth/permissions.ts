@@ -64,6 +64,13 @@ export const PERMISSIONS = {
   OPERATE_CONVENIOS: 'operate:convenios',
   VIEW_FATURAMENTO_CONVENIO: 'view:faturamento_convenio',
   MANAGE_FATURAMENTO_CONVENIO: 'manage:faturamento_convenio',
+  // Parceiros externos (contador e agência) e módulos ligados a eles (migration
+  // 0177, DT-11). `manage:partners` é do owner; só um owner a delega ou retira.
+  MANAGE_PARTNERS: 'manage:partners',
+  APPROVE_MARKETING: 'approve:marketing',
+  MANAGE_SURVEYS: 'manage:surveys',
+  SEND_SURVEYS: 'send:surveys',
+  VIEW_SURVEY_RESPONSES: 'view:survey_responses',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

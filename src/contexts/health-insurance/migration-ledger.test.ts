@@ -98,6 +98,8 @@ const commercialTags = new Set([
   '0175_saas_payment_receipt_reference',
   // 0176 é da frente de feedback (least privilege), não do convênio: fica fora da faixa TISS.
   '0176_feedback_least_privilege',
+  // 0177 é das vagas de contador e agência (T-ORI-03), também fora da faixa TISS.
+  '0177_partner_links',
 ]);
 const tiss = journal.filter((e) => e.idx >= 136 && !commercialTags.has(e.tag));
 

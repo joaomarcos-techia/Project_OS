@@ -33,11 +33,16 @@ import { and, eq, isNull } from 'drizzle-orm';
 
 import { logAudit } from '@/lib/audit/log';
 import type { RequestContext } from '@/lib/audit/types';
-import type { Permission } from '@/lib/auth/permissions';
+import { PERMISSIONS, type Permission } from '@/lib/auth/permissions';
 import type { Role } from '@/lib/auth/roles';
 import { dbAdmin } from '@/lib/db';
 
-import { MemberNotFoundError, ProtectedRoleError, SelfMutationError } from '../errors';
+import {
+  MemberNotFoundError,
+  OwnerOnlyPermissionError,
+  ProtectedRoleError,
+  SelfMutationError,
+} from '../errors';
 import { profiles, userPermissionOverrides } from '../schema';
 import { assertCanAssignRole } from './role-matrix';
 
@@ -181,6 +186,11 @@ export async function setMemberOverrides(args: SetMemberOverridesArgs): Promise<
   const target = await loadTarget(args.clinicId, args.targetUserId);
   if (!target) throw new MemberNotFoundError();
   assertTargetMutable(target.role);
+  // DJ-18: gerir parceiros é do titular; só um titular delega ou retira essa permissão.
+  if (args.changes.some((change) => change.permissionCode === PERMISSIONS.MANAGE_PARTNERS)) {
+    const actor = await loadTarget(args.clinicId, args.actorUserId);
+    if (actor?.role !== 'owner') throw new OwnerOnlyPermissionError();
+  }
 
   await dbAdmin.transaction(async (tx) => {
     for (const change of args.changes) {

@@ -388,6 +388,9 @@ const config = [
       // aconteceu no gate; profiles/overrides não têm UPDATE p/ authenticated (D31 /
       // I-13). Escopo defensivo por clinic_id (V1.2). Irmão de members.ts.
       'src/contexts/identity/internal/lifecycle.ts',
+      // T-ORI-03: uma leitura só (o e-mail convidado já é de alguém da equipe, em qualquer clínica?).
+      // A pergunta atravessa clínicas; nenhuma escrita por dbAdmin.
+      'src/contexts/identity/internal/partner-seats.ts',
       // Credencial profissional: profiles não tem UPDATE para authenticated (D31).
       // A action já provou o ator; o comando fixa id+clinic_id, as colunas permitidas
       // e a auditoria na mesma tx. Irmão do lifecycle e do perfil da clínica.
