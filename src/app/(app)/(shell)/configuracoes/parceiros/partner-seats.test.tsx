@@ -14,12 +14,7 @@ const seat = (estado: SeatState, extra: Partial<PartnerSeat> = {}): PartnerSeat 
   ...extra,
 });
 
-const show = (
-  seats: PartnerSeat[],
-  canManage = true,
-  onAction = vi.fn(),
-  invitesOpen = true,
-) => {
+const show = (seats: PartnerSeat[], canManage = true, onAction = vi.fn(), invitesOpen = true) => {
   render(
     <PartnerSeats
       seats={seats}

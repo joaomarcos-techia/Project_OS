@@ -257,7 +257,8 @@ export async function grantPaidSubscription(
 
 /** Conexão extra ao MESMO cluster descartável (ex.: um backend só, para medir a CPU dele). */
 export function connectScratch(url: string, max = 1, options: { prepare?: boolean } = {}): Sql {
-  if (!/@(?:127\.0\.0\.1|localhost):\d+\//u.test(url)) throw new Error('só para o cluster local descartável');
+  if (!/@(?:127\.0\.0\.1|localhost):\d+\//u.test(url))
+    throw new Error('só para o cluster local descartável');
   // `prepare: false` reproduz a conexão do db:migrate:prod/dev-limited (pooler de sessão, sem prepared nomeado).
   return postgres(url, { ssl: 'require', max, onnotice: () => undefined, ...options });
 }

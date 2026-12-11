@@ -27,7 +27,13 @@ describe('evaluation restrictions', () => {
       expect(error?.message).not.toContain('private');
     });
   }
-  for (const feature of ['whatsapp', 'asaas', 'team_invites', 'partner_invites', 'expired'] as const) {
+  for (const feature of [
+    'whatsapp',
+    'asaas',
+    'team_invites',
+    'partner_invites',
+    'expired',
+  ] as const) {
     it(`identifies ${feature} without trusting exception text`, () => {
       const error = trialAccessErrorFrom({
         code: '23514',

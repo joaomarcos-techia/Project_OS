@@ -21,7 +21,10 @@ export const metadata: Metadata = { title: 'Contador e agência' };
 
 export const dynamic = 'force-dynamic';
 
-const CRUMBS = [{ label: 'Configurações', href: '/configuracoes' }, { label: 'Contador e agência' }];
+const CRUMBS = [
+  { label: 'Configurações', href: '/configuracoes' },
+  { label: 'Contador e agência' },
+];
 
 export default async function ParceirosPage() {
   const gate = await pageGate([PERMISSIONS.MANAGE_PARTNERS]);
