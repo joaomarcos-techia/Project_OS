@@ -50,6 +50,8 @@ const PUBLIC_PATHS = [
   '/auth/session-refresh',
   '/account/security',
   '/join',
+  // Aceite do convite de contador ou agência: quem chega ainda não tem sessão (token no fragmento).
+  '/parceiro/convite',
   '/cadastro',
   '/api/signup',
 ] as const;

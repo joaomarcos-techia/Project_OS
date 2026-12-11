@@ -19,8 +19,7 @@ import { assertInviteAllowed } from '@/lib/auth/rate-limit';
 import { trialAccessErrorFrom } from '@/lib/trial-access/policy';
 
 const PATH = '/configuracoes/parceiros';
-const RATE_LIMITED =
-  'Muitos convites em pouco tempo. Aguarde até uma hora antes de convidar mais.';
+const RATE_LIMITED = 'Muitos convites em pouco tempo. Aguarde até uma hora antes de convidar mais.';
 const INVALID = 'Dados inválidos. Atualize a página e tente de novo.';
 
 const email = z.string().trim().toLowerCase().email('E-mail inválido.').max(254);
@@ -44,7 +43,11 @@ export type PartnerActionResult = { ok: true } | { error: string };
 
 /** Só as recusas conhecidas viram texto; falha inesperada sobe e chega ao monitoramento. */
 function refusal(error: unknown): PartnerActionResult {
-  if (error instanceof PartnerSeatError) return { error: error.message };
+  if (error instanceof PartnerSeatError) {
+    // A vaga já mudou no banco mesmo sem o e-mail: a tela precisa mostrar o convite.
+    if (error.code === 'delivery') revalidatePath(PATH);
+    return { error: error.message };
+  }
   const trial = trialAccessErrorFrom(error);
   if (trial) return { error: trial.message };
   throw error;

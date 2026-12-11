@@ -27,11 +27,15 @@ const mocks = vi.hoisted(() => ({
   signInWithPassword: vi.fn(),
   signOut: vi.fn(),
   cookieSet: vi.fn(),
+  hasOpenPartnerInvite: vi.fn(),
 }));
 
 vi.mock('next/headers', () => ({
   headers: mocks.headers,
   cookies: async () => ({ set: mocks.cookieSet }),
+}));
+vi.mock('@/contexts/identity/internal/partner-accept', () => ({
+  hasOpenPartnerInvite: mocks.hasOpenPartnerInvite,
 }));
 vi.mock('@/contexts/identity/internal/password-reset-email', () => ({
   sendPasswordResetEmail: mocks.sendPasswordResetEmail,
@@ -342,6 +346,7 @@ describe('login de usuário verificado pré-tenant', () => {
       userId: '11111111-1111-4111-8111-111111111111',
       email: 'verified@example.invalid',
     });
+    mocks.hasOpenPartnerInvite.mockResolvedValue(false);
     mocks.ensurePasswordAuthenticatedSignupAuthBinding.mockResolvedValue({ ok: true });
     mocks.readSignupAuthBinding.mockReturnValue(null);
     mocks.isRole.mockReturnValue(true);
@@ -350,6 +355,31 @@ describe('login de usuário verificado pré-tenant', () => {
     mocks.redirect.mockImplementation((destination: string) => {
       throw new Error(`REDIRECT:${destination}`);
     });
+  });
+
+  it('parceiro sem perfil de equipe vai para a área dele, nunca para o cadastro de clínica', async () => {
+    mocks.signInWithPassword.mockResolvedValue({
+      data: {
+        user: {
+          id: '11111111-1111-4111-8111-111111111111',
+          app_metadata: { qoro_partner: { password: 'set' } },
+        },
+      },
+      error: null,
+    });
+    const { loginAction } = await import('./actions');
+    await expect(loginAction({ error: null }, loginForm())).rejects.toThrow('REDIRECT:/parceiro');
+    expect(mocks.resolvePreTenantOnboarding).not.toHaveBeenCalled();
+  });
+
+  it('quem tem convite aberto é levado ao aceite (DT-24)', async () => {
+    mocks.hasOpenPartnerInvite.mockResolvedValue(true);
+    const { loginAction } = await import('./actions');
+    await expect(loginAction({ error: null }, loginForm())).rejects.toThrow(
+      'REDIRECT:/parceiro/convite',
+    );
+    expect(mocks.hasOpenPartnerInvite).toHaveBeenCalledWith('verified@example.invalid');
+    expect(mocks.resolvePreTenantOnboarding).not.toHaveBeenCalled();
   });
 
   it('revalida marker ready para reparar uma recriação interrompida', async () => {

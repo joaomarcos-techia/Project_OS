@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { cookies, headers } from 'next/headers';
 import { z } from 'zod';
 
+import { hasOpenPartnerInvite } from '@/contexts/identity/internal/partner-accept';
 import { sendPasswordResetEmail } from '@/contexts/identity/internal/password-reset-email';
 import {
   ensurePasswordAuthenticatedSignupAuthBinding,
@@ -19,6 +20,7 @@ import { AUTH_UNAVAILABLE_MESSAGE, isAuthServiceUnavailable } from '@/lib/auth/a
 import { createServerClient } from '@/lib/auth/supabase-server';
 import { readAuthoritativeProfile } from '@/lib/auth/tenant-context';
 import { hashEmail } from '@/lib/auth/email-hash';
+import { isPartnerAccount } from '@/lib/auth/partner-account';
 import { readTissFootprintLazy } from '@/app/(app)/_lib/tiss-footprint';
 import { checkLoginByAuditTrail } from '@/lib/auth/login-attempts-fallback';
 import { tissPasswordAge } from '@/lib/auth/security-profile/password-lifecycle';
@@ -185,6 +187,9 @@ export async function loginAction(
   // fica restrito ao Auth/Realtime/Storage e não ganha uma superfície SQL CRUD.
   const profile = await readAuthoritativeProfile(data.user.id);
   if (!profile) {
+    // DT-24: parceiro não tem profile e nunca vai para "crie sua clínica".
+    if (isPartnerAccount(data.user)) redirect('/parceiro');
+    if (await hasOpenPartnerInvite(email)) redirect('/parceiro/convite');
     const onboarding = await resolvePreTenantOnboarding(supabase);
     if (onboarding.ok) {
       if (onboarding.kind === 'redirect') redirect(onboarding.route);

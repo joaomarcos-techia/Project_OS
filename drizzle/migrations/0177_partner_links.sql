@@ -6,8 +6,9 @@
 --   * gestor só gere com `manage:partners` concedida individualmente por um owner (DJ-18);
 --   * o ator tem de ser a pessoa da sessão (`app.current_user`);
 --   * capacidades limitadas ao catálogo da categoria (E-02);
---   * o aceite (`parceiro_convite_aceitar`) NÃO entra aqui: é da T-PAR-02. Hoje nenhum caminho
---     cria vínculo `ativo`.
+--   * o aceite (`parceiro_convite_aceitar`, T-PAR-02) é a única escrita que cria vínculo `ativo`.
+--     Só o servidor o executa; o banco confere o e-mail confirmado e barra equipe + parceiro
+--     na mesma identidade, nos dois sentidos.
 --
 -- REGRA. Quantidade: índice único parcial `clinic_partner_links_uma_vaga`. Quem pode ter vaga:
 -- `partner_internal.vagas_elegivel`. Prazo do convite: `partner_internal.vagas_prazo_convite`.
@@ -377,6 +378,65 @@ BEGIN
   RETURN v_id;
 END $$;
 --> statement-breakpoint
+-- ── Aceite (T-PAR-02) ───────────────────────────────────────────────────────
+-- DJ-06 nos dois sentidos: o aceite e a criação de profile disputam o mesmo cadeado por identidade.
+CREATE FUNCTION partner_internal.vagas_checa_identidade(p_user uuid, p_email text) RETURNS void
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('qoro.identidade:' || p_user::text, 0));
+  -- Só o endereço convidado, já confirmado no Auth, aceita. A recusa é a mesma do token errado.
+  IF NOT EXISTS (SELECT 1 FROM auth.users u
+                  WHERE u.id = p_user AND u.email_confirmed_at IS NOT NULL AND lower(u.email) = p_email) THEN
+    RAISE EXCEPTION 'vaga: convite inválido' USING ERRCODE = 'QS005';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.profiles m WHERE m.id = p_user) THEN
+    RAISE EXCEPTION 'vaga: identidade de equipe não pode ser parceira (DJ-06)' USING ERRCODE = 'QS007';
+  END IF;
+END $$;
+--> statement-breakpoint
+CREATE FUNCTION partner_internal.vagas_barra_equipe() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('qoro.identidade:' || NEW.id::text, 0));
+  IF EXISTS (SELECT 1 FROM public.clinic_partner_links l
+              WHERE l.user_id = NEW.id AND l.status IN ('ativo', 'suspenso')) THEN
+    RAISE EXCEPTION 'vaga: identidade parceira não pode entrar na equipe (DJ-06)' USING ERRCODE = 'QS007';
+  END IF;
+  RETURN NEW;
+END $$;
+--> statement-breakpoint
+CREATE TRIGGER profiles_barra_parceiro BEFORE INSERT ON public.profiles
+  FOR EACH ROW EXECUTE FUNCTION partner_internal.vagas_barra_equipe();
+--> statement-breakpoint
+-- Chamada só pelo servidor, com o usuário da própria sessão. MFA (DJ-13) é exigido no app.
+CREATE FUNCTION public.parceiro_convite_aceitar(p_token_sha256 bytea, p_user uuid) RETURNS uuid
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v_l public.clinic_partner_links;
+BEGIN
+  SELECT * INTO v_l FROM public.clinic_partner_links l WHERE l.convite_token_sha256 = p_token_sha256 FOR UPDATE;
+  IF v_l.id IS NULL OR p_user IS NULL THEN
+    RAISE EXCEPTION 'vaga: convite inválido' USING ERRCODE = 'QS005';
+  END IF;
+  PERFORM partner_internal.vagas_checa_identidade(p_user, v_l.convidado_email);
+  IF v_l.status = 'ativo' AND v_l.user_id = p_user THEN
+    RETURN v_l.id;                                   -- repetição do mesmo aceite
+  END IF;
+  IF v_l.status <> 'convidado' THEN
+    RAISE EXCEPTION 'vaga: convite inválido' USING ERRCODE = 'QS005';
+  END IF;
+  PERFORM set_config('partner_internal.ator', p_user::text, true);
+  IF v_l.convite_expira_em <= now() THEN
+    UPDATE public.clinic_partner_links SET status = 'expirado', encerrado_em = now(), encerrado_motivo = 'prazo'
+     WHERE id = v_l.id;
+    RETURN NULL;                                     -- o app mostra "convite vencido"
+  END IF;
+  IF NOT partner_internal.vagas_elegivel(v_l.clinic_id) THEN
+    RAISE EXCEPTION 'vaga: clínica sem plano pago elegível' USING ERRCODE = 'QS002';
+  END IF;
+  UPDATE public.clinic_partner_links SET status = 'ativo', user_id = p_user, aceito_em = now() WHERE id = v_l.id;
+  RETURN v_l.id;
+END $$;
+--> statement-breakpoint
 -- Leitura para a tela: sempre 2 linhas. Convite cancelado volta a "disponivel".
 CREATE FUNCTION public.parceiro_vagas(p_clinic uuid)
   RETURNS TABLE (kind text, estado text, link_id uuid, convidado_email text, convite_expira_em timestamptz,
@@ -464,6 +524,7 @@ REVOKE ALL ON FUNCTION public.parceiro_vaga_mudar(uuid, uuid, text, text, uuid, 
 REVOKE ALL ON FUNCTION public.parceiro_vaga_substituir(uuid, uuid, text, bytea, uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.parceiro_vagas(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.parceiro_convite_aceitar(bytea, uuid) FROM PUBLIC, anon, authenticated, service_role;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.parceiro_convite_criar(uuid, text, text, bytea, uuid, uuid),
                           public.parceiro_vaga_mudar(uuid, uuid, text, text, uuid, uuid),
@@ -478,6 +539,7 @@ GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA partner_internal TO qoro_seats_owner;
 DO $$
 DECLARE
   v_super boolean := (SELECT rolsuper FROM pg_roles WHERE rolname = current_user);
+  v_servidor text := current_user;
   f record;
 BEGIN
   IF NOT v_super THEN
@@ -486,11 +548,18 @@ BEGIN
   END IF;
   FOR f IN SELECT p.oid::regprocedure AS sig FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
             WHERE (n.nspname = 'partner_internal' AND p.proname NOT IN
-                    ('vagas_exige_gestor', 'vagas_elegivel', 'vagas_audita', 'vagas_trava_trial'))
+                    ('vagas_exige_gestor', 'vagas_elegivel', 'vagas_audita', 'vagas_trava_trial',
+                     'vagas_checa_identidade'))
                OR (n.nspname = 'public' AND p.proname LIKE 'parceiro\_%') LOOP
     EXECUTE format('ALTER FUNCTION %s OWNER TO qoro_seats_owner', f.sig);
   END LOOP;
+  -- O aceite roda na conexão de servidor (a mesma que migra), nunca pela Data API.
   IF NOT v_super THEN
+    SET LOCAL ROLE qoro_seats_owner;
+  END IF;
+  EXECUTE format('GRANT EXECUTE ON FUNCTION public.parceiro_convite_aceitar(bytea, uuid) TO %I', v_servidor);
+  IF NOT v_super THEN
+    EXECUTE format('SET LOCAL ROLE %I', v_servidor);
     REVOKE CREATE ON SCHEMA public, partner_internal FROM qoro_seats_owner;
     EXECUTE format('REVOKE qoro_seats_owner FROM %I', current_user);
   END IF;
@@ -502,7 +571,7 @@ DO $$
 BEGIN
   IF (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname = 'public' AND p.proname LIKE 'parceiro\_%'
-         AND p.prosecdef AND p.proowner = 'qoro_seats_owner'::regrole) <> 4 THEN
+         AND p.prosecdef AND p.proowner = 'qoro_seats_owner'::regrole) <> 5 THEN
     RAISE EXCEPTION '0177: funções de vaga sem o dono qoro_seats_owner.' USING ERRCODE = '42501';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace,

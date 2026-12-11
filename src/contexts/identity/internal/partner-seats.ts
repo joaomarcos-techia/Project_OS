@@ -9,7 +9,9 @@
  * situação da clínica. Abrir acesso (convidar, substituir, reativar) exige `parceiros` e
  * `parceiros_gestao` ligadas.
  *
- * Ainda não há envio de convite nem aceite (T-PAR-02): o convite nasce `convidado` e vence em 7 dias.
+ * O convite nasce `convidado`, vence em 7 dias e o e-mail sai DEPOIS do commit (T-PAR-02). Se o
+ * e-mail falhar, a vaga continua reservada e repetir o mesmo pedido reenvia o mesmo link. O aceite
+ * mora em `partner-accept`.
  */
 import 'server-only';
 
@@ -21,6 +23,10 @@ import type { PartnerKind } from '@/lib/auth/partner-capabilities';
 import { hashForLookup, normalizeEmail } from '@/lib/crypto/encryption';
 import { dbAdmin } from '@/lib/db';
 import { withTenant } from '@/lib/db/tenant';
+import { sendTransactionalEmail } from '@/lib/email/resend';
+import { renderPartnerInviteEmail } from '@/lib/email/templates/partner-invite';
+import { createPartnerInviteUrl, resolveAuthLinkOrigin } from '@/lib/http/application-url';
+import { logger } from '@/lib/observability/logger';
 import { getPlatformSetting } from '@/lib/platform-settings';
 import { assertTrialPaidFeature } from '@/lib/trial-access';
 import { trialAccessErrorFrom } from '@/lib/trial-access/policy';
@@ -30,7 +36,13 @@ export const PARTNER_MANAGEMENT_FLAG = 'parceiros_gestao';
 
 export interface PartnerSeatRow {
   kind: PartnerKind;
-  estado: 'disponivel' | 'convite_pendente' | 'ativo' | 'suspenso' | 'revogado' | 'convite_expirado';
+  estado:
+    | 'disponivel'
+    | 'convite_pendente'
+    | 'ativo'
+    | 'suspenso'
+    | 'revogado'
+    | 'convite_expirado';
   link_id: string | null;
   convidado_email: string | null;
   convite_expira_em: string | null;
@@ -50,6 +62,7 @@ interface PartnerCommand {
 const MESSAGES = {
   closed: 'Os convites de contador e agência ainda não estão disponíveis.',
   email: 'Não foi possível convidar este e-mail. Use outro endereço.',
+  delivery: 'A vaga foi reservada, mas o e-mail não saiu. Tente de novo para reenviar o convite.',
   QS001: 'Esta vaga já está ocupada. Atualize a página para ver quem está nela.',
   QS002: 'Contador e agência exigem uma assinatura paga e em dia.',
   QS003: 'Você não tem permissão para gerir contador e agência.',
@@ -110,9 +123,47 @@ async function assertNotStaffEmail(email: string): Promise<void> {
 }
 
 /** O mesmo pedido gera o mesmo token; o banco guarda só o SHA-256 dele. */
-async function inviteTokenSha256Hex(command: PartnerCommand): Promise<string> {
+async function inviteToken(command: PartnerCommand): Promise<{ token: string; sha256Hex: string }> {
   const token = await hashForLookup(`partner-invite|${command.clinicId}|${command.idempotencyKey}`);
-  return createHash('sha256').update(token, 'utf8').digest('hex');
+  return { token, sha256Hex: createHash('sha256').update(token, 'utf8').digest('hex') };
+}
+
+/** Só envia se o convite deste token ainda está aberto: pedido repetido depois não reabre nada. */
+async function deliverInvite(
+  command: PartnerCommand,
+  email: string,
+  invite: { token: string; sha256Hex: string },
+): Promise<void> {
+  const rows = (await dbAdmin.execute(sql`
+    SELECT c.nome, l.kind FROM public.clinic_partner_links l
+      JOIN public.clinics c ON c.id = l.clinic_id
+     WHERE l.convite_token_sha256 = decode(${invite.sha256Hex}, 'hex')
+       AND l.clinic_id = ${command.clinicId}::uuid AND l.status = 'convidado'`)) as unknown as Array<{
+    nome: string;
+    kind: PartnerKind;
+  }>;
+  const link = rows[0];
+  if (!link) return;
+  try {
+    const message = renderPartnerInviteEmail({
+      inviteUrl: createPartnerInviteUrl(invite.token),
+      expectedOrigin: resolveAuthLinkOrigin() ?? '',
+      clinicName: link.nome,
+      kind: link.kind,
+    });
+    await sendTransactionalEmail({
+      to: email,
+      ...message,
+      idempotencyKey: `partner-invite/${command.idempotencyKey}`,
+    });
+  } catch (error) {
+    // Sem o destinatário e sem o link: só o tipo da falha.
+    logger.error('identity.partner_invite.email_failed', {
+      clinicId: command.clinicId,
+      errorName: error instanceof Error ? error.name : 'unknown',
+    });
+    throw new PartnerSeatError('delivery');
+  }
 }
 
 export async function listPartnerSeats(
@@ -126,7 +177,9 @@ export async function listPartnerSeats(
         SELECT kind, estado, link_id::text AS link_id, convidado_email, convite_expira_em, elegivel
           FROM public.parceiro_vagas(${clinicId}::uuid)`),
     actorUserId,
-  )) as unknown as Array<Omit<PartnerSeatRow, 'convite_expira_em'> & { convite_expira_em: unknown }>;
+  )) as unknown as Array<
+    Omit<PartnerSeatRow, 'convite_expira_em'> & { convite_expira_em: unknown }
+  >;
   return rows.map((row) => ({
     ...row,
     convite_expira_em: row.convite_expira_em
@@ -141,15 +194,17 @@ export async function invitePartner(
   await assertOpensAccess(command.clinicId);
   const email = normalizeEmail(command.email);
   await assertNotStaffEmail(email);
-  const tokenHex = await inviteTokenSha256Hex(command);
+  const invite = await inviteToken(command);
   await withTenant(
     command.clinicId,
     (tx) =>
       tx.execute(sql`
         SELECT public.parceiro_convite_criar(${command.clinicId}::uuid, ${command.kind}, ${email},
-          decode(${tokenHex}, 'hex'), ${command.actorUserId}::uuid, ${command.idempotencyKey}::uuid)`),
+          decode(${invite.sha256Hex}, 'hex'), ${command.actorUserId}::uuid,
+          ${command.idempotencyKey}::uuid)`),
     command.actorUserId,
   ).catch(translate);
+  await deliverInvite(command, email, invite);
 }
 
 /** Revoga o atual e reserva a vaga para o novo e-mail, na mesma transação do banco. */
@@ -159,16 +214,17 @@ export async function replacePartner(
   await assertOpensAccess(command.clinicId);
   const email = normalizeEmail(command.email);
   await assertNotStaffEmail(email);
-  const tokenHex = await inviteTokenSha256Hex(command);
+  const invite = await inviteToken(command);
   await withTenant(
     command.clinicId,
     (tx) =>
       tx.execute(sql`
         SELECT public.parceiro_vaga_substituir(${command.clinicId}::uuid, ${command.linkId}::uuid,
-          ${email}, decode(${tokenHex}, 'hex'), ${command.actorUserId}::uuid,
+          ${email}, decode(${invite.sha256Hex}, 'hex'), ${command.actorUserId}::uuid,
           ${command.idempotencyKey}::uuid)`),
     command.actorUserId,
   ).catch(translate);
+  await deliverInvite(command, email, invite);
 }
 
 export async function changePartnerSeat(

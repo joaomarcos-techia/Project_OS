@@ -4,6 +4,7 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import { getAal, challengeAndVerify, listFactors } from '@/lib/auth/mfa';
+import { isPartnerAccount } from '@/lib/auth/partner-account';
 import { postLoginRedirect } from '@/lib/auth/policies';
 import { assertMfaAllowed, getClientIp } from '@/lib/auth/rate-limit';
 import { isRole } from '@/lib/auth/roles';
@@ -89,6 +90,8 @@ export async function verifyMfaAction(
         mfaEnrolledAt: profile.mfaEnrolledAt,
         aal,
       });
+    } else if (!profile && isPartnerAccount(data.user)) {
+      route = '/parceiro';
     }
   }
   redirect(route);

@@ -82,6 +82,7 @@ describe('matcher de sessão e cutover HttpOnly', () => {
     '/auth/confirm',
     '/auth/session-refresh',
     '/join/legacy',
+    '/parceiro/convite',
     '/cadastro',
     '/api/signup/sessions',
     '/account/security',

@@ -1,9 +1,11 @@
 /**
- * Vagas de parceiro (T-ORI-03, E-01 a E-04, migration 0177) em PostgreSQL DESCARTÁVEL, com o schema real
- * e o código real (`partner-seats.ts`). Só dados sintéticos; nada de DEV nem de produção.
+ * Vagas de parceiro (T-ORI-03 e T-PAR-02, migration 0177) em PostgreSQL DESCARTÁVEL, com o schema real
+ * e o código real (`partner-seats.ts`, `partner-accept.ts`). Só dados sintéticos; nada de DEV nem de
+ * produção. O Resend é um dublê: nenhum e-mail sai.
  *
- * Cobre as verificações V01–V28 do protótipo ORI-PARCEIROS-VAGAS, menos o aceite (V07–V11, que é da
- * T-PAR-02): o vínculo `ativo` é montado aqui pelo superusuário.
+ * Cobre as verificações V01–V28 do protótipo ORI-PARCEIROS-VAGAS, o aceite (V07–V11) e a 0177
+ * aplicada por um migrador sem superusuário (segundo cluster, em PORT+1). Nas seções de vaga, o
+ * vínculo `ativo` ainda é montado pelo superusuário.
  *
  *   SECURITY_PG_BIN=... PORT=55655 NODE_OPTIONS=--conditions=react-server npx tsx scripts/security/partner-seats-db.ts
  */
@@ -25,6 +27,31 @@ process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_ci';
 process.env.CRYPTO_SECRET_BACKEND = 'env';
 process.env.CRYPTO_MASTER_KEY_V1 = Buffer.alloc(32, 7).toString('base64');
 process.env.CRYPTO_LOOKUP_SALT = Buffer.alloc(32, 9).toString('base64');
+process.env.APP_BASE_URL = 'http://localhost:3000';
+process.env.RESEND_API_KEY = 're_scratch_ficticia';
+process.env.EMAIL_FROM = 'Qoro <nao-responda@qoro.invalid>';
+
+/** Dublê do Resend: guarda o que sairia e pode simular o provedor fora do ar. */
+const outbox: Array<{ to: string; text: string; key: string }> = [];
+let mailDown = false;
+globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+  assert.equal(String(input), 'https://api.resend.com/emails', 'rede não prevista');
+  const body = JSON.parse(String(init?.body)) as { to: string[]; text: string };
+  outbox.push({
+    to: body.to[0]!,
+    text: body.text,
+    key: new Headers(init?.headers).get('idempotency-key') ?? '',
+  });
+  return mailDown
+    ? Response.json({ name: 'application_error' }, { status: 500 })
+    : Response.json({ id: `email_${outbox.length}` });
+}) as typeof fetch;
+const mailTo = (address: string) => outbox.filter((m) => m.to === address);
+const tokenSentTo = (address: string): string => {
+  const found = /\/parceiro\/convite#t=([a-f0-9]{64})/u.exec(mailTo(address).at(-1)?.text ?? '');
+  assert.ok(found, `convite não enviado`);
+  return found[1]!;
+};
 
 let passed = 0;
 const pass = (msg: string) => {
@@ -42,7 +69,11 @@ function codeOf(error: unknown): string {
   }
   return `sem código: ${String(error)}`;
 }
-async function refused(operation: () => Promise<unknown>, code: string, label: string): Promise<void> {
+async function refused(
+  operation: () => Promise<unknown>,
+  code: string,
+  label: string,
+): Promise<void> {
   await assert.rejects(operation, (error: unknown) => {
     assert.equal(codeOf(error), code, label);
     return true;
@@ -50,7 +81,11 @@ async function refused(operation: () => Promise<unknown>, code: string, label: s
 }
 
 /** Mesmo envelope do `withTenant`: papel `authenticated` e os dois GUCs do servidor. */
-function asTenant<T>(clinic: string, actor: string, run: (tx: ScratchTx) => Promise<T>): Promise<T> {
+function asTenant<T>(
+  clinic: string,
+  actor: string,
+  run: (tx: ScratchTx) => Promise<T>,
+): Promise<T> {
   return sql.begin(async (tx) => {
     await tx`SET LOCAL ROLE authenticated`;
     await tx`SELECT set_config('app.current_clinic', ${clinic}, true), set_config('app.current_user', ${actor}, true)`;
@@ -60,9 +95,17 @@ function asTenant<T>(clinic: string, actor: string, run: (tx: ScratchTx) => Prom
 const token = () => randomBytes(32);
 const email = (label: string) => `${label}.${randomUUID().slice(0, 8)}@parceiro.invalid`;
 
-const invite = (clinic: string, actor: string, kind: Kind, to = email(kind), key = randomUUID(), hash = token()) =>
+const invite = (
+  clinic: string,
+  actor: string,
+  kind: Kind,
+  to = email(kind),
+  key = randomUUID(),
+  hash = token(),
+) =>
   asTenant(clinic, actor, async (tx) => {
-    const [row] = await tx`SELECT public.parceiro_convite_criar(${clinic}::uuid, ${kind}, ${to}, ${hash},
+    const [row] =
+      await tx`SELECT public.parceiro_convite_criar(${clinic}::uuid, ${kind}, ${to}, ${hash},
       ${actor}::uuid, ${key}::uuid)::text AS id`;
     return row!.id as string;
   });
@@ -70,9 +113,16 @@ const change = (clinic: string, actor: string, link: string, action: string, key
   asTenant(clinic, actor, async (tx) => {
     await tx`SELECT public.parceiro_vaga_mudar(${clinic}::uuid, ${link}::uuid, ${action}, NULL, ${actor}::uuid, ${key}::uuid)`;
   });
-const replace = (clinic: string, actor: string, link: string, to = email('novo'), key = randomUUID()) =>
+const replace = (
+  clinic: string,
+  actor: string,
+  link: string,
+  to = email('novo'),
+  key = randomUUID(),
+) =>
   asTenant(clinic, actor, async (tx) => {
-    const [row] = await tx`SELECT public.parceiro_vaga_substituir(${clinic}::uuid, ${link}::uuid, ${to}, ${token()},
+    const [row] =
+      await tx`SELECT public.parceiro_vaga_substituir(${clinic}::uuid, ${link}::uuid, ${to}, ${token()},
       ${actor}::uuid, ${key}::uuid)::text AS id`;
     return row!.id as string;
   });
@@ -80,10 +130,16 @@ const seats = (clinic: string, actor: string) =>
   asTenant(clinic, actor, async (tx) => {
     const rows = await tx`SELECT kind, estado, link_id::text AS link_id, elegivel
       FROM public.parceiro_vagas(${clinic}::uuid) ORDER BY kind`;
-    return rows as unknown as Array<{ kind: Kind; estado: string; link_id: string | null; elegivel: boolean }>;
+    return rows as unknown as Array<{
+      kind: Kind;
+      estado: string;
+      link_id: string | null;
+      elegivel: boolean;
+    }>;
   });
 const status = async (link: string) =>
-  (await sql`SELECT status FROM public.clinic_partner_links WHERE id = ${link}::uuid`)[0]!.status as string;
+  (await sql`SELECT status FROM public.clinic_partner_links WHERE id = ${link}::uuid`)[0]!
+    .status as string;
 
 async function authUser(address = `${randomUUID()}@example.invalid`): Promise<string> {
   const id = randomUUID();
@@ -112,7 +168,7 @@ async function clinic(): Promise<{ id: string; owner: string; subscription: stri
       now() + interval '20 days', 'abacatepay') returning id::text`;
   return { id, owner, subscription: subscription!.id as string };
 }
-/** O aceite é da T-PAR-02: aqui o superusuário faz o que ele fará, passando pela guarda de estados. */
+/** Atalho das seções de vaga: o superusuário ativa pela guarda de estados (o aceite é a seção 9). */
 async function activate(link: string): Promise<string> {
   const user = await authUser();
   await sql.begin(async (tx) => {
@@ -138,22 +194,37 @@ try {
   const mod = await import('../../src/contexts/identity/internal/partner-seats');
   const { TrialAccessError } = await import('../../src/lib/trial-access/policy');
   const A = await clinic();
-  const cmd = (c: { id: string; owner: string }) => ({ clinicId: c.id, actorUserId: c.owner, idempotencyKey: randomUUID() });
+  const cmd = (c: { id: string; owner: string }) => ({
+    clinicId: c.id,
+    actorUserId: c.owner,
+    idempotencyKey: randomUUID(),
+  });
   const closed = (e: unknown) => e instanceof mod.PartnerSeatError && e.code === 'closed';
 
   assert.equal(await mod.isPartnerManagementOpen(), false);
-  await assert.rejects(mod.invitePartner({ ...cmd(A), kind: 'contabil', email: email('fechado') }), closed);
+  await assert.rejects(
+    mod.invitePartner({ ...cmd(A), kind: 'contabil', email: email('fechado') }),
+    closed,
+  );
   const keptLink = await invite(A.id, A.owner, 'contabil');
   const keptInvite = await invite(A.id, A.owner, 'marketing');
   await activate(keptLink);
   await mod.changePartnerSeat({ ...cmd(A), linkId: keptLink, change: 'suspender' });
-  await assert.rejects(mod.changePartnerSeat({ ...cmd(A), linkId: keptLink, change: 'reativar' }), closed);
-  await assert.rejects(mod.replacePartner({ ...cmd(A), linkId: keptLink, email: email('troca') }), closed);
+  await assert.rejects(
+    mod.changePartnerSeat({ ...cmd(A), linkId: keptLink, change: 'reativar' }),
+    closed,
+  );
+  await assert.rejects(
+    mod.replacePartner({ ...cmd(A), linkId: keptLink, email: email('troca') }),
+    closed,
+  );
   assert.equal((await mod.listPartnerSeats(A.id, A.owner)).length, 2);
   await mod.changePartnerSeat({ ...cmd(A), linkId: keptLink, change: 'revogar' });
   await mod.changePartnerSeat({ ...cmd(A), linkId: keptInvite, change: 'cancelar' });
   assert.deepEqual([await status(keptLink), await status(keptInvite)], ['revogado', 'cancelado']);
-  pass('sem as flags: convidar, substituir e reativar recusados; listar, suspender, revogar e cancelar funcionam');
+  pass(
+    'sem as flags: convidar, substituir e reativar recusados; listar, suspender, revogar e cancelar funcionam',
+  );
 
   await sql`insert into public.platform_settings (key, value)
     values ('parceiros', 'true'::jsonb), ('parceiros_gestao', 'true'::jsonb)
@@ -163,7 +234,11 @@ try {
 
   // ── 2. uma vaga de cada categoria, pelo código real ──
   const B = await clinic();
-  await mod.invitePartner({ ...cmd(B), kind: 'contabil', email: '  Contador.Sintetico@Parceiro.INVALID ' });
+  await mod.invitePartner({
+    ...cmd(B),
+    kind: 'contabil',
+    email: '  Contador.Sintetico@Parceiro.INVALID ',
+  });
   await mod.invitePartner({ ...cmd(B), kind: 'marketing', email: email('agencia') });
   const listed = await mod.listPartnerSeats(B.id, B.owner);
   assert.deepEqual(listed.map((s) => [s.kind, s.estado, s.elegivel]).sort(), [
@@ -172,12 +247,21 @@ try {
   ]);
   const accountant = listed.find((s) => s.kind === 'contabil')!;
   assert.equal(accountant.convidado_email, 'contador.sintetico@parceiro.invalid');
-  const [ttl] = await sql`select convite_expira_em - created_at between interval '6 days 23 hours 59 minutes'
+  const [ttl] =
+    await sql`select convite_expira_em - created_at between interval '6 days 23 hours 59 minutes'
     and interval '7 days 1 minute' as ok, capabilities, octet_length(convite_token_sha256) as n
     from public.clinic_partner_links where id = ${accountant.link_id}::uuid`;
   assert.deepEqual([ttl!.ok, ttl!.n], [true, 32]);
   assert.ok(!(ttl!.capabilities as string[]).includes('con:repasses'));
-  pass('contador e agência: um convite de cada, e-mail normalizado, 7 dias, sem repasses no padrão');
+  const accountantToken = tokenSentTo('contador.sintetico@parceiro.invalid');
+  const [stored] = await sql`select encode(convite_token_sha256, 'hex') as h
+    from public.clinic_partner_links where id = ${accountant.link_id}::uuid`;
+  const { createHash } = await import('node:crypto');
+  assert.equal(stored!.h, createHash('sha256').update(accountantToken, 'utf8').digest('hex'));
+  assert.equal(outbox.length, 2);
+  pass(
+    'contador e agência: um convite de cada, e-mail normalizado, 7 dias, sem repasses no padrão; e-mail leva o token e o banco só o SHA-256',
+  );
 
   for (const kind of ['contabil', 'marketing'] as const) {
     await assert.rejects(
@@ -192,14 +276,17 @@ try {
   const C = await clinic();
   await assert.rejects(
     mod.invitePartner({ ...cmd(C), kind: 'contabil', email: staff.toUpperCase() }),
-    (e: unknown) => e instanceof mod.PartnerSeatError && e.code === 'email' && !e.message.includes(B.id),
+    (e: unknown) =>
+      e instanceof mod.PartnerSeatError && e.code === 'email' && !e.message.includes(B.id),
   );
   assert.equal((await seats(C.id, C.owner)).filter((s) => s.link_id).length, 0);
   pass('e-mail de alguém da equipe (de qualquer clínica) não vira parceiro, sem dizer de onde é');
 
   // ── 3. concorrência ──
   const D = await clinic();
-  const burst = await Promise.allSettled(Array.from({ length: 30 }, () => invite(D.id, D.owner, 'contabil')));
+  const burst = await Promise.allSettled(
+    Array.from({ length: 30 }, () => invite(D.id, D.owner, 'contabil')),
+  );
   assert.equal(burst.filter((r) => r.status === 'fulfilled').length, 1);
   assert.deepEqual(
     [...new Set(burst.flatMap((r) => (r.status === 'rejected' ? [codeOf(r.reason)] : [])))],
@@ -227,7 +314,8 @@ try {
 
   const second = await replace(F.id, F.owner, first);
   assert.deepEqual([await status(first), await status(second)], ['revogado', 'convidado']);
-  const [swap] = await sql`select substitui_link_id::text as old from public.clinic_partner_links where id = ${second}::uuid`;
+  const [swap] =
+    await sql`select substitui_link_id::text as old from public.clinic_partner_links where id = ${second}::uuid`;
   assert.equal(swap!.old, first);
   await refused(
     () =>
@@ -239,17 +327,26 @@ try {
     'revogado não volta',
   );
   await refused(
-    () => sql`UPDATE public.clinic_partner_links SET status = 'cancelado' WHERE id = ${second}::uuid`,
+    () =>
+      sql`UPDATE public.clinic_partner_links SET status = 'cancelado' WHERE id = ${second}::uuid`,
     'QS003',
     'escrita fora das funções',
   );
-  pass('substituição revoga o antigo e reserva para o novo; revogado não volta nem pelo superusuário');
+  pass(
+    'substituição revoga o antigo e reserva para o novo; revogado não volta nem pelo superusuário',
+  );
 
   await change(F.id, F.owner, second, 'cancelar');
-  assert.equal((await seats(F.id, F.owner)).find((s) => s.kind === 'contabil')!.estado, 'disponivel');
+  assert.equal(
+    (await seats(F.id, F.owner)).find((s) => s.kind === 'contabil')!.estado,
+    'disponivel',
+  );
   const third = await invite(F.id, F.owner, 'contabil');
   await expireInvite(third);
-  assert.equal((await seats(F.id, F.owner)).find((s) => s.kind === 'contabil')!.estado, 'convite_expirado');
+  assert.equal(
+    (await seats(F.id, F.owner)).find((s) => s.kind === 'contabil')!.estado,
+    'convite_expirado',
+  );
   const fourth = await invite(F.id, F.owner, 'contabil');
   assert.deepEqual([await status(third), await status(fourth)], ['expirado', 'convidado']);
   await activate(fourth);
@@ -261,7 +358,10 @@ try {
   const T = await clinic();
   const before = await invite(T.id, T.owner, 'marketing');
   await enterTrial(T);
-  await assert.rejects(mod.invitePartner({ ...cmd(T), kind: 'contabil', email: email('trial') }), TrialAccessError);
+  await assert.rejects(
+    mod.invitePartner({ ...cmd(T), kind: 'contabil', email: email('trial') }),
+    TrialAccessError,
+  );
   await refused(() => invite(T.id, T.owner, 'contabil'), 'QS002', 'função no trial');
   await refused(
     () =>
@@ -292,22 +392,41 @@ try {
   await refused(() => replace(G.id, G.owner, active), 'QS002', 'clínica suspensa');
   await change(G.id, G.owner, inGrace, 'cancelar');
   await change(G.id, G.owner, active, 'revogar');
-  pass('sem pagamento fora da carência ou com a clínica suspensa não abre acesso; retirar sempre funciona');
+  pass(
+    'sem pagamento fora da carência ou com a clínica suspensa não abre acesso; retirar sempre funciona',
+  );
 
   // ── 6. isolamento e privilégio ──
   const H = await clinic();
   const I = await clinic();
   const hLink = await invite(H.id, H.owner, 'contabil');
-  await refused(() => change(I.id, I.owner, hLink, 'cancelar'), 'QS004', 'vínculo de outra clínica');
+  await refused(
+    () => change(I.id, I.owner, hLink, 'cancelar'),
+    'QS004',
+    'vínculo de outra clínica',
+  );
   await refused(() => change(H.id, I.owner, hLink, 'cancelar'), 'QS003', 'ator de outra clínica');
   await refused(() => invite(H.id, I.owner, 'marketing'), 'QS003', 'convite por outra clínica');
-  assert.equal((await asTenant(I.id, I.owner, (tx) => tx`SELECT 1 FROM public.parceiro_vagas(${H.id}::uuid)`)).length, 0);
-  assert.equal((await asTenant(I.id, I.owner, (tx) => tx`SELECT id FROM public.clinic_partner_links`)).length, 0);
-  assert.equal((await asTenant(H.id, H.owner, (tx) => tx`SELECT id FROM public.clinic_partner_links`)).length, 1);
+  assert.equal(
+    (await asTenant(I.id, I.owner, (tx) => tx`SELECT 1 FROM public.parceiro_vagas(${H.id}::uuid)`))
+      .length,
+    0,
+  );
+  assert.equal(
+    (await asTenant(I.id, I.owner, (tx) => tx`SELECT id FROM public.clinic_partner_links`)).length,
+    0,
+  );
+  assert.equal(
+    (await asTenant(H.id, H.owner, (tx) => tx`SELECT id FROM public.clinic_partner_links`)).length,
+    1,
+  );
   pass('uma clínica não lê nem altera o vínculo de outra');
 
   for (const [label, statement] of [
-    ['insert', `INSERT INTO public.clinic_partner_links (clinic_id, kind, status, convidado_email, convite_token_sha256, convite_expira_em, convidado_por) VALUES ('${H.id}', 'marketing', 'convidado', 'a@b.invalid', decode(repeat('00', 32), 'hex'), now(), '${H.owner}')`],
+    [
+      'insert',
+      `INSERT INTO public.clinic_partner_links (clinic_id, kind, status, convidado_email, convite_token_sha256, convite_expira_em, convidado_por) VALUES ('${H.id}', 'marketing', 'convidado', 'a@b.invalid', decode(repeat('00', 32), 'hex'), now(), '${H.owner}')`,
+    ],
     ['update', `UPDATE public.clinic_partner_links SET status = 'cancelado'`],
     ['delete', `DELETE FROM public.clinic_partner_links`],
     ['truncate', `TRUNCATE public.clinic_partner_links`],
@@ -333,7 +452,9 @@ try {
       (select count(*)::int from pg_auth_members where roleid = 'qoro_seats_owner'::regrole or member = 'qoro_seats_owner'::regrole) as membros`;
   assert.equal(catalog!.forte, false);
   console.log(`INFO: associações do papel qoro_seats_owner no catálogo: ${catalog!.membros}`);
-  pass('sem escrita direta, sem token legível, sem execução por anon ou service_role; dono sem login nem bypass');
+  pass(
+    'sem escrita direta, sem token legível, sem execução por anon ou service_role; dono sem login nem bypass',
+  );
 
   const attendant = await member(H.id, 'attendant');
   const manager = await member(H.id, 'gestor');
@@ -355,8 +476,14 @@ try {
     'QS003',
     'ator diferente da sessão',
   );
-  await refused(() => invite(F.id, partner, 'marketing'), 'QS003', 'identidade de parceiro sem profile');
-  pass('só o titular, ou o gestor delegado pelo titular, gere; recepção, parceiro e ator trocado são recusados');
+  await refused(
+    () => invite(F.id, partner, 'marketing'),
+    'QS003',
+    'identidade de parceiro sem profile',
+  );
+  pass(
+    'só o titular, ou o gestor delegado pelo titular, gere; recepção, parceiro e ator trocado são recusados',
+  );
 
   // ── 7. idempotência e invariantes ──
   const J = await clinic();
@@ -365,7 +492,11 @@ try {
   const to = email('idem');
   const one = await invite(J.id, J.owner, 'contabil', to, key, hash);
   assert.equal(await invite(J.id, J.owner, 'contabil', to, key, hash), one);
-  await refused(() => invite(J.id, J.owner, 'contabil', email('outro'), key, hash), 'QS006', 'chave reutilizada');
+  await refused(
+    () => invite(J.id, J.owner, 'contabil', email('outro'), key, hash),
+    'QS006',
+    'chave reutilizada',
+  );
   const key2 = randomUUID();
   const hash2 = token();
   const to2 = email('idem10');
@@ -373,7 +504,9 @@ try {
     Array.from({ length: 10 }, () => invite(J.id, J.owner, 'marketing', to2, key2, hash2)),
   );
   assert.equal(new Set(repeated).size, 1);
-  pass('repetir o mesmo pedido devolve o mesmo vínculo; a mesma chave com outros dados é recusada (QS006)');
+  pass(
+    'repetir o mesmo pedido devolve o mesmo vínculo; a mesma chave com outros dados é recusada (QS006)',
+  );
 
   const K = await clinic();
   const unexpected = new Set<string>();
@@ -384,7 +517,13 @@ try {
     const results = await Promise.allSettled([
       invite(K.id, K.owner, 'contabil'),
       invite(K.id, K.owner, 'contabil'),
-      ...(link ? [change(K.id, K.owner, link, 'cancelar'), change(K.id, K.owner, link, 'revogar'), replace(K.id, K.owner, link)] : []),
+      ...(link
+        ? [
+            change(K.id, K.owner, link, 'cancelar'),
+            change(K.id, K.owner, link, 'revogar'),
+            replace(K.id, K.owner, link),
+          ]
+        : []),
     ]);
     for (const r of results) {
       if (r.status === 'rejected' && !['QS001', 'QS004', 'QS005'].includes(codeOf(r.reason))) {
@@ -404,7 +543,9 @@ try {
   const [leak] = await sql`select count(*)::int as n from public.audit_events
     where resource_type = 'clinic_partner_link' and (coalesce(before::text, '') || coalesce(after::text, '')) like '%@%'`;
   assert.equal(leak!.n, 0);
-  pass('25 rodadas concorrentes só recusam com QS001/QS004/QS005; nunca duas na mesma vaga; um evento por versão, sem e-mail');
+  pass(
+    '25 rodadas concorrentes só recusam com QS001/QS004/QS005; nunca duas na mesma vaga; um evento por versão, sem e-mail',
+  );
 
   // ── 8. catálogo de capacidades: código e banco iguais ──
   const caps = await import('../../src/lib/auth/partner-capabilities');
@@ -425,9 +566,286 @@ try {
     '23514',
     'capacidade de outra categoria',
   );
-  pass('catálogo de capacidades idêntico no código e no banco; capacidade de outra categoria é recusada');
+  pass(
+    'catálogo de capacidades idêntico no código e no banco; capacidade de outra categoria é recusada',
+  );
 
-  console.log(`\nOK — ${passed} provas das vagas de parceiro (0177) em Postgres descartável.`);
+  // ── 9. envio e aceite pelo código real (T-PAR-02) ──
+  const accept = await import('../../src/contexts/identity/internal/partner-accept');
+  const hashOf = (address: string) => accept.inviteTokenHashHex(tokenSentTo(address));
+  const confirmedUser = async (address: string) => {
+    const id = await authUser(address);
+    await sql`update auth.users set email_confirmed_at = now() where id = ${id}::uuid`;
+    return id;
+  };
+  const versionOf = async (link: string) =>
+    (await sql`select version from public.clinic_partner_links where id = ${link}::uuid`)[0]!
+      .version as number;
+  const send = async (c: { id: string; owner: string }, kind: Kind, address = email(kind)) => {
+    await mod.invitePartner({ ...cmd(c), kind, email: address });
+    const link = (await seats(c.id, c.owner)).find((s) => s.kind === kind)!.link_id!;
+    return { address, link, hash: hashOf(address) };
+  };
+
+  const L = await clinic();
+  const lost = email('queda');
+  const attempt = { ...cmd(L), kind: 'contabil' as const, email: lost };
+  mailDown = true;
+  await assert.rejects(
+    mod.invitePartner(attempt),
+    (e: unknown) => e instanceof mod.PartnerSeatError && e.code === 'delivery',
+  );
+  const reserved = (await seats(L.id, L.owner)).find((s) => s.kind === 'contabil')!;
+  assert.equal(reserved.estado, 'convite_pendente');
+  mailDown = false;
+  await mod.invitePartner(attempt);
+  assert.equal(
+    (await seats(L.id, L.owner)).find((s) => s.kind === 'contabil')!.link_id,
+    reserved.link_id,
+  );
+  const [failedMail, resent] = mailTo(lost);
+  assert.deepEqual(
+    [mailTo(lost).length, failedMail!.key === resent!.key, failedMail!.text === resent!.text],
+    [2, true, true],
+  );
+  pass(
+    'e-mail que não sai mantém a vaga reservada; repetir o pedido reenvia o mesmo link com a mesma chave',
+  );
+
+  const invitedRow = await accept.readInviteRow(hashOf(lost));
+  assert.deepEqual(
+    [
+      invitedRow?.status,
+      invitedRow?.kind,
+      invitedRow?.email,
+      invitedRow?.expired,
+      invitedRow?.userId,
+      invitedRow?.eligible,
+    ],
+    ['convidado', 'contabil', lost, false, null, true],
+  );
+  assert.equal(await accept.readInviteRow('00'.repeat(32)), null);
+  assert.equal(await accept.hasOpenPartnerInvite(`  ${lost.toUpperCase()} `), true);
+  assert.equal(await accept.hasOpenPartnerInvite(email('ninguem')), false);
+
+  const stranger = await confirmedUser(email('outra-pessoa'));
+  assert.equal(await accept.acceptInviteLink(hashOf(lost), stranger), 'invalid');
+  const invitee = await authUser(lost);
+  assert.equal(
+    await accept.acceptInviteLink(hashOf(lost), invitee),
+    'invalid',
+    'e-mail não confirmado',
+  );
+  assert.equal(await accept.acceptInviteLink('00'.repeat(32), invitee), 'invalid');
+  await sql`update auth.users set email_confirmed_at = now() where id = ${invitee}::uuid`;
+  assert.equal(await status(reserved.link_id!), 'convidado');
+  pass('outro e-mail, e-mail não confirmado e token desconhecido não aceitam e não mudam nada');
+
+  assert.equal(await accept.acceptInviteLink(hashOf(lost), invitee), 'accepted');
+  const [bound] = await sql`select status, user_id::text as user_id, aceito_em is not null as dated
+    from public.clinic_partner_links where id = ${reserved.link_id}::uuid`;
+  assert.deepEqual([bound!.status, bound!.user_id, bound!.dated], ['ativo', invitee, true]);
+  const afterAccept = await versionOf(reserved.link_id!);
+  assert.equal(await accept.acceptInviteLink(hashOf(lost), invitee), 'accepted');
+  assert.equal(await versionOf(reserved.link_id!), afterAccept);
+  assert.equal(await accept.acceptInviteLink(hashOf(lost), stranger), 'invalid');
+  assert.equal(await accept.hasOpenPartnerInvite(lost), false);
+  const [actor] = await sql`select count(*)::int as n from public.audit_events
+    where resource_type = 'clinic_partner_link' and resource_id = ${reserved.link_id!}`;
+  assert.equal(actor!.n, afterAccept);
+  pass('o convidado aceita uma vez; repetir não grava de novo; outra pessoa não toma o vínculo');
+
+  assert.deepEqual(
+    (await accept.listPartnerAccess(invitee)).map((a) => [a.kind, a.status]),
+    [['contabil', 'ativo']],
+  );
+  assert.equal((await accept.listPartnerAccess(stranger)).length, 0);
+  await change(L.id, L.owner, reserved.link_id!, 'suspender');
+  assert.deepEqual(
+    (await accept.listPartnerAccess(invitee)).map((a) => a.status),
+    ['suspenso'],
+  );
+  assert.equal(
+    await accept.acceptInviteLink(hashOf(lost), invitee),
+    'invalid',
+    'suspenso não se reativa pelo link',
+  );
+  await change(L.id, L.owner, reserved.link_id!, 'revogar');
+  assert.equal((await accept.listPartnerAccess(invitee)).length, 0);
+  assert.equal(
+    await accept.acceptInviteLink(hashOf(lost), invitee),
+    'invalid',
+    'revogado não volta pelo link',
+  );
+  pass('a pessoa lista só os próprios vínculos; link antigo não reativa suspenso nem revogado');
+
+  const M = await clinic();
+  const stale = await send(M, 'contabil');
+  const staleUser = await confirmedUser(stale.address);
+  await expireInvite(stale.link);
+  assert.equal(await accept.acceptInviteLink(stale.hash, staleUser), 'expired');
+  assert.equal(await status(stale.link), 'expirado');
+  assert.equal(await accept.acceptInviteLink(stale.hash, staleUser), 'invalid');
+  const cancelled = await send(M, 'marketing');
+  await change(M.id, M.owner, cancelled.link, 'cancelar');
+  assert.equal(
+    await accept.acceptInviteLink(cancelled.hash, await confirmedUser(cancelled.address)),
+    'invalid',
+  );
+  const swapped = await send(M, 'contabil');
+  const nextAddress = email('substituto');
+  const swappedUser = await confirmedUser(swapped.address);
+  assert.equal(await accept.acceptInviteLink(swapped.hash, swappedUser), 'accepted');
+  await mod.replacePartner({ ...cmd(M), linkId: swapped.link, email: nextAddress });
+  assert.equal(await accept.acceptInviteLink(swapped.hash, swappedUser), 'invalid');
+  assert.equal(
+    await accept.acceptInviteLink(hashOf(nextAddress), await confirmedUser(nextAddress)),
+    'accepted',
+  );
+  pass('convite vencido fica expirado; cancelado e substituído não aceitam; o novo link vale');
+
+  const N = await clinic();
+  const unpaid = await send(N, 'contabil');
+  const unpaidUser = await confirmedUser(unpaid.address);
+  await sql`update public.subscriptions set billing_status = 'past_due', grace_period_until = now() - interval '1 day'
+    where clinic_id = ${N.id}::uuid`;
+  assert.equal(await accept.acceptInviteLink(unpaid.hash, unpaidUser), 'unavailable');
+  assert.equal((await accept.readInviteRow(unpaid.hash))?.eligible, false);
+  const O = await clinic();
+  const trialInvite = await send(O, 'marketing');
+  await enterTrial(O);
+  assert.equal(
+    await accept.acceptInviteLink(trialInvite.hash, await confirmedUser(trialInvite.address)),
+    'unavailable',
+  );
+  assert.deepEqual(
+    [await status(unpaid.link), await status(trialInvite.link)],
+    ['convidado', 'convidado'],
+  );
+  pass('sem pagamento ou em teste grátis, o aceite é recusado e o convite fica como estava');
+
+  const P = await clinic();
+  const later = await send(P, 'contabil');
+  const laterUser = await confirmedUser(later.address);
+  const addProfile = (clinicId: string, id: string) =>
+    sql`insert into public.profiles (id, clinic_id, nome, role, ativo, invite_accepted_at)
+      values (${id}::uuid, ${clinicId}::uuid, 'Sintético', 'attendant', true, now())`;
+  await addProfile((await clinic()).id, laterUser);
+  assert.equal(await accept.acceptInviteLink(later.hash, laterUser), 'staff');
+  const Q = await clinic();
+  const partnerFirst = await send(Q, 'contabil');
+  const partnerUser = await confirmedUser(partnerFirst.address);
+  assert.equal(await accept.acceptInviteLink(partnerFirst.hash, partnerUser), 'accepted');
+  await refused(() => addProfile(P.id, partnerUser), 'QS007', 'parceiro não entra na equipe');
+  await change(Q.id, Q.owner, partnerFirst.link, 'suspender');
+  await refused(() => addProfile(P.id, partnerUser), 'QS007', 'suspenso continua parceiro');
+  pass('equipe não aceita convite e parceiro ativo ou suspenso não ganha perfil de equipe (QS007)');
+
+  const R = await clinic();
+  const outcomes = { partner: 0, staff: 0 };
+  for (let round = 0; round < 12; round += 1) {
+    const raced = await send(await clinic(), 'contabil');
+    const user = await confirmedUser(raced.address);
+    const [joined, accepted] = await Promise.allSettled([
+      addProfile(R.id, user),
+      accept.acceptInviteLink(raced.hash, user),
+    ]);
+    assert.equal(accepted.status, 'fulfilled');
+    const outcome = accepted.status === 'fulfilled' ? accepted.value : '';
+    const [both] = await sql`select
+        (select count(*)::int from public.profiles where id = ${user}::uuid) as staff,
+        (select count(*)::int from public.clinic_partner_links where user_id = ${user}::uuid) as partner`;
+    assert.equal(both!.staff + both!.partner, 1, 'nunca as duas identidades');
+    if (outcome === 'accepted') {
+      assert.equal(joined.status === 'rejected' ? codeOf(joined.reason) : '', 'QS007');
+      outcomes.partner += 1;
+    } else {
+      assert.deepEqual([outcome, joined.status], ['staff', 'fulfilled']);
+      outcomes.staff += 1;
+    }
+  }
+  console.log(
+    `INFO: corrida equipe x parceiro: ${outcomes.partner} parceiro, ${outcomes.staff} equipe`,
+  );
+  pass('12 corridas entre entrar na equipe e aceitar: sempre uma identidade só');
+
+  const S = await clinic();
+  const twice = await send(S, 'contabil');
+  const twiceUser = await confirmedUser(twice.address);
+  const burstAccept = await Promise.all(
+    Array.from({ length: 10 }, () => accept.acceptInviteLink(twice.hash, twiceUser)),
+  );
+  assert.deepEqual([...new Set(burstAccept)], ['accepted']);
+  assert.equal(await versionOf(twice.link), 2);
+  pass('10 aceites simultâneos da mesma pessoa gravam uma vez');
+
+  for (const role of ['anon', 'authenticated', 'service_role'] as const) {
+    await refused(
+      () =>
+        sql.begin(async (tx) => {
+          await tx.unsafe(`SET LOCAL ROLE ${role}`);
+          await tx`SELECT public.parceiro_convite_aceitar(decode(${twice.hash}, 'hex'), ${twiceUser}::uuid)`;
+        }),
+      '42501',
+      `aceite por ${role}`,
+    );
+  }
+  pass('o aceite não roda por anon, authenticated nem service_role');
 } finally {
   await cluster.stop();
+}
+
+// ── 10. a 0177 aplicada por um migrador sem superusuário (como o `postgres` do Supabase) ──
+const limited = await startScratchSchema({
+  port: PORT + 1,
+  maxConnections: 1, // a troca de sessão tem de valer para a conexão que aplica a 0177
+  beforeMigration: {
+    file: '0177_partner_links.sql',
+    run: async (admin) => {
+      await admin.unsafe(`
+        CREATE ROLE qoro_migrator NOLOGIN NOSUPERUSER CREATEROLE BYPASSRLS;
+        GRANT anon, authenticated, service_role TO qoro_migrator;
+        ALTER SCHEMA public OWNER TO qoro_migrator;
+        GRANT CREATE ON DATABASE postgres TO qoro_migrator;
+        GRANT USAGE ON SCHEMA auth TO qoro_migrator;
+        GRANT SELECT, REFERENCES ON auth.users TO qoro_migrator;
+        DO $$ DECLARE r record; BEGIN
+          FOR r IN SELECT c.oid::regclass AS rel FROM pg_class c
+                    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p') LOOP
+            EXECUTE format('ALTER TABLE %s OWNER TO qoro_migrator', r.rel);
+          END LOOP;
+          FOR r IN SELECT p.oid::regprocedure AS fn FROM pg_proc p
+                    WHERE p.pronamespace = 'public'::regnamespace
+                      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e') LOOP
+            EXECUTE format('ALTER FUNCTION %s OWNER TO qoro_migrator', r.fn);
+          END LOOP;
+        END $$;
+        SET SESSION AUTHORIZATION qoro_migrator;`);
+    },
+  },
+});
+try {
+  const [who] = await limited.sql`select current_user as name,
+    (select rolsuper from pg_roles where rolname = current_user) as super`;
+  assert.deepEqual([who!.name, who!.super], ['qoro_migrator', false]);
+  const [grants] = await limited.sql`select
+      has_function_privilege('qoro_migrator', 'public.parceiro_convite_aceitar(bytea, uuid)', 'EXECUTE') as server,
+      has_function_privilege('authenticated', 'public.parceiro_convite_aceitar(bytea, uuid)', 'EXECUTE') as tenant,
+      (select count(*)::int from pg_auth_members where member = 'qoro_seats_owner'::regrole) as member_of,
+      (select bool_or(set_option or inherit_option) from pg_auth_members
+        where roleid = 'qoro_seats_owner'::regrole and member = 'qoro_migrator'::regrole) as usable`;
+  assert.deepEqual(
+    [grants!.server, grants!.tenant, grants!.member_of, grants!.usable ?? false],
+    [true, false, 0, false],
+  );
+  await assert.rejects(
+    limited.sql`select public.parceiro_convite_aceitar(decode(repeat('00', 32), 'hex'), gen_random_uuid())`,
+    (e: unknown) => codeOf(e) === 'QS005',
+  );
+  pass(
+    '0177 aplica sem superusuário: o servidor executa o aceite, a Data API não, e o migrador não fica usando o papel dono',
+  );
+  console.log(`\nOK — ${passed} provas das vagas e do aceite (0177) em Postgres descartável.`);
+} finally {
+  await limited.stop();
 }

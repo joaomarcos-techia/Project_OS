@@ -33,6 +33,11 @@ export const VALUE_PATTERNS: ReadonlyArray<Pattern> = [
     re: /\b(?:postgres(?:ql)?|mysql):\/\/[^:\s]+:[^@\s]+@[^\s]+/gi,
     replacement: '[REDACTED_DSN]',
   },
+  // Token do convite de parceiro (`/parceiro/convite#t=<64 hex>`).
+  {
+    re: /([#?&]t=)[a-f0-9]{64}\b/g,
+    replacement: (m: string, prefix: string) => `${prefix}[REDACTED]`,
+  },
   // Query-string credential leak: "?password=...&token=...&token_hash=..."
   {
     re: /\b(password|secret|webhookSecret|token|token_hash|invite|inviteToken|invite_token|api_key|apikey)=([^&\s"]+)/gi,

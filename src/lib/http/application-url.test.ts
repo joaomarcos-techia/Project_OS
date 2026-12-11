@@ -20,6 +20,7 @@ import {
   createPasswordResetConfirmationUrl,
   createSignupConfirmationUrl,
   createOnboardingInviteUrl,
+  createPartnerInviteUrl,
   createPasswordResetRedirectUrl,
   resolveTrustedApplicationOrigin,
   resolveAuthLinkOrigin,
@@ -191,6 +192,13 @@ describe('buildApplicationUrl', () => {
     expect(createOnboardingInviteUrl('a'.repeat(43))).toBe(
       `https://app.qoro.test/join#invite=${'a'.repeat(43)}`,
     );
+  });
+
+  it('convite de parceiro: tela própria, token só no fragmento (T-PAR-02)', () => {
+    expect(createPartnerInviteUrl('b'.repeat(64))).toBe(
+      `https://app.qoro.test/parceiro/convite#t=${'b'.repeat(64)}`,
+    );
+    expect(() => createPartnerInviteUrl('curto')).toThrow('invalid');
   });
 
   // Ciclo 9 (20/11/2026): a entrada geral de APP_BASE_URL do Preview aponta para outro deploy, e o

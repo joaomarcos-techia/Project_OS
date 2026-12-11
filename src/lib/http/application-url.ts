@@ -4,6 +4,7 @@ import {
   createOnboardingInvitePath,
   isOnboardingInviteToken,
 } from '@/lib/auth/onboarding-invite-fragment';
+import { isPartnerInviteToken } from '@/lib/auth/partner-account';
 import { env } from '@/lib/env';
 
 const LOCALHOST_NAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -168,6 +169,16 @@ export function createOnboardingInviteUrl(rawToken: string): string {
   }
   const url = new URL(authLinkUrl('/join'));
   url.hash = createOnboardingInvitePath(rawToken).slice('/join#'.length);
+  return url.toString();
+}
+
+/** Convite de contador ou agência (T-PAR-02): o token fica no fragmento, como nos outros links. */
+export function createPartnerInviteUrl(rawToken: string): string {
+  if (!isPartnerInviteToken(rawToken)) {
+    throw new Error('[app-url] partner invite token is invalid');
+  }
+  const url = new URL(authLinkUrl('/parceiro/convite'));
+  url.hash = `t=${rawToken}`;
   return url.toString();
 }
 

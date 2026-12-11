@@ -180,6 +180,9 @@ const ALLOWED_DB_VALUE_IMPORTS: Record<string, Set<string>> = {
     'src/contexts/identity/internal/lifecycle.ts',
     // T-ORI-03: só leitura entre clínicas (e-mail de equipe não vira parceiro); sem escrita.
     'src/contexts/identity/internal/partner-seats.ts',
+    // T-PAR-02: aceite pré-tenant. Lê pelo hash do token ou pelo próprio user_id; a única escrita
+    // é a função `parceiro_convite_aceitar`.
+    'src/contexts/identity/internal/partner-accept.ts',
     // Credencial profissional: `profiles` bloqueia UPDATE para authenticated (D31).
     // O comando estreito roda após o gate server-side, restringe id+clinic_id e audita.
     'src/contexts/identity/internal/professional-credential.ts',

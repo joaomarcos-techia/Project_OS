@@ -141,6 +141,15 @@ export const nextConfig: NextConfig = {
         ],
       },
       {
+        // O convite de parceiro também recebe o token no fragmento.
+        source: '/parceiro/convite',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'Cache-Control', value: 'no-store, private, max-age=0' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' },
+        ],
+      },
+      {
         // A retomada também recebe segredo no fragmento. A regra específica
         // posterior preserva os hashes exatos da ponte e impede Referer.
         source: '/cadastro/retomar',

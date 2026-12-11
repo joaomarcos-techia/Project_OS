@@ -391,6 +391,10 @@ const config = [
       // T-ORI-03: uma leitura só (o e-mail convidado já é de alguém da equipe, em qualquer clínica?).
       // A pergunta atravessa clínicas; nenhuma escrita por dbAdmin.
       'src/contexts/identity/internal/partner-seats.ts',
+      // T-PAR-02: o aceite é pré-tenant (quem abre o link não é de clínica nenhuma). Admin API só
+      // para criar a conta sem senha, gerar o código e marcar o parceiro; dbAdmin lê pelo hash do
+      // token ou pelo próprio user_id e grava só por `parceiro_convite_aceitar`.
+      'src/contexts/identity/internal/partner-accept.ts',
       // Credencial profissional: profiles não tem UPDATE para authenticated (D31).
       // A action já provou o ator; o comando fixa id+clinic_id, as colunas permitidas
       // e a auditoria na mesma tx. Irmão do lifecycle e do perfil da clínica.
