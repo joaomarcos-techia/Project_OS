@@ -14,11 +14,17 @@ const seat = (estado: SeatState, extra: Partial<PartnerSeat> = {}): PartnerSeat 
   ...extra,
 });
 
-const show = (seats: PartnerSeat[], canManage = true, onAction = vi.fn()) => {
+const show = (
+  seats: PartnerSeat[],
+  canManage = true,
+  onAction = vi.fn(),
+  invitesOpen = true,
+) => {
   render(
     <PartnerSeats
       seats={seats}
       canManage={canManage}
+      invitesOpen={invitesOpen}
       timeZone="America/Sao_Paulo"
       onAction={onAction}
     />,
@@ -64,9 +70,11 @@ describe('PartnerSeats', () => {
   });
 
   it('sem assinatura elegível só deixa retirar acesso', () => {
-    expect(seatActions(seat('disponivel', { elegivel: false }), true)).toEqual([]);
-    expect(seatActions(seat('suspenso', { elegivel: false }), true)).toEqual(['revogar']);
-    expect(seatActions(seat('convite_pendente', { elegivel: false }), true)).toEqual(['cancelar']);
+    expect(seatActions(seat('disponivel', { elegivel: false }), true, true)).toEqual([]);
+    expect(seatActions(seat('suspenso', { elegivel: false }), true, true)).toEqual(['revogar']);
+    expect(seatActions(seat('convite_pendente', { elegivel: false }), true, true)).toEqual([
+      'cancelar',
+    ]);
     show([seat('ativo', { elegivel: false })]);
     expect(buttons()).toEqual(['Suspender', 'Revogar']);
     expect(
@@ -80,6 +88,16 @@ describe('PartnerSeats', () => {
     show([seat('ativo', { elegivel: false })]);
     expect(screen.getByText('Acesso bloqueado')).toBeTruthy();
     expect(screen.queryByText('Ativa')).toBeNull();
+  });
+
+  it('com os convites desligados na plataforma só deixa retirar acesso', () => {
+    expect(seatActions(seat('disponivel'), true, false)).toEqual([]);
+    expect(seatActions(seat('suspenso'), true, false)).toEqual(['revogar']);
+    show([seat('ativo')], true, vi.fn(), false);
+    expect(buttons()).toEqual(['Suspender', 'Revogar']);
+    expect(
+      screen.getByText('Os convites de contador e agência ainda não estão disponíveis.'),
+    ).toBeTruthy();
   });
 
   it('quem não gerencia vê o estado e nenhuma ação', () => {

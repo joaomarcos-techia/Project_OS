@@ -56,6 +56,7 @@ describe('navegação das configurações', () => {
       '/configuracoes/agente',
       '/configuracoes/pagamentos',
       '/configuracoes/assinatura',
+      '/configuracoes/parceiros',
       '/configuracoes/lgpd',
       '/configuracoes/auditoria',
       '/account/security',

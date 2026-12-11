@@ -4,6 +4,7 @@ import {
   CreditCard,
   DoorOpen,
   FileLock,
+  Handshake,
   Lightbulb,
   MessageCircle,
   ShieldCheck,
@@ -98,7 +99,7 @@ export const SETTINGS_NAVIGATION: SettingsNavGroup[] = [
   {
     id: 'gestao',
     label: 'Gestão',
-    description: 'Recebimento de pagamentos dos pacientes e assinatura da Qoro pela clínica.',
+    description: 'Pagamentos dos pacientes, assinatura da Qoro e acessos de parceiros.',
     icon: Users,
     items: [
       {
@@ -116,6 +117,14 @@ export const SETTINGS_NAVIGATION: SettingsNavGroup[] = [
         icon: CreditCard,
         cta: 'Gerenciar',
         permission: PERMISSIONS.MANAGE_SETTINGS,
+      },
+      {
+        label: 'Contador e agência',
+        description: 'Um acesso para o contador e um para a agência de marketing da clínica.',
+        href: '/configuracoes/parceiros',
+        icon: Handshake,
+        cta: 'Gerenciar',
+        permission: PERMISSIONS.MANAGE_PARTNERS,
       },
     ],
   },

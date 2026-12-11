@@ -10,7 +10,7 @@ import { Card, CardContent } from '@/components/ui/card';
  *
  * Só a tela. Os nomes de `PartnerSeat` seguem o retorno de `parceiro_vagas(clinic)` do contrato do
  * Orion (ORI-PARCEIROS-VAGAS, §3): quem ocupa a vaga, o prazo e a elegibilidade são decididos pelo
- * banco. Ainda não há rota nem ação de servidor: entram com a migration, depois da 0176 na `main`.
+ * banco (migration 0177).
  */
 export type PartnerKind = 'contabil' | 'marketing';
 
@@ -71,22 +71,29 @@ const BLOCKED = { label: 'Acesso bloqueado', tone: 'amber' } as const;
 /** Sem assinatura elegível não se convida nem reativa; retirar acesso continua possível. */
 const NEEDS_ELIGIBILITY: SeatAction[] = ['convidar', 'reativar', 'substituir'];
 
-export function seatActions(seat: PartnerSeat, canManage: boolean): SeatAction[] {
+export function seatActions(
+  seat: PartnerSeat,
+  canManage: boolean,
+  invitesOpen: boolean,
+): SeatAction[] {
   if (!canManage) return [];
+  // Interruptor da plataforma desligado ou sem assinatura: só se retira acesso.
   return STATE[seat.estado].actions.filter(
-    (action) => seat.elegivel || !NEEDS_ELIGIBILITY.includes(action),
+    (action) => (seat.elegivel && invitesOpen) || !NEEDS_ELIGIBILITY.includes(action),
   );
 }
 
 export function PartnerSeats({
   seats,
   canManage,
+  invitesOpen,
   timeZone,
   pending = false,
   onAction,
 }: {
   seats: readonly PartnerSeat[];
   canManage: boolean;
+  invitesOpen: boolean;
   timeZone: string;
   pending?: boolean;
   onAction: (action: SeatAction, seat: PartnerSeat) => void;
@@ -96,6 +103,9 @@ export function PartnerSeats({
 
   return (
     <section aria-label="Acessos de parceiros" className="flex flex-col gap-3">
+      {invitesOpen ? null : (
+        <Alert variant="info">Os convites de contador e agência ainda não estão disponíveis.</Alert>
+      )}
       {seats.some((seat) => !seat.elegivel) ? (
         <Alert variant="info">
           Sem assinatura ativa, os parceiros ficam sem acesso e não é possível convidar nem
@@ -105,7 +115,7 @@ export function PartnerSeats({
       <ul className="flex flex-col gap-3">
         {seats.map((seat) => {
           const state = seat.estado === 'ativo' && !seat.elegivel ? BLOCKED : STATE[seat.estado];
-          const actions = seatActions(seat, canManage);
+          const actions = seatActions(seat, canManage, invitesOpen);
           // Vaga livre não mostra quem passou por ela: o histórico fica na auditoria.
           const occupied = ['convite_pendente', 'ativo', 'suspenso'].includes(seat.estado);
           return (
