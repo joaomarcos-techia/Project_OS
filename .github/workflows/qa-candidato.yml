@@ -834,8 +834,10 @@ jobs:
               fi
             done
             (cd "$QV" && sudo sha256sum -c --quiet privado/sums) || { echo "scripts do verificador alterados"; ok=0; }
-            if [ -n "$(sudo find "$QV" \( ! -user root -o -perm /022 \) -print 2> /dev/null)" ]; then
-              echo "área do verificador com dono ou modo alterado"; ok=0
+            # Mesmo critério (dono diferente de root ou escrita de grupo/outros); reprovado, nomeia só metadados (modo, dono, caminho).
+            off=$(sudo find "$QV" \( ! -user root -o -perm /022 \) -printf '%m %u:%g %P\n' 2> /dev/null)
+            if [ -n "$off" ]; then
+              echo "área do verificador com dono ou modo alterado"; sed 's/^/  /' <<< "$off"; ok=0
             fi
             sudo cmp -s /etc/hosts "$QV/privado/hosts.orig" || { echo "/etc/hosts não voltou ao original"; ok=0; }
             # Regra já ausente é aceita; falha ao LISTAR as regras não é: sem leitura das duas tabelas não há atestado.
@@ -963,6 +965,8 @@ jobs:
           if [ "$modo" = sem-rede ]; then lanc=(unshare --net -- bash -c 'ip link set lo up && exec "$@"' sem-rede); fi
           tok=$(openssl rand -hex 16); ini=$(date +%s)
           rcf=$(mktemp "$QV/.rc-XXXXXX")
+          # Log do gate com modo explícito (root, 644): o modo de um arquivo criado pelo tee depende da umask e de ACL padrão do diretório.
+          install -m 644 -o root -g root /dev/null "$QV/gate-$nome.log"
           echo "::group::gate $nome ($modo)"
           echo "::stop-commands::$tok"
           # A sentinela de privilégios e a de rede rodam dentro do mesmo contexto e imediatamente antes do comando, com
@@ -994,6 +998,7 @@ jobs:
           exit 0
           EOF
           sudo chmod 755 "$QV/sentinela" "$QV/sentinela-rede" "$QV/gate"
+          sudo install -m 600 -o root -g root /dev/null "$QV/privado/sums"
           (cd "$QV" && sudo sha256sum gate sentinela sentinela-rede restaura | sudo tee privado/sums > /dev/null)
           gate() { sudo -E env "QA_UID=$QA_UID" "QA_PATH=$QA_PATH_PRODUTO" "QA_HOME=$HOME" "$QV/gate" "$@"; }
 
