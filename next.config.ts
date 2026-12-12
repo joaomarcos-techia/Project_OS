@@ -21,7 +21,11 @@ export const TISS_XSD_TRACE_FILES = [
 // As telas de Convênios moraram em /financeiro/convenios e passaram para /convenios: as AÇÕES que
 // validam XML (exportar lote, XML do recurso, documento da solicitação) rodam na função da página
 // em /convenios/**, que também precisa do motor. Sem ele, o validador fica indisponível nela.
-export const TISS_XSD_ROUTES = ['/api/health/tiss-xsd', '/financeiro/convenios/**', '/convenios/**'];
+export const TISS_XSD_ROUTES = [
+  '/api/health/tiss-xsd',
+  '/financeiro/convenios/**',
+  '/convenios/**',
+];
 
 /** Política base, exportada para o teste de não-regressão do Embedded Signup. */
 export const CONTENT_SECURITY_POLICY = buildContentSecurityPolicy(
@@ -93,6 +97,11 @@ export const nextConfig: NextConfig = {
         permanent: false,
       },
     ];
+  },
+  // Keeps the accented address visible while the page lives in an ASCII folder. afterFiles
+  // rewrite: applied after the middleware (session already decided), without running it again.
+  async rewrites() {
+    return [{ source: '/documenta%C3%A7%C3%A3o/:path*', destination: '/documentacao/:path*' }];
   },
   // C16 (FASE 10) — security headers.
   //

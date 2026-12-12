@@ -141,21 +141,13 @@ export function middleware(req: NextRequest): NextResponse {
     refreshUrl.searchParams.set('next', `${path}${req.nextUrl.search}`);
     res = NextResponse.redirect(refreshUrl);
   } else {
-    // Keep the visible Portuguese URL while routing through an ASCII segment.
-    // Authentication and refresh are decided above, before either mapping.
-    const documentationRoot = '/documentação';
+    // The accented URL is served by a next.config rewrite. A rewrite issued here carries the
+    // server origin, and a server bound to 127.0.0.1 proxies it back through this middleware,
+    // which answered 308 to itself. Only the old ASCII address is handled here.
     const internalRoot = '/documentacao';
-    const normalizedPath = path.replace(/%[0-9a-f]{2}/giu, (escape) => escape.toUpperCase());
-    const canonicalPrefix = [documentationRoot, encodeURI(documentationRoot)].find(
-      (prefix) => normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`),
-    );
-    if (canonicalPrefix) {
+    if (path === internalRoot || path.startsWith(`${internalRoot}/`)) {
       const target = req.nextUrl.clone();
-      target.pathname = internalRoot + path.slice(canonicalPrefix.length);
-      res = NextResponse.rewrite(target, { request: { headers: requestHeaders } });
-    } else if (path === internalRoot || path.startsWith(`${internalRoot}/`)) {
-      const target = req.nextUrl.clone();
-      target.pathname = documentationRoot + path.slice(internalRoot.length);
+      target.pathname = '/documentação' + path.slice(internalRoot.length);
       res = NextResponse.redirect(target, 308);
     } else {
       res = NextResponse.next({ request: { headers: requestHeaders } });

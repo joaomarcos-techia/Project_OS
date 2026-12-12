@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   auditRiskRegister,
+  CLOSED_RISKS,
   renderRiskRegister,
   RISK_REGISTER,
   type RiskEntry,
@@ -130,5 +131,71 @@ describe('registro real do repositório', () => {
     expect(RISK_REGISTER.some((entry) => entry.id === 'supabase-session-browser-readable')).toBe(
       false,
     );
+  });
+});
+
+describe('reabertura de 2026-12-10', () => {
+  const REABERTOS = [
+    'auditoria-sem-hash-chain',
+    'ci-supply-chain',
+    'csp-nonce-inline-script',
+    'csrf-sessao-valida',
+    'deployment-protection-vercel',
+    'dmarc-inerte',
+    'ia-gemini-adversarial',
+    'ia-teto-custo-corrida',
+    'idor-http-dois-usuarios',
+    'inventario-acesso-rotacao',
+    'lgpd-registro-tratamento',
+    'mfa-contas-operacionais',
+    'runtime-role-sem-bypassrls',
+    'sentry-regiao-retencao',
+    'spf-apex-ausente',
+    'webhook-replay-persistido',
+  ];
+
+  // Revisão técnica de 12/12/2026 (UTC): só renovou a data. Os quatro seguem pendentes, sem aceite.
+  const REVISADOS_EM_1212 = [
+    'csrf-sessao-valida',
+    'idor-http-dois-usuarios',
+    'runtime-role-sem-bypassrls',
+    'webhook-replay-persistido',
+  ];
+
+  it('concilia os 17 itens vencidos: 16 ativos e 1 no histórico', () => {
+    expect(RISK_REGISTER.map((entry) => entry.id).sort()).toEqual(REABERTOS);
+    expect(CLOSED_RISKS.map((entry) => entry.id)).toEqual(['trilha-plataforma-alteravel']);
+    // A revisão de 12/12 renovou só estes quatro; os outros 12 seguem na revisão de 10/12.
+    // A data de cada item é exata: nenhum item muda de revisão sem aparecer aqui.
+    for (const entry of RISK_REGISTER) {
+      const renovado = REVISADOS_EM_1212.includes(entry.id);
+      expect(entry.revisadoEm, entry.id).toBe(renovado ? '2026-12-12' : '2026-12-10');
+      expect(entry.revisarEm, entry.id).toBe(renovado ? '2026-12-13' : '2026-12-14');
+      expect(entry.status, entry.id).toBe('pendente');
+      expect(entry.dono, entry.id).not.toContain('pendente');
+    }
+  });
+
+  it('só encerra com prova que existe no repositório', () => {
+    // Sem o histórico, o teste reprova por asserção (o controle do CI exige esse tipo de falha).
+    expect(CLOSED_RISKS, 'histórico de encerrados ausente').toBeDefined();
+    for (const entry of CLOSED_RISKS) {
+      expect(entry.evidencia.length, entry.id).toBeGreaterThan(0);
+      for (const file of entry.evidencia) {
+        expect(fs.existsSync(path.join(process.cwd(), file)), file).toBe(true);
+      }
+    }
+  });
+
+  it('volta a reprovar no dia seguinte a cada prazo', () => {
+    const vencidos = (hoje: string) => auditRiskRegister(RISK_REGISTER, hoje).length;
+    // Revisão de 12/12: os quatro itens renovados vencem em 14/12 (prazo 13/12); os outros 12, em 15/12 (prazo 14/12).
+    expect(vencidos('2026-12-11')).toBe(0);
+    expect(vencidos('2026-12-12')).toBe(0);
+    expect(vencidos('2026-12-13')).toBe(0);
+    expect(vencidos('2026-12-14')).toBe(4);
+    expect(vencidos('2026-12-15')).toBe(16);
+    const vencidosEm14 = auditRiskRegister(RISK_REGISTER, '2026-12-14').map((item) => item.id);
+    expect([...vencidosEm14].sort()).toEqual(REVISADOS_EM_1212);
   });
 });
