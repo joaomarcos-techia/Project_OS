@@ -48,10 +48,9 @@ function takeToken(): string | null {
 const CLOSED: Partial<Record<PartnerInviteState['step'], [string, string]>> = {
   closed: ['Convites indisponíveis', 'Os convites de contador e agência ainda não estão abertos.'],
   invalid: [
-    'Este convite não vale mais',
-    'Ele já foi usado, cancelado ou o link está incompleto. Se você já aceitou, entre pelo login.',
+    'Convite inválido ou expirado',
+    'Se você já aceitou, entre pelo login. Se não, peça um novo convite à clínica.',
   ],
-  expired: ['Convite vencido', 'Peça um novo convite à clínica.'],
   unavailable: [
     'A clínica não pode receber este acesso agora',
     'Fale com a clínica que enviou o convite e tente de novo depois.',

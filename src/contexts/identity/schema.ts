@@ -39,6 +39,7 @@ import {
 // eslint-disable-next-line boundaries/element-types -- D35: tenantIdRef + clinics FK ref live in tenancy schema by design (C2 contract); same exception that lets user_permission_overrides use tenantIdRef.
 import { clinics, tenantIdRef } from '@/contexts/tenancy';
 import { deletedAt, timestampsPattern, uuidPk } from '@/lib/db/types';
+import './events'; // side-effect: registra identity.* no catálogo do outbox.
 
 /**
  * Canonical platform roles. Frozen em PlanoAção §3.18.

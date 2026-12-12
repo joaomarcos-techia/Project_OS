@@ -102,11 +102,12 @@ const invite = (
   to = email(kind),
   key = randomUUID(),
   hash = token(),
+  history = 'doze_meses',
 ) =>
   asTenant(clinic, actor, async (tx) => {
     const [row] =
       await tx`SELECT public.parceiro_convite_criar(${clinic}::uuid, ${kind}, ${to}, ${hash},
-      ${actor}::uuid, ${key}::uuid)::text AS id`;
+      ${actor}::uuid, ${key}::uuid, ${history})::text AS id`;
     return row!.id as string;
   });
 const change = (clinic: string, actor: string, link: string, action: string, key = randomUUID()) =>
@@ -119,22 +120,27 @@ const replace = (
   link: string,
   to = email('novo'),
   key = randomUUID(),
+  version?: number,
 ) =>
   asTenant(clinic, actor, async (tx) => {
+    // Sem versão explícita, a que a tela mostraria agora.
+    const [seen] = await tx`SELECT versao FROM public.parceiro_vagas(${clinic}::uuid)
+      WHERE link_id = ${link}::uuid`;
     const [row] =
       await tx`SELECT public.parceiro_vaga_substituir(${clinic}::uuid, ${link}::uuid, ${to}, ${token()},
-      ${actor}::uuid, ${key}::uuid)::text AS id`;
+      ${actor}::uuid, ${key}::uuid, 'doze_meses', ${version ?? (seen?.versao as number) ?? 0}::integer)::text AS id`;
     return row!.id as string;
   });
 const seats = (clinic: string, actor: string) =>
   asTenant(clinic, actor, async (tx) => {
-    const rows = await tx`SELECT kind, estado, link_id::text AS link_id, elegivel
+    const rows = await tx`SELECT kind, estado, link_id::text AS link_id, elegivel, convidado_email
       FROM public.parceiro_vagas(${clinic}::uuid) ORDER BY kind`;
     return rows as unknown as Array<{
       kind: Kind;
       estado: string;
       link_id: string | null;
       elegivel: boolean;
+      convidado_email: string | null;
     }>;
   });
 const status = async (link: string) =>
@@ -191,7 +197,33 @@ async function enterTrial(c: { id: string; owner: string; subscription: string }
 
 try {
   // ── 1. interruptor da plataforma: fechado por padrão, retirar acesso continua ──
-  const mod = await import('../../src/contexts/identity/internal/partner-seats');
+  const seatsModule = await import('../../src/contexts/identity/internal/partner-seats');
+  const { IDENTITY_EVENTS } = await import('../../src/contexts/identity/events');
+  await import('../../src/contexts/identity/internal/handlers/partner-invite-requested');
+  const { runOutboxEventsNow } = await import('../../src/lib/outbox/worker');
+  /** O que a action faz depois do commit: roda na fila o pedido de e-mail deste comando. */
+  const drain = (key: string) =>
+    runOutboxEventsNow([
+      { eventType: IDENTITY_EVENTS.PARTNER_INVITE_REQUESTED, idempotencyKeys: [key] },
+    ]);
+  const thenSend =
+    <C extends { idempotencyKey: string }>(operation: (command: C) => Promise<void>) =>
+    async (command: C) => {
+      await operation(command);
+      await drain(command.idempotencyKey);
+    };
+  const mod = {
+    ...seatsModule,
+    invitePartner: thenSend(seatsModule.invitePartner),
+    replacePartner: thenSend(seatsModule.replacePartner),
+    resendPartnerInvite: thenSend(seatsModule.resendPartnerInvite),
+  };
+  const queueOf = (key: string) =>
+    sql`select status, attempts, next_attempt_at > now() as waiting, payload::text as payload,
+      coalesce(last_error, '') as error from public.outbox where idempotency_key = ${key}`;
+  /** Adianta o relógio do backoff, só no banco descartável. */
+  const dueNow = (key: string) =>
+    sql`update public.outbox set next_attempt_at = now() where idempotency_key = ${key}`;
   const { TrialAccessError } = await import('../../src/lib/trial-access/policy');
   const A = await clinic();
   const cmd = (c: { id: string; owner: string }) => ({
@@ -203,7 +235,12 @@ try {
 
   assert.equal(await mod.isPartnerManagementOpen(), false);
   await assert.rejects(
-    mod.invitePartner({ ...cmd(A), kind: 'contabil', email: email('fechado') }),
+    mod.invitePartner({
+      ...cmd(A),
+      kind: 'contabil',
+      email: email('fechado'),
+      history: 'doze_meses',
+    }),
     closed,
   );
   const keptLink = await invite(A.id, A.owner, 'contabil');
@@ -215,7 +252,13 @@ try {
     closed,
   );
   await assert.rejects(
-    mod.replacePartner({ ...cmd(A), linkId: keptLink, email: email('troca') }),
+    mod.replacePartner({
+      ...cmd(A),
+      linkId: keptLink,
+      email: email('troca'),
+      history: 'doze_meses',
+      version: 1,
+    }),
     closed,
   );
   assert.equal((await mod.listPartnerSeats(A.id, A.owner)).length, 2);
@@ -238,8 +281,14 @@ try {
     ...cmd(B),
     kind: 'contabil',
     email: '  Contador.Sintetico@Parceiro.INVALID ',
+    history: 'doze_meses',
   });
-  await mod.invitePartner({ ...cmd(B), kind: 'marketing', email: email('agencia') });
+  await mod.invitePartner({
+    ...cmd(B),
+    kind: 'marketing',
+    email: email('agencia'),
+    history: 'mes_atual',
+  });
   const listed = await mod.listPartnerSeats(B.id, B.owner);
   assert.deepEqual(listed.map((s) => [s.kind, s.estado, s.elegivel]).sort(), [
     ['contabil', 'convite_pendente', true],
@@ -265,7 +314,7 @@ try {
 
   for (const kind of ['contabil', 'marketing'] as const) {
     await assert.rejects(
-      mod.invitePartner({ ...cmd(B), kind, email: email('segundo') }),
+      mod.invitePartner({ ...cmd(B), kind, email: email('segundo'), history: 'doze_meses' }),
       (e: unknown) => e instanceof mod.PartnerSeatError && e.code === 'QS001',
     );
   }
@@ -275,7 +324,12 @@ try {
   await member(B.id, 'attendant', staff);
   const C = await clinic();
   await assert.rejects(
-    mod.invitePartner({ ...cmd(C), kind: 'contabil', email: staff.toUpperCase() }),
+    mod.invitePartner({
+      ...cmd(C),
+      kind: 'contabil',
+      email: staff.toUpperCase(),
+      history: 'doze_meses',
+    }),
     (e: unknown) =>
       e instanceof mod.PartnerSeatError && e.code === 'email' && !e.message.includes(B.id),
   );
@@ -359,7 +413,12 @@ try {
   const before = await invite(T.id, T.owner, 'marketing');
   await enterTrial(T);
   await assert.rejects(
-    mod.invitePartner({ ...cmd(T), kind: 'contabil', email: email('trial') }),
+    mod.invitePartner({
+      ...cmd(T),
+      kind: 'contabil',
+      email: email('trial'),
+      history: 'doze_meses',
+    }),
     TrialAccessError,
   );
   await refused(() => invite(T.id, T.owner, 'contabil'), 'QS002', 'função no trial');
@@ -395,6 +454,85 @@ try {
   pass(
     'sem pagamento fora da carência ou com a clínica suspensa não abre acesso; retirar sempre funciona',
   );
+
+  // ── 5b. início do acesso e confirmação sobre o que a tela mostrou (DJ-21, X-03) ──
+  {
+    const S = await clinic();
+    const sinceOf = async (link: string) =>
+      (
+        await sql`select acesso_desde::text as d from public.clinic_partner_links where id = ${link}::uuid`
+      )[0]!.d as string;
+    const [month] =
+      await sql`select date_trunc('month', now() at time zone timezone)::date::text as atual,
+        (date_trunc('month', now() at time zone timezone) - interval '12 months')::date::text as doze
+        from public.clinics where id = ${S.id}::uuid`;
+    const with_ = (history: string, key = randomUUID(), hash = token(), to = email('periodo')) =>
+      invite(S.id, S.owner, 'contabil', to, key, hash, history);
+    const found: string[] = [];
+    for (const history of ['mes_atual', 'doze_meses', 'tudo']) {
+      const link = await with_(history);
+      found.push(await sinceOf(link));
+      await change(S.id, S.owner, link, 'cancelar');
+    }
+    assert.deepEqual(found, [month!.atual, month!.doze, '1900-01-01']);
+    await refused(() => with_('ano_que_vem'), '22023', 'período desconhecido');
+    const key = randomUUID();
+    const hash = token();
+    const to = email('periodo');
+    const current = await with_('mes_atual', key, hash, to);
+    await refused(() => with_('tudo', key, hash, to), 'QS006', 'mesma chave, outro período');
+    pass(
+      'as três escolhas viram a data no fuso da clínica; outra é recusada e entra na idempotência',
+    );
+
+    await activate(current);
+    const versionNow = async () =>
+      (
+        await asTenant(
+          S.id,
+          S.owner,
+          (tx) => tx`SELECT versao FROM public.parceiro_vagas(${S.id}::uuid)
+        WHERE link_id = ${current}::uuid`,
+        )
+      )[0]!.versao as number;
+    const seen = await versionNow();
+    await change(S.id, S.owner, current, 'suspender');
+    await refused(
+      () => replace(S.id, S.owner, current, email('tarde'), randomUUID(), seen),
+      'QS008',
+      'vínculo mudou depois da confirmação',
+    );
+    assert.equal(await status(current), 'suspenso');
+    await assert.rejects(
+      mod.replacePartner({
+        ...cmd(S),
+        linkId: current,
+        email: email('tarde'),
+        history: 'tudo',
+        version: seen,
+      }),
+      (e: unknown) => e instanceof mod.PartnerSeatError && e.code === 'QS008',
+    );
+    const next = await replace(
+      S.id,
+      S.owner,
+      current,
+      email('novo'),
+      randomUUID(),
+      await versionNow(),
+    );
+    assert.deepEqual([await status(current), await sinceOf(next)], ['revogado', month!.doze]);
+    await refused(
+      () =>
+        sql.begin(async (tx) => {
+          await tx`SELECT set_config('partner_internal.ator', ${S.owner}, true)`;
+          await tx`UPDATE public.clinic_partner_links SET acesso_desde = DATE '1900-01-01' WHERE id = ${next}::uuid`;
+        }),
+      'QS004',
+      'início do acesso não se altera',
+    );
+    pass('substituição sobre tela desatualizada não muda nada; a data do vínculo é imutável');
+  }
 
   // ── 6. isolamento e privilégio ──
   const H = await clinic();
@@ -582,34 +720,70 @@ try {
     (await sql`select version from public.clinic_partner_links where id = ${link}::uuid`)[0]!
       .version as number;
   const send = async (c: { id: string; owner: string }, kind: Kind, address = email(kind)) => {
-    await mod.invitePartner({ ...cmd(c), kind, email: address });
+    await mod.invitePartner({ ...cmd(c), kind, email: address, history: 'doze_meses' });
     const link = (await seats(c.id, c.owner)).find((s) => s.kind === kind)!.link_id!;
     return { address, link, hash: hashOf(address) };
   };
 
   const L = await clinic();
   const lost = email('queda');
-  const attempt = { ...cmd(L), kind: 'contabil' as const, email: lost };
+  const attempt = {
+    ...cmd(L),
+    kind: 'contabil' as const,
+    email: lost,
+    history: 'doze_meses' as const,
+  };
   mailDown = true;
-  await assert.rejects(
-    mod.invitePartner(attempt),
-    (e: unknown) => e instanceof mod.PartnerSeatError && e.code === 'delivery',
-  );
+  await seatsModule.invitePartner(attempt);
+  assert.equal(mailTo(lost).length, 0, 'nada sai antes do consumo da fila');
+  const down = await drain(attempt.idempotencyKey);
+  assert.deepEqual([down.processed, down.failed], [0, 1]);
   const reserved = (await seats(L.id, L.owner)).find((s) => s.kind === 'contabil')!;
   assert.equal(reserved.estado, 'convite_pendente');
+  const request = { clinicId: L.id, requestKey: attempt.idempotencyKey };
+  assert.equal(await seatsModule.isPartnerInviteSent(request), false);
+  // 1ª falha: o outbox libera a nova tentativa na hora (atraso 0).
+  const [retryNow] = await queueOf(attempt.idempotencyKey);
+  assert.deepEqual(
+    [retryNow!.status, retryNow!.attempts, retryNow!.waiting],
+    ['pending', 1, false],
+  );
+  // Repetir a confirmação tenta de novo; com o envio ainda fora, o evento passa a esperar.
+  await mod.invitePartner(attempt);
+  assert.equal((await queueOf(attempt.idempotencyKey)).length, 1, 'um pedido, um evento');
+  const [waiting] = await queueOf(attempt.idempotencyKey);
+  assert.deepEqual([waiting!.status, waiting!.attempts, waiting!.waiting], ['pending', 2, true]);
+  for (const secret of [lost, tokenSentTo(lost)]) {
+    assert.ok(!String(waiting!.payload).includes(secret), 'payload sem e-mail nem token');
+    assert.ok(!String(waiting!.error).includes(secret), 'erro gravado sem e-mail nem token');
+  }
   mailDown = false;
   await mod.invitePartner(attempt);
+  assert.equal(mailTo(lost).length, 2, 'repetir o pedido não fura a espera');
+  assert.equal(await seatsModule.isPartnerInviteSent(request), false, 'em espera não é enviado');
+  await dueNow(attempt.idempotencyKey);
+  assert.equal((await drain(attempt.idempotencyKey)).processed, 1);
   assert.equal(
     (await seats(L.id, L.owner)).find((s) => s.kind === 'contabil')!.link_id,
     reserved.link_id,
   );
-  const [failedMail, resent] = mailTo(lost);
+  const mails = mailTo(lost);
   assert.deepEqual(
-    [mailTo(lost).length, failedMail!.key === resent!.key, failedMail!.text === resent!.text],
-    [2, true, true],
+    [mails.length, new Set(mails.map((m) => m.key)).size, new Set(mails.map((m) => m.text)).size],
+    [3, 1, 1],
   );
+  const [sent] = await queueOf(attempt.idempotencyKey);
+  assert.deepEqual([sent!.status, sent!.attempts], ['processed', 3]);
+  assert.equal(await seatsModule.isPartnerInviteSent(request), true);
+  assert.equal(
+    await seatsModule.isPartnerInviteSent({ ...request, clinicId: randomUUID() }),
+    false,
+    'outra clínica não enxerga o pedido',
+  );
+  await mod.invitePartner(attempt);
+  assert.equal(mailTo(lost).length, 3, 'depois de processado, a mesma chave não reenvia');
   pass(
-    'e-mail que não sai mantém a vaga reservada; repetir o pedido reenvia o mesmo link com a mesma chave',
+    'fila: e-mail que não sai mantém a vaga e fica pendente; a nova tentativa envia o mesmo link com a mesma chave; depois de processado nada se repete',
   );
 
   const invitedRow = await accept.readInviteRow(hashOf(lost));
@@ -696,13 +870,93 @@ try {
   const nextAddress = email('substituto');
   const swappedUser = await confirmedUser(swapped.address);
   assert.equal(await accept.acceptInviteLink(swapped.hash, swappedUser), 'accepted');
-  await mod.replacePartner({ ...cmd(M), linkId: swapped.link, email: nextAddress });
+  await mod.replacePartner({
+    ...cmd(M),
+    linkId: swapped.link,
+    email: nextAddress,
+    history: 'tudo',
+    version: await versionOf(swapped.link),
+  });
   assert.equal(await accept.acceptInviteLink(swapped.hash, swappedUser), 'invalid');
   assert.equal(
     await accept.acceptInviteLink(hashOf(nextAddress), await confirmedUser(nextAddress)),
     'accepted',
   );
   pass('convite vencido fica expirado; cancelado e substituído não aceitam; o novo link vale');
+
+  // N-16: uma única conta preenche o critério; cada uma das outras falha em um só ponto.
+  const reconcile = await import('../../src/contexts/identity/internal/partner-reconcile');
+  const markedAccount = async (
+    inviteId: string,
+    options: { days?: number; confirmed?: boolean; entered?: boolean; address?: string } = {},
+  ) => {
+    const id = randomUUID();
+    const days = options.days ?? 8;
+    await sql`insert into auth.users (id, email, raw_app_meta_data, created_at, email_confirmed_at, last_sign_in_at)
+      values (${id}::uuid, ${options.address ?? email('orfa')},
+              ${sql.json({ qoro_partner: { password: 'pending', invite: inviteId } })},
+              now() - make_interval(days => ${days}),
+              ${options.confirmed ? new Date() : null}, ${options.entered ? new Date() : null})`;
+    return id;
+  };
+  const orphan = await markedAccount(cancelled.link);
+  await markedAccount(cancelled.link, { days: 6 });
+  await markedAccount(cancelled.link, { confirmed: true });
+  await markedAccount(cancelled.link, { entered: true });
+  await markedAccount(randomUUID());
+  const stillInvited = await send(await clinic(), 'contabil');
+  await markedAccount(cancelled.link, { address: stillInvited.address });
+  const employee = await markedAccount(cancelled.link);
+  await sql`insert into public.profiles (id, clinic_id, nome, role, ativo, invite_accepted_at)
+    values (${employee}::uuid, ${M.id}::uuid, 'Sintético com perfil', 'attendant'::role_enum, true, now())`;
+  assert.deepEqual(
+    (await reconcile.findOrphanPartnerAccounts()).map((o) => [o.userId, o.inviteId, o.clinicId]),
+    [[orphan, cancelled.link, M.id]],
+  );
+  pass('reconciliador: só a conta de convite encerrado, velha, nunca usada e sem perfil é órfã');
+
+  // Conferência de uma conta só (recheque antes da exclusão): a mesma regra da seleção.
+  assert.deepEqual(
+    (await reconcile.findOrphanPartnerAccounts(orphan)).map((o) => o.userId),
+    [orphan],
+  );
+  assert.equal((await reconcile.findOrphanPartnerAccounts(employee)).length, 0);
+  assert.equal((await reconcile.findOrphanPartnerAccounts(randomUUID())).length, 0);
+  // Corrida: um vínculo aparece para a conta depois da seleção e a conferência a exclui.
+  const raced = await markedAccount(cancelled.link);
+  assert.deepEqual(
+    (await reconcile.findOrphanPartnerAccounts(raced)).map((o) => o.userId),
+    [raced],
+  );
+  await sql`insert into public.profiles (id, clinic_id, nome, role, ativo, invite_accepted_at)
+    values (${raced}::uuid, ${M.id}::uuid, 'Sintético com perfil depois', 'attendant'::role_enum, true, now())`;
+  assert.equal((await reconcile.findOrphanPartnerAccounts(raced)).length, 0);
+  pass(
+    'reconciliador: a conferência de uma conta só usa a regra da seleção e vê a mudança de elegibilidade',
+  );
+
+  // Intenção sem fim: só a última trilha do convite, com a conta já ausente do Auth e fora da carência.
+  const orphanTrail = async (inviteId: string, action: string, user: string, minutesAgo: number) =>
+    sql`insert into public.audit_events (clinic_id, user_id, action, resource_type, resource_id, after, created_at)
+      values (${M.id}::uuid, null, ${action}, 'clinic_partner_link', ${inviteId},
+              ${sql.json({ conta: user })}, now() - make_interval(mins => ${minutesAgo}))`;
+  const goneUser = randomUUID();
+  const intentOnly = randomUUID();
+  const intentThenEnd = randomUUID();
+  const intentRecent = randomUUID();
+  const intentAlive = randomUUID();
+  await orphanTrail(intentOnly, 'parceiro.conta.orfa_remocao_iniciada', goneUser, 30);
+  await orphanTrail(intentThenEnd, 'parceiro.conta.orfa_remocao_iniciada', randomUUID(), 40);
+  await orphanTrail(intentThenEnd, 'parceiro.conta.orfa_removida', randomUUID(), 30);
+  await orphanTrail(intentRecent, 'parceiro.conta.orfa_remocao_iniciada', randomUUID(), 1);
+  await orphanTrail(intentAlive, 'parceiro.conta.orfa_remocao_iniciada', orphan, 30);
+  assert.deepEqual(
+    (await reconcile.findUnfinishedRemovals()).map((o) => [o.inviteId, o.userId, o.clinicId]),
+    [[intentOnly, goneUser, M.id]],
+  );
+  pass(
+    'reconciliador: só a intenção sem fim, fora da carência e com a conta já ausente é recuperada',
+  );
 
   const N = await clinic();
   const unpaid = await send(N, 'contabil');
@@ -741,11 +995,13 @@ try {
   await refused(() => addProfile(P.id, partnerUser), 'QS007', 'suspenso continua parceiro');
   pass('equipe não aceita convite e parceiro ativo ou suspenso não ganha perfil de equipe (QS007)');
 
-  const R = await clinic();
   const outcomes = { partner: 0, staff: 0 };
   for (let round = 0; round < 12; round += 1) {
     const raced = await send(await clinic(), 'contabil');
     const user = await confirmedUser(raced.address);
+    // Clínica nova por rodada: reaproveitar uma só esgotava as vagas de equipe do plano
+    // quando a equipe vencia várias vezes, e a recusa vinha do limite, não da identidade.
+    const R = await clinic();
     const [joined, accepted] = await Promise.allSettled([
       addProfile(R.id, user),
       accept.acceptInviteLink(raced.hash, user),
@@ -791,6 +1047,126 @@ try {
     );
   }
   pass('o aceite não roda por anon, authenticated nem service_role');
+
+  // ── 9a. fila do e-mail (X-03) ──
+  {
+    const T = await clinic();
+    const to = email('fila');
+    await mod.invitePartner({ ...cmd(T), kind: 'contabil', email: to, history: 'doze_meses' });
+    const link = (await seats(T.id, T.owner)).find((s) => s.kind === 'contabil')!.link_id!;
+    const eventsOfT = async () =>
+      (await sql`select count(*)::int as n from public.outbox where clinic_id = ${T.id}::uuid`)[0]!
+        .n as number;
+    const holder = await confirmedUser(to);
+    assert.equal(await accept.acceptInviteLink(hashOf(to), holder), 'accepted');
+    const before = await eventsOfT();
+
+    const occupied = { ...cmd(T), kind: 'contabil' as const, email: email('ocupada') };
+    await assert.rejects(
+      seatsModule.invitePartner({ ...occupied, history: 'doze_meses' }),
+      (e: unknown) => e instanceof mod.PartnerSeatError && e.code === 'QS001',
+    );
+    await assert.rejects(
+      seatsModule.replacePartner({
+        ...cmd(T),
+        linkId: link,
+        email: staff,
+        history: 'doze_meses',
+        version: await versionOf(link),
+      }),
+      (e: unknown) => e instanceof mod.PartnerSeatError && e.code === 'email',
+    );
+    assert.equal(await eventsOfT(), before);
+    assert.equal(await status(link), 'ativo');
+    pass('recusa (vaga ocupada ou e-mail de equipe) não muda a vaga nem enfileira e-mail');
+
+    const next = email('fila-novo');
+    const swap = {
+      ...cmd(T),
+      linkId: link,
+      email: next,
+      history: 'doze_meses' as const,
+      version: await versionOf(link),
+    };
+    mailDown = true;
+    await mod.replacePartner(swap);
+    mailDown = false;
+    const newLink = (await seats(T.id, T.owner)).find((s) => s.kind === 'contabil')!;
+    assert.deepEqual(
+      [newLink.convidado_email, newLink.estado, await status(link)],
+      [next, 'convite_pendente', 'revogado'],
+    );
+    assert.equal((await queueOf(swap.idempotencyKey))[0]!.status, 'pending');
+    await mod.resendPartnerInvite({ ...cmd(T), linkId: newLink.link_id! });
+    assert.ok(await accept.readInviteRow(hashOf(next)));
+    pass('substituição com falha de envio permanece e o reenvio entrega o link novo');
+
+    const emailsBefore = mailTo(next).length;
+    await dueNow(swap.idempotencyKey);
+    assert.equal((await drain(swap.idempotencyKey)).processed, 1);
+    assert.equal(mailTo(next).length, emailsBefore, 'link já trocado pelo reenvio não é enviado');
+
+    const gone = email('fila-cancelado');
+    await change(T.id, T.owner, newLink.link_id!, 'cancelar');
+    const cancelledSend = { ...cmd(T), kind: 'contabil' as const, email: gone };
+    await seatsModule.invitePartner({ ...cancelledSend, history: 'doze_meses' });
+    const pendingLink = (await seats(T.id, T.owner)).find((s) => s.kind === 'contabil')!.link_id!;
+    await change(T.id, T.owner, pendingLink, 'cancelar');
+    assert.equal((await drain(cancelledSend.idempotencyKey)).processed, 1);
+    assert.equal(mailTo(gone).length, 0);
+    pass('convite reenviado ou cancelado antes do consumo não gera e-mail antigo');
+  }
+
+  // ── 9b. reenvio (V2 / TC-PAR-08) ──
+  {
+    const R = await clinic();
+    const to = email('reenvio');
+    await mod.invitePartner({ ...cmd(R), kind: 'contabil', email: to, history: 'doze_meses' });
+    const linkId = (await seats(R.id, R.owner)).find((s) => s.kind === 'contabil')!.link_id!;
+    const row = () =>
+      sql`select encode(convite_token_sha256, 'hex') as hash, convite_expira_em::text as expira
+              from public.clinic_partner_links where id = ${linkId}::uuid`;
+    const [original] = await row();
+    const oldToken = tokenSentTo(to);
+    const again = { ...cmd(R), linkId };
+    await mod.resendPartnerInvite(again);
+    const newToken = tokenSentTo(to);
+    const [renewed] = await row();
+    assert.notEqual(newToken, oldToken);
+    assert.notEqual(renewed!.hash, original!.hash);
+    assert.equal(renewed!.expira, original!.expira);
+    assert.equal(await accept.readInviteRow(accept.inviteTokenHashHex(oldToken)), null);
+    assert.ok(await accept.readInviteRow(accept.inviteTokenHashHex(newToken)));
+
+    const delivered = mailTo(to).length;
+    await mod.resendPartnerInvite(again);
+    assert.equal(mailTo(to).length, delivered, 'mesmo pedido já enviado não envia de novo');
+    assert.equal(tokenSentTo(to), newToken);
+    const audit = await sql`select action from public.audit_events
+        where resource_id = ${linkId} order by created_at`;
+    assert.deepEqual(
+      audit.map((a) => a.action),
+      ['parceiro.vaga.convidado', 'parceiro.vaga.reenviado'],
+    );
+    pass(
+      'reenvio troca o link no mesmo convite: o antigo morre, o prazo fica e a trilha registra uma vez',
+    );
+
+    const refusedAs = (code: string, command: Parameters<typeof mod.resendPartnerInvite>[0]) =>
+      assert.rejects(
+        mod.resendPartnerInvite(command),
+        (e: unknown) => e instanceof mod.PartnerSeatError && e.code === code,
+      );
+    const Other = await clinic();
+    await refusedAs('QS004', { ...cmd(Other), linkId });
+    await expireInvite(linkId);
+    await refusedAs('QS004', { ...cmd(R), linkId });
+    await mod.invitePartner({ ...cmd(R), kind: 'contabil', email: to, history: 'doze_meses' });
+    const live = (await seats(R.id, R.owner)).find((s) => s.kind === 'contabil')!.link_id!;
+    await activate(live);
+    await refusedAs('QS004', { ...cmd(R), linkId: live });
+    pass('reenvio recusado para outra clínica, convite vencido e acesso já ativo');
+  }
 } finally {
   await cluster.stop();
 }

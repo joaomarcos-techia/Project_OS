@@ -107,6 +107,16 @@ describe('switchAccountAction', () => {
 });
 
 describe('verifyMfaAction', () => {
+  it('parceiro confirmado no segundo fator vai para a área dele, sem profile', async () => {
+    mocks.getUser.mockResolvedValue({
+      data: { user: { id: 'user-1', app_metadata: { qoro_partner: {} } } },
+    });
+
+    await expect(verifyMfaAction(INITIAL, codeForm())).rejects.toMatchObject({
+      target: '/parceiro',
+    });
+  });
+
   it('não expõe detalhes quando a listagem de fatores falha', async () => {
     mocks.listFactors.mockRejectedValue(new Error('provider internals'));
 

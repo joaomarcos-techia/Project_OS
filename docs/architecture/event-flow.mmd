@@ -6,6 +6,8 @@ flowchart LR
   context_billing(["billing"])
   context_clinical(["clinical"])
   context_financial(["financial"])
+  context_health_insurance(["health-insurance"])
+  context_identity(["identity"])
   context_messaging(["messaging"])
   context_patient(["patient"])
   context_payments(["payments"])
@@ -79,6 +81,20 @@ flowchart LR
   ev_financial_patient_refund_requested["financial.patient_refund.requested"]
   context_financial --> ev_financial_patient_refund_requested
   ev_financial_patient_refund_requested --> context_payments
+  ev_health_insurance_authorization_alerts_delivery_requested["health_insurance.authorization_alerts.delivery_requested"]
+  context_health_insurance --> ev_health_insurance_authorization_alerts_delivery_requested
+  ev_health_insurance_batch_export_requested["health_insurance.batch.export_requested"]
+  context_health_insurance --> ev_health_insurance_batch_export_requested
+  ev_health_insurance_batch_export_requested --> context_health_insurance
+  ev_health_insurance_batch_send_requested["health_insurance.batch.send_requested"]
+  context_health_insurance --> ev_health_insurance_batch_send_requested
+  ev_health_insurance_batch_send_requested --> context_health_insurance
+  ev_health_insurance_copay_confirmed["health_insurance.copay.confirmed"]
+  context_health_insurance --> ev_health_insurance_copay_confirmed
+  ev_health_insurance_copay_confirmed --> context_financial
+  ev_identity_partner_invite_requested["identity.partner_invite.requested"]
+  context_identity --> ev_identity_partner_invite_requested
+  ev_identity_partner_invite_requested --> context_identity
   ev_messaging_business_app_echo_received["messaging.business_app_echo.received"]
   context_messaging --> ev_messaging_business_app_echo_received
   ev_messaging_business_app_echo_received --> context_ai_agent
@@ -148,6 +164,15 @@ flowchart LR
   ev_payments_patient_refund_confirmed["payments.patient_refund.confirmed"]
   context_payments --> ev_payments_patient_refund_confirmed
   ev_payments_patient_refund_confirmed --> context_financial
+  ev_payments_patient_refund_external_recognized["payments.patient_refund.external_recognized"]
+  context_payments --> ev_payments_patient_refund_external_recognized
+  ev_payments_patient_refund_external_recognized --> context_financial
+  ev_payments_patient_refund_external_review_required["payments.patient_refund.external_review_required"]
+  context_payments --> ev_payments_patient_refund_external_review_required
+  ev_payments_patient_refund_external_review_required --> context_financial
+  ev_scheduling_appointment_billing_mode_changed["scheduling.appointment.billing_mode_changed"]
+  context_scheduling --> ev_scheduling_appointment_billing_mode_changed
+  ev_scheduling_appointment_billing_mode_changed --> context_payments
   ev_scheduling_appointment_cancelled["scheduling.appointment.cancelled"]
   context_scheduling --> ev_scheduling_appointment_cancelled
   ev_scheduling_appointment_cancelled --> context_payments
@@ -166,12 +191,16 @@ flowchart LR
   ev_scheduling_appointment_deposit_requested["scheduling.appointment.deposit_requested"]
   context_scheduling --> ev_scheduling_appointment_deposit_requested
   ev_scheduling_appointment_deposit_requested --> context_payments
+  ev_scheduling_appointment_insurance_completed["scheduling.appointment.insurance_completed"]
+  context_scheduling --> ev_scheduling_appointment_insurance_completed
+  ev_scheduling_appointment_insurance_completed --> context_health_insurance
   ev_scheduling_appointment_no_show["scheduling.appointment.no_show"]
   context_scheduling --> ev_scheduling_appointment_no_show
   ev_scheduling_appointment_no_show --> context_ai_agent
   ev_scheduling_appointment_no_show --> context_payments
   ev_scheduling_appointment_rescheduled["scheduling.appointment.rescheduled"]
   context_scheduling --> ev_scheduling_appointment_rescheduled
+  ev_scheduling_appointment_rescheduled --> context_health_insurance
   ev_scheduling_appointment_started["scheduling.appointment.started"]
   context_scheduling --> ev_scheduling_appointment_started
   ev_scheduling_appointment_started --> context_clinical
@@ -187,4 +216,4 @@ flowchart LR
   context_scheduling --> ev_scheduling_waitlist_offered
   ev_scheduling_waitlist_offered --> context_ai_agent
   classDef semConsumidor stroke-dasharray: 4 4;
-  class ev_billing_ai_usage_notice_requested,ev_billing_clinic_dunning_advanced,ev_billing_clinic_reactivated,ev_billing_clinic_suspended,ev_billing_customer_created,ev_billing_customer_portal_requested,ev_billing_invoice_cancelled,ev_billing_invoice_generated,ev_billing_invoice_overdue,ev_billing_invoice_paid,ev_billing_invoice_refunded,ev_billing_payment_failed,ev_billing_subscription_activated,ev_billing_subscription_cancelled,ev_billing_subscription_changed,ev_billing_subscription_created,ev_billing_trial_converted,ev_billing_trial_expired,ev_billing_trial_started,ev_clinical_document_generated,ev_clinical_prescription_created,ev_clinical_prontuario_created,ev_financial_lancamento_cancelled,ev_financial_lancamento_estornado,ev_patient_consent_granted,ev_patient_consent_revoked,ev_patient_core_created,ev_patient_core_merged,ev_patient_core_updated,ev_patient_relationship_linked,ev_patient_relationship_unlinked,ev_patient_suppression_added,ev_payments_patient_charge_failed,ev_scheduling_appointment_checked_in,ev_scheduling_appointment_confirmed,ev_scheduling_appointment_corrected,ev_scheduling_appointment_rescheduled,ev_scheduling_doctor_absence_created,ev_scheduling_import_completed,ev_scheduling_recurrence_cancelled,ev_scheduling_recurrence_created semConsumidor;
+  class ev_billing_ai_usage_notice_requested,ev_billing_clinic_dunning_advanced,ev_billing_clinic_reactivated,ev_billing_clinic_suspended,ev_billing_customer_created,ev_billing_customer_portal_requested,ev_billing_invoice_cancelled,ev_billing_invoice_generated,ev_billing_invoice_overdue,ev_billing_invoice_paid,ev_billing_invoice_refunded,ev_billing_payment_failed,ev_billing_subscription_activated,ev_billing_subscription_cancelled,ev_billing_subscription_changed,ev_billing_subscription_created,ev_billing_trial_converted,ev_billing_trial_expired,ev_billing_trial_started,ev_clinical_document_generated,ev_clinical_prescription_created,ev_clinical_prontuario_created,ev_financial_lancamento_cancelled,ev_financial_lancamento_estornado,ev_health_insurance_authorization_alerts_delivery_requested,ev_patient_consent_granted,ev_patient_consent_revoked,ev_patient_core_created,ev_patient_core_merged,ev_patient_core_updated,ev_patient_relationship_linked,ev_patient_relationship_unlinked,ev_patient_suppression_added,ev_payments_patient_charge_failed,ev_scheduling_appointment_checked_in,ev_scheduling_appointment_confirmed,ev_scheduling_appointment_corrected,ev_scheduling_doctor_absence_created,ev_scheduling_import_completed,ev_scheduling_recurrence_cancelled,ev_scheduling_recurrence_created semConsumidor;

@@ -1,11 +1,11 @@
 {
   "_comment": "GERADO por `pnpm arch:graphs`. Baseline do Gate de Complexidade (qorov2 §11).",
   "totals": {
-    "modules": 918,
-    "elements": 60,
-    "importEdges": 317,
+    "modules": 1312,
+    "elements": 67,
+    "importEdges": 374,
     "moduleCycles": 0,
-    "events": 72,
+    "events": 81,
     "eventsWithoutConsumer": 41
   },
   "elements": [
@@ -13,7 +13,7 @@
       "id": "app:(admin)",
       "kind": "app",
       "fanIn": 1,
-      "fanOut": 25,
+      "fanOut": 27,
       "dependsOn": [
         "component:admin",
         "component:painel",
@@ -22,6 +22,7 @@
         "context:ai-agent",
         "context:billing",
         "context:feedback",
+        "context:health-insurance",
         "context:identity",
         "context:messaging",
         "context:onboarding",
@@ -35,6 +36,7 @@
         "lib:http",
         "lib:impersonation",
         "lib:observability",
+        "lib:payments",
         "lib:pdf",
         "lib:platform-announcements",
         "lib:platform-settings",
@@ -45,10 +47,11 @@
     {
       "id": "app:(app)",
       "kind": "app",
-      "fanIn": 0,
-      "fanOut": 34,
+      "fanIn": 1,
+      "fanOut": 42,
       "dependsOn": [
         "app:(admin)",
+        "app:api",
         "component:admin",
         "component:painel",
         "component:shared",
@@ -58,6 +61,7 @@
         "context:clinical",
         "context:feedback",
         "context:financial",
+        "context:health-insurance",
         "context:identity",
         "context:messaging",
         "context:onboarding",
@@ -67,6 +71,7 @@
         "context:tenancy",
         "lib:audit",
         "lib:auth",
+        "lib:datetime",
         "lib:db",
         "lib:env",
         "lib:format",
@@ -75,25 +80,32 @@
         "lib:impersonation",
         "lib:masks",
         "lib:observability",
+        "lib:outbox",
         "lib:payments",
         "lib:pdf",
         "lib:platform-announcements",
+        "lib:premium-access",
         "lib:realtime",
         "lib:security",
+        "lib:software-identity",
         "lib:storage",
-        "lib:ui"
+        "lib:trial-access",
+        "lib:ui",
+        "lib:validation"
       ]
     },
     {
       "id": "app:api",
       "kind": "app",
-      "fanIn": 0,
-      "fanOut": 26,
+      "fanIn": 1,
+      "fanOut": 29,
       "dependsOn": [
+        "app:(app)",
         "context:ai-agent",
         "context:billing",
         "context:clinical",
         "context:financial",
+        "context:health-insurance",
         "context:identity",
         "context:messaging",
         "context:onboarding",
@@ -110,6 +122,7 @@
         "lib:http",
         "lib:messaging",
         "lib:observability",
+        "lib:operations",
         "lib:outbox",
         "lib:payments",
         "lib:platform-settings",
@@ -138,8 +151,10 @@
       "id": "app:layout",
       "kind": "app",
       "fanIn": 0,
-      "fanOut": 0,
-      "dependsOn": []
+      "fanOut": 1,
+      "dependsOn": [
+        "component:painel"
+      ]
     },
     {
       "id": "app:not-found",
@@ -175,7 +190,7 @@
     {
       "id": "component:painel",
       "kind": "component",
-      "fanIn": 3,
+      "fanIn": 4,
       "fanOut": 3,
       "dependsOn": [
         "component:shared",
@@ -187,9 +202,10 @@
       "id": "component:shared",
       "kind": "component",
       "fanIn": 6,
-      "fanOut": 2,
+      "fanOut": 3,
       "dependsOn": [
         "component:ui",
+        "lib:datetime",
         "lib:ui"
       ]
     },
@@ -206,10 +222,11 @@
       "id": "context:ai-agent",
       "kind": "context",
       "fanIn": 6,
-      "fanOut": 20,
+      "fanOut": 22,
       "dependsOn": [
         "context:clinical",
         "context:financial",
+        "context:health-insurance",
         "context:messaging",
         "context:patient",
         "context:payments",
@@ -221,6 +238,7 @@
         "lib:auth",
         "lib:crypto",
         "lib:db",
+        "lib:entitlements",
         "lib:env",
         "lib:format",
         "lib:idempotency",
@@ -233,12 +251,13 @@
     {
       "id": "context:billing",
       "kind": "context",
-      "fanIn": 6,
-      "fanOut": 11,
+      "fanIn": 7,
+      "fanOut": 13,
       "dependsOn": [
         "context:ai-agent",
         "context:scheduling",
         "context:tenancy",
+        "lib:auth",
         "lib:crypto",
         "lib:db",
         "lib:env",
@@ -246,7 +265,8 @@
         "lib:observability",
         "lib:outbox",
         "lib:payments",
-        "lib:tenant-access"
+        "lib:tenant-access",
+        "lib:trial-access"
       ]
     },
     {
@@ -274,24 +294,27 @@
       "id": "context:feedback",
       "kind": "context",
       "fanIn": 3,
-      "fanOut": 2,
+      "fanOut": 3,
       "dependsOn": [
         "context:tenancy",
-        "lib:db"
+        "lib:db",
+        "lib:idempotency"
       ]
     },
     {
       "id": "context:financial",
       "kind": "context",
       "fanIn": 6,
-      "fanOut": 13,
+      "fanOut": 15,
       "dependsOn": [
         "context:billing",
+        "context:health-insurance",
         "context:payments",
         "context:scheduling",
         "context:tenancy",
         "lib:audit",
         "lib:auth",
+        "lib:datetime",
         "lib:db",
         "lib:financial",
         "lib:format",
@@ -304,9 +327,25 @@
     {
       "id": "context:health-insurance",
       "kind": "context",
-      "fanIn": 0,
-      "fanOut": 1,
+      "fanIn": 6,
+      "fanOut": 17,
       "dependsOn": [
+        "context:billing",
+        "context:payments",
+        "context:scheduling",
+        "context:tenancy",
+        "lib:audit",
+        "lib:auth",
+        "lib:compliance",
+        "lib:crypto",
+        "lib:db",
+        "lib:observability",
+        "lib:outbox",
+        "lib:platform-settings",
+        "lib:premium-access",
+        "lib:software-identity",
+        "lib:storage",
+        "lib:validation",
         "lib:xlsx"
       ]
     },
@@ -314,25 +353,28 @@
       "id": "context:identity",
       "kind": "context",
       "fanIn": 8,
-      "fanOut": 10,
+      "fanOut": 13,
       "dependsOn": [
         "context:tenancy",
         "lib:audit",
         "lib:auth",
+        "lib:crypto",
         "lib:db",
         "lib:email",
         "lib:env",
         "lib:http",
         "lib:idempotency",
         "lib:observability",
-        "lib:outbox"
+        "lib:outbox",
+        "lib:platform-settings",
+        "lib:trial-access"
       ]
     },
     {
       "id": "context:messaging",
       "kind": "context",
       "fanIn": 5,
-      "fanOut": 12,
+      "fanOut": 13,
       "dependsOn": [
         "context:patient",
         "context:tenancy",
@@ -345,7 +387,8 @@
         "lib:idempotency",
         "lib:messaging",
         "lib:observability",
-        "lib:outbox"
+        "lib:outbox",
+        "lib:trial-access"
       ]
     },
     {
@@ -394,8 +437,8 @@
     {
       "id": "context:payments",
       "kind": "context",
-      "fanIn": 6,
-      "fanOut": 13,
+      "fanIn": 7,
+      "fanOut": 15,
       "dependsOn": [
         "context:financial",
         "context:patient",
@@ -405,11 +448,13 @@
         "lib:auth",
         "lib:crypto",
         "lib:db",
+        "lib:entitlements",
         "lib:env",
         "lib:http",
         "lib:observability",
         "lib:outbox",
-        "lib:payments"
+        "lib:payments",
+        "lib:trial-access"
       ]
     },
     {
@@ -422,8 +467,8 @@
     {
       "id": "context:scheduling",
       "kind": "context",
-      "fanIn": 8,
-      "fanOut": 11,
+      "fanIn": 9,
+      "fanOut": 12,
       "dependsOn": [
         "context:financial",
         "context:identity",
@@ -435,13 +480,14 @@
         "lib:db",
         "lib:idempotency",
         "lib:observability",
-        "lib:outbox"
+        "lib:outbox",
+        "lib:trial-access"
       ]
     },
     {
       "id": "context:tenancy",
       "kind": "context",
-      "fanIn": 16,
+      "fanIn": 17,
       "fanOut": 6,
       "dependsOn": [
         "lib:audit",
@@ -475,7 +521,7 @@
     {
       "id": "lib:audit",
       "kind": "lib",
-      "fanIn": 18,
+      "fanIn": 19,
       "fanOut": 4,
       "dependsOn": [
         "lib:auth",
@@ -487,7 +533,7 @@
     {
       "id": "lib:auth",
       "kind": "lib",
-      "fanIn": 20,
+      "fanIn": 22,
       "fanOut": 6,
       "dependsOn": [
         "context:identity",
@@ -506,6 +552,13 @@
       "dependsOn": []
     },
     {
+      "id": "lib:compliance",
+      "kind": "lib",
+      "fanIn": 1,
+      "fanOut": 0,
+      "dependsOn": []
+    },
+    {
       "id": "lib:cron-heartbeat",
       "kind": "lib",
       "fanIn": 2,
@@ -518,23 +571,31 @@
     {
       "id": "lib:crypto",
       "kind": "lib",
-      "fanIn": 11,
+      "fanIn": 13,
       "fanOut": 1,
       "dependsOn": [
         "lib:env"
       ]
     },
     {
+      "id": "lib:datetime",
+      "kind": "lib",
+      "fanIn": 3,
+      "fanOut": 0,
+      "dependsOn": []
+    },
+    {
       "id": "lib:db",
       "kind": "lib",
-      "fanIn": 27,
-      "fanOut": 14,
+      "fanIn": 32,
+      "fanOut": 15,
       "dependsOn": [
         "context:ai-agent",
         "context:billing",
         "context:clinical",
         "context:feedback",
         "context:financial",
+        "context:health-insurance",
         "context:identity",
         "context:messaging",
         "context:onboarding",
@@ -554,6 +615,16 @@
       "dependsOn": [
         "lib:auth",
         "lib:env"
+      ]
+    },
+    {
+      "id": "lib:entitlements",
+      "kind": "lib",
+      "fanIn": 2,
+      "fanOut": 2,
+      "dependsOn": [
+        "lib:db",
+        "lib:trial-access"
       ]
     },
     {
@@ -601,7 +672,7 @@
     {
       "id": "lib:http",
       "kind": "lib",
-      "fanIn": 7,
+      "fanIn": 8,
       "fanOut": 5,
       "dependsOn": [
         "lib:audit",
@@ -614,8 +685,8 @@
     {
       "id": "lib:idempotency",
       "kind": "lib",
-      "fanIn": 11,
-      "fanOut": 8,
+      "fanIn": 12,
+      "fanOut": 9,
       "dependsOn": [
         "lib:audit",
         "lib:auth",
@@ -624,7 +695,8 @@
         "lib:observability",
         "lib:outbox",
         "lib:sanitize",
-        "lib:tenant-access"
+        "lib:tenant-access",
+        "lib:trial-access"
       ]
     },
     {
@@ -649,7 +721,7 @@
       "id": "lib:messaging",
       "kind": "lib",
       "fanIn": 2,
-      "fanOut": 7,
+      "fanOut": 8,
       "dependsOn": [
         "lib:audit",
         "lib:crypto",
@@ -657,13 +729,14 @@
         "lib:env",
         "lib:format",
         "lib:idempotency",
-        "lib:observability"
+        "lib:observability",
+        "lib:trial-access"
       ]
     },
     {
       "id": "lib:observability",
       "kind": "lib",
-      "fanIn": 24,
+      "fanIn": 26,
       "fanOut": 2,
       "dependsOn": [
         "lib:env",
@@ -671,9 +744,18 @@
       ]
     },
     {
+      "id": "lib:operations",
+      "kind": "lib",
+      "fanIn": 1,
+      "fanOut": 1,
+      "dependsOn": [
+        "lib:db"
+      ]
+    },
+    {
       "id": "lib:outbox",
       "kind": "lib",
-      "fanIn": 12,
+      "fanIn": 14,
       "fanOut": 4,
       "dependsOn": [
         "lib:db",
@@ -685,16 +767,18 @@
     {
       "id": "lib:payments",
       "kind": "lib",
-      "fanIn": 5,
-      "fanOut": 7,
+      "fanIn": 7,
+      "fanOut": 9,
       "dependsOn": [
         "lib:audit",
         "lib:auth",
         "lib:crypto",
         "lib:db",
         "lib:env",
+        "lib:http",
         "lib:observability",
-        "lib:sanitize"
+        "lib:sanitize",
+        "lib:trial-access"
       ]
     },
     {
@@ -716,10 +800,19 @@
     {
       "id": "lib:platform-settings",
       "kind": "lib",
-      "fanIn": 3,
+      "fanIn": 5,
       "fanOut": 2,
       "dependsOn": [
         "lib:db",
+        "lib:observability"
+      ]
+    },
+    {
+      "id": "lib:premium-access",
+      "kind": "lib",
+      "fanIn": 2,
+      "fanOut": 1,
+      "dependsOn": [
         "lib:observability"
       ]
     },
@@ -745,12 +838,20 @@
       "dependsOn": []
     },
     {
+      "id": "lib:software-identity",
+      "kind": "lib",
+      "fanIn": 2,
+      "fanOut": 0,
+      "dependsOn": []
+    },
+    {
       "id": "lib:storage",
       "kind": "lib",
-      "fanIn": 6,
-      "fanOut": 1,
+      "fanIn": 7,
+      "fanOut": 2,
       "dependsOn": [
-        "lib:auth"
+        "lib:auth",
+        "lib:db"
       ]
     },
     {
@@ -766,8 +867,19 @@
       "id": "lib:test",
       "kind": "lib",
       "fanIn": 0,
-      "fanOut": 0,
-      "dependsOn": []
+      "fanOut": 1,
+      "dependsOn": [
+        "lib:payments"
+      ]
+    },
+    {
+      "id": "lib:trial-access",
+      "kind": "lib",
+      "fanIn": 10,
+      "fanOut": 1,
+      "dependsOn": [
+        "lib:db"
+      ]
     },
     {
       "id": "lib:ui",
@@ -779,7 +891,7 @@
     {
       "id": "lib:validation",
       "kind": "lib",
-      "fanIn": 4,
+      "fanIn": 6,
       "fanOut": 0,
       "dependsOn": []
     },

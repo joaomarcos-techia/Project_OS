@@ -14,8 +14,8 @@
 -- `partner_internal.vagas_elegivel`. Prazo do convite: `partner_internal.vagas_prazo_convite`.
 -- Escrita só pelas funções `parceiro_*` (dono `qoro_seats_owner`, NOLOGIN, NOBYPASSRLS).
 --
--- DONOS. As quatro auxiliares que leem tabelas da clínica ou gravam a trilha (`vagas_exige_gestor`,
--- `vagas_elegivel`, `vagas_audita`, `vagas_trava_trial`) ficam com o migrator: as policies antigas
+-- DONOS. As auxiliares que leem tabelas da clínica ou gravam a trilha (`vagas_exige_gestor`,
+-- `vagas_elegivel`, `vagas_inicio_acesso`, `vagas_audita`, `vagas_trava_trial`) ficam com o migrator: as policies antigas
 -- dessas tabelas valem para PUBLIC e chamam funções que o papel novo não pode executar.
 --
 -- RECUO. Preferido: manter a 0177 e voltar só a aplicação; nada fora dela usa estes objetos. Não
@@ -75,6 +75,8 @@ CREATE TABLE public.clinic_partner_links (
   convidado_por uuid NOT NULL,
   substitui_link_id uuid REFERENCES public.clinic_partner_links(id),
   capabilities text[] NOT NULL DEFAULT '{}',
+  -- DJ-21: a partir de que data o vínculo enxerga o histórico; 1900-01-01 = todo o histórico.
+  acesso_desde date NOT NULL,
   version integer NOT NULL DEFAULT 1,
   aceito_em timestamptz,
   encerrado_em timestamptz,
@@ -125,6 +127,22 @@ CREATE FUNCTION partner_internal.vagas_elegivel(p_clinic uuid) RETURNS boolean
 $$;
 --> statement-breakpoint
 
+-- DJ-21: as três escolhas do convite. A data sai do banco, no fuso da clínica.
+CREATE FUNCTION partner_internal.vagas_inicio_acesso(p_clinic uuid, p_historico text) RETURNS date
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v_mes date;
+BEGIN
+  SELECT date_trunc('month', now() AT TIME ZONE c.timezone)::date INTO v_mes
+    FROM public.clinics c WHERE c.id = p_clinic;
+  IF v_mes IS NULL OR p_historico IS NULL OR p_historico NOT IN ('mes_atual', 'doze_meses', 'tudo') THEN
+    RAISE EXCEPTION 'vaga: período de acesso inválido' USING ERRCODE = '22023';
+  END IF;
+  RETURN CASE p_historico WHEN 'mes_atual' THEN v_mes
+                          WHEN 'doze_meses' THEN (v_mes - interval '12 months')::date
+                          ELSE DATE '1900-01-01' END;
+END $$;
+--> statement-breakpoint
+
 -- ── Guarda de estados (vale para qualquer escritor) ─────────────────────────
 CREATE FUNCTION partner_internal.vagas_guarda() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -142,10 +160,13 @@ BEGIN
     END IF;
   ELSE
     IF NEW.clinic_id IS DISTINCT FROM OLD.clinic_id OR NEW.kind IS DISTINCT FROM OLD.kind
-       OR NEW.convite_token_sha256 IS DISTINCT FROM OLD.convite_token_sha256
+       -- O token só troca no reenvio de um convite ainda aberto.
+       OR (NEW.convite_token_sha256 IS DISTINCT FROM OLD.convite_token_sha256
+           AND NOT (OLD.status = 'convidado' AND NEW.status = 'convidado'))
        OR NEW.convidado_por IS DISTINCT FROM OLD.convidado_por
        OR NEW.substitui_link_id IS DISTINCT FROM OLD.substitui_link_id
        OR NEW.created_at IS DISTINCT FROM OLD.created_at
+       OR NEW.acesso_desde IS DISTINCT FROM OLD.acesso_desde
        OR (OLD.user_id IS NOT NULL AND NEW.user_id IS DISTINCT FROM OLD.user_id)
        OR (OLD.user_id IS NULL AND NEW.user_id IS NOT NULL
            AND NOT (OLD.status = 'convidado' AND NEW.status = 'ativo')) THEN
@@ -171,17 +192,19 @@ CREATE TRIGGER clinic_partner_links_guarda BEFORE INSERT OR UPDATE OR DELETE ON 
 CREATE FUNCTION partner_internal.vagas_audita() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-  IF TG_OP = 'INSERT' OR NEW.status IS DISTINCT FROM OLD.status THEN
+  IF TG_OP = 'INSERT' OR NEW.status IS DISTINCT FROM OLD.status
+     OR NEW.convite_token_sha256 IS DISTINCT FROM OLD.convite_token_sha256 THEN
     INSERT INTO public.audit_events (clinic_id, user_id, action, resource_type, resource_id, before, after)
     VALUES (
       NEW.clinic_id,
       current_setting('partner_internal.ator', true)::uuid,
-      'parceiro.vaga.' || NEW.status,
+      'parceiro.vaga.' || CASE WHEN TG_OP = 'UPDATE' AND NEW.status = OLD.status THEN 'reenviado' ELSE NEW.status END,
       'clinic_partner_link',
       NEW.id::text,
       CASE WHEN TG_OP = 'UPDATE' THEN jsonb_build_object('status', OLD.status) END,
       jsonb_build_object('kind', NEW.kind, 'status', NEW.status, 'motivo', NEW.encerrado_motivo,
-                         'substitui', NEW.substitui_link_id, 'version', NEW.version));
+                         'substitui', NEW.substitui_link_id, 'acesso_desde', NEW.acesso_desde,
+                         'version', NEW.version));
   END IF;
   RETURN NULL;
 END $$;
@@ -267,7 +290,8 @@ CREATE FUNCTION partner_internal.vagas_expira(p_clinic uuid, p_kind text) RETURN
 $$;
 --> statement-breakpoint
 CREATE FUNCTION partner_internal.vagas_insere_convite(p_clinic uuid, p_kind text, p_email text,
-                                                      p_token_sha256 bytea, p_ator uuid, p_substitui uuid)
+                                                      p_token_sha256 bytea, p_ator uuid, p_substitui uuid,
+                                                      p_desde date)
   RETURNS uuid
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE v_id uuid; v_constraint text;
@@ -275,10 +299,11 @@ BEGIN
   PERFORM partner_internal.vagas_expira(p_clinic, p_kind);
   BEGIN
     INSERT INTO public.clinic_partner_links (clinic_id, kind, status, convidado_email, convite_token_sha256,
-                                             convite_expira_em, convidado_por, substitui_link_id, capabilities)
+                                             convite_expira_em, convidado_por, substitui_link_id, capabilities,
+                                             acesso_desde)
     VALUES (p_clinic, p_kind, 'convidado', lower(btrim(p_email)), p_token_sha256,
             now() + partner_internal.vagas_prazo_convite(), p_ator, p_substitui,
-            partner_internal.vagas_capacidades_padrao(p_kind))
+            partner_internal.vagas_capacidades_padrao(p_kind), p_desde)
     RETURNING id INTO v_id;
   EXCEPTION WHEN unique_violation THEN
     GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
@@ -293,19 +318,21 @@ END $$;
 
 -- ── API do gestor ───────────────────────────────────────────────────────────
 CREATE FUNCTION public.parceiro_convite_criar(p_clinic uuid, p_kind text, p_email text, p_token_sha256 bytea,
-                                              p_ator uuid, p_chave uuid) RETURNS uuid
+                                              p_ator uuid, p_chave uuid, p_historico text) RETURNS uuid
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE v_rep boolean; v_res uuid; v_id uuid;
 BEGIN
   PERFORM partner_internal.vagas_exige_gestor(p_clinic, p_ator);
   SELECT i.repetida, i.resultado INTO v_rep, v_res
     FROM partner_internal.vagas_idem(p_clinic, p_chave, 'convite_criar',
-                                     concat_ws('|', p_kind, lower(btrim(p_email)), encode(p_token_sha256, 'hex'))) i;
+                                     concat_ws('|', p_kind, lower(btrim(p_email)), encode(p_token_sha256, 'hex'),
+                                               p_historico)) i;
   IF v_rep THEN RETURN v_res; END IF;
   IF NOT partner_internal.vagas_elegivel(p_clinic) THEN
     RAISE EXCEPTION 'vaga: clínica sem plano pago elegível' USING ERRCODE = 'QS002';
   END IF;
-  v_id := partner_internal.vagas_insere_convite(p_clinic, p_kind, p_email, p_token_sha256, p_ator, NULL);
+  v_id := partner_internal.vagas_insere_convite(p_clinic, p_kind, p_email, p_token_sha256, p_ator, NULL,
+                                                partner_internal.vagas_inicio_acesso(p_clinic, p_historico));
   PERFORM partner_internal.vagas_idem_fecha(p_clinic, p_chave, v_id);
   RETURN v_id;
 END $$;
@@ -352,30 +379,65 @@ BEGIN
 END $$;
 --> statement-breakpoint
 -- Substituição: revoga o atual e reserva a vaga para o novo convite, na mesma transação.
+-- `p_versao` é a versão que o gestor viu na confirmação: se o vínculo mudou depois, nada acontece.
 CREATE FUNCTION public.parceiro_vaga_substituir(p_clinic uuid, p_link uuid, p_email text, p_token_sha256 bytea,
-                                                p_ator uuid, p_chave uuid) RETURNS uuid
+                                                p_ator uuid, p_chave uuid, p_historico text,
+                                                p_versao integer) RETURNS uuid
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE v_rep boolean; v_res uuid; v_kind text; v_status text; v_id uuid;
+DECLARE v_rep boolean; v_res uuid; v_kind text; v_status text; v_versao integer; v_id uuid;
 BEGIN
   PERFORM partner_internal.vagas_exige_gestor(p_clinic, p_ator);
   SELECT i.repetida, i.resultado INTO v_rep, v_res
     FROM partner_internal.vagas_idem(p_clinic, p_chave, 'substituir',
-                                     concat_ws('|', p_link, lower(btrim(p_email)), encode(p_token_sha256, 'hex'))) i;
+                                     concat_ws('|', p_link, lower(btrim(p_email)), encode(p_token_sha256, 'hex'),
+                                               p_historico, p_versao)) i;
   IF v_rep THEN RETURN v_res; END IF;
   IF NOT partner_internal.vagas_elegivel(p_clinic) THEN
     RAISE EXCEPTION 'vaga: clínica sem plano pago elegível' USING ERRCODE = 'QS002';
   END IF;
-  SELECT l.kind, l.status INTO v_kind, v_status FROM public.clinic_partner_links l
+  SELECT l.kind, l.status, l.version INTO v_kind, v_status, v_versao FROM public.clinic_partner_links l
    WHERE l.id = p_link AND l.clinic_id = p_clinic FOR UPDATE;
   IF v_status IS NULL OR v_status NOT IN ('ativo', 'suspenso') THEN
     RAISE EXCEPTION 'vaga: só substitui vínculo ativo ou suspenso' USING ERRCODE = 'QS004';
   END IF;
+  IF p_versao IS DISTINCT FROM v_versao THEN
+    RAISE EXCEPTION 'vaga: o vínculo mudou desde a confirmação' USING ERRCODE = 'QS008';
+  END IF;
   UPDATE public.clinic_partner_links
      SET status = 'revogado', encerrado_em = now(), encerrado_motivo = 'substituicao'
    WHERE id = p_link;
-  v_id := partner_internal.vagas_insere_convite(p_clinic, v_kind, p_email, p_token_sha256, p_ator, p_link);
+  v_id := partner_internal.vagas_insere_convite(p_clinic, v_kind, p_email, p_token_sha256, p_ator, p_link,
+                                                partner_internal.vagas_inicio_acesso(p_clinic, p_historico));
   PERFORM partner_internal.vagas_idem_fecha(p_clinic, p_chave, v_id);
   RETURN v_id;
+END $$;
+--> statement-breakpoint
+-- Reenvio (V2): link novo para o mesmo convite. O anterior morre aqui; o prazo não muda.
+CREATE FUNCTION public.parceiro_convite_reenviar(p_clinic uuid, p_link uuid, p_token_sha256 bytea,
+                                                 p_ator uuid, p_chave uuid) RETURNS uuid
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v_rep boolean; v_res uuid; v_status text; v_expira timestamptz;
+BEGIN
+  PERFORM partner_internal.vagas_exige_gestor(p_clinic, p_ator);
+  SELECT i.repetida, i.resultado INTO v_rep, v_res
+    FROM partner_internal.vagas_idem(p_clinic, p_chave, 'reenviar',
+                                     concat_ws('|', p_link, encode(p_token_sha256, 'hex'))) i;
+  IF v_rep THEN RETURN v_res; END IF;
+  IF NOT partner_internal.vagas_elegivel(p_clinic) THEN
+    RAISE EXCEPTION 'vaga: clínica sem plano pago elegível' USING ERRCODE = 'QS002';
+  END IF;
+  SELECT l.status, l.convite_expira_em INTO v_status, v_expira FROM public.clinic_partner_links l
+   WHERE l.id = p_link AND l.clinic_id = p_clinic FOR UPDATE;
+  IF v_status IS NULL OR v_status <> 'convidado' OR v_expira <= now() THEN
+    RAISE EXCEPTION 'vaga: só reenvia convite aberto' USING ERRCODE = 'QS004';
+  END IF;
+  BEGIN
+    UPDATE public.clinic_partner_links SET convite_token_sha256 = p_token_sha256 WHERE id = p_link;
+  EXCEPTION WHEN unique_violation THEN
+    RAISE EXCEPTION 'vaga: token de convite repetido' USING ERRCODE = 'QS005';
+  END;
+  PERFORM partner_internal.vagas_idem_fecha(p_clinic, p_chave, p_link);
+  RETURN p_link;
 END $$;
 --> statement-breakpoint
 -- ── Aceite (T-PAR-02) ───────────────────────────────────────────────────────
@@ -440,7 +502,7 @@ END $$;
 -- Leitura para a tela: sempre 2 linhas. Convite cancelado volta a "disponivel".
 CREATE FUNCTION public.parceiro_vagas(p_clinic uuid)
   RETURNS TABLE (kind text, estado text, link_id uuid, convidado_email text, convite_expira_em timestamptz,
-                 elegivel boolean)
+                 elegivel boolean, acesso_desde date, versao integer)
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT k.kind,
          CASE WHEN u.id IS NULL OR u.status = 'cancelado' THEN 'disponivel'
@@ -448,7 +510,8 @@ CREATE FUNCTION public.parceiro_vagas(p_clinic uuid)
               WHEN u.status = 'convidado' THEN 'convite_pendente'
               WHEN u.status = 'expirado' THEN 'convite_expirado'
               ELSE u.status END,
-         u.id, u.convidado_email, u.convite_expira_em, partner_internal.vagas_elegivel(p_clinic)
+         u.id, u.convidado_email, u.convite_expira_em, partner_internal.vagas_elegivel(p_clinic),
+         u.acesso_desde, u.version
     FROM (VALUES ('contabil'), ('marketing')) k(kind)
     LEFT JOIN LATERAL (SELECT l.* FROM public.clinic_partner_links l
                         WHERE l.clinic_id = p_clinic AND l.kind = k.kind
@@ -488,10 +551,11 @@ CREATE POLICY partner_links_tenant_read ON public.clinic_partner_links FOR SELEC
   USING (clinic_id::text = (select current_setting('app.current_clinic', true)));
 --> statement-breakpoint
 GRANT SELECT (id, clinic_id, kind, status, convidado_email, convite_expira_em, aceito_em, encerrado_em,
-              encerrado_motivo, substitui_link_id, capabilities, created_at)
+              encerrado_motivo, substitui_link_id, capabilities, created_at, acesso_desde)
   ON public.clinic_partner_links TO authenticated;
 --> statement-breakpoint
-GRANT SELECT, INSERT, UPDATE (status, user_id, aceito_em, encerrado_em, encerrado_motivo, version, updated_at)
+GRANT SELECT, INSERT, UPDATE (status, user_id, aceito_em, encerrado_em, encerrado_motivo, version, updated_at,
+                              convite_token_sha256)
   ON public.clinic_partner_links TO qoro_seats_owner;
 GRANT SELECT, INSERT, UPDATE (resultado) ON partner_internal.seat_ops TO qoro_seats_owner;
 --> statement-breakpoint
@@ -517,19 +581,22 @@ ON CONFLICT DO NOTHING;
 
 -- ── Execução, fixada antes da troca de dono ─────────────────────────────────
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA partner_internal FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.parceiro_convite_criar(uuid, text, text, bytea, uuid, uuid)
+REVOKE ALL ON FUNCTION public.parceiro_convite_criar(uuid, text, text, bytea, uuid, uuid, text)
   FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.parceiro_vaga_mudar(uuid, uuid, text, text, uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.parceiro_vaga_substituir(uuid, uuid, text, bytea, uuid, uuid)
+REVOKE ALL ON FUNCTION public.parceiro_vaga_substituir(uuid, uuid, text, bytea, uuid, uuid, text, integer)
   FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.parceiro_vagas(uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.parceiro_convite_reenviar(uuid, uuid, bytea, uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.parceiro_convite_aceitar(bytea, uuid) FROM PUBLIC, anon, authenticated, service_role;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.parceiro_convite_criar(uuid, text, text, bytea, uuid, uuid),
+GRANT EXECUTE ON FUNCTION public.parceiro_convite_criar(uuid, text, text, bytea, uuid, uuid, text),
                           public.parceiro_vaga_mudar(uuid, uuid, text, text, uuid, uuid),
-                          public.parceiro_vaga_substituir(uuid, uuid, text, bytea, uuid, uuid),
-                          public.parceiro_vagas(uuid) TO authenticated;
+                          public.parceiro_vaga_substituir(uuid, uuid, text, bytea, uuid, uuid, text, integer),
+                          public.parceiro_vagas(uuid),
+                          public.parceiro_convite_reenviar(uuid, uuid, bytea, uuid, uuid) TO authenticated;
 --> statement-breakpoint
 -- O CHECK da categoria e as auxiliares rodam como o dono das funções.
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA partner_internal TO qoro_seats_owner;
@@ -549,7 +616,7 @@ BEGIN
   FOR f IN SELECT p.oid::regprocedure AS sig FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
             WHERE (n.nspname = 'partner_internal' AND p.proname NOT IN
                     ('vagas_exige_gestor', 'vagas_elegivel', 'vagas_audita', 'vagas_trava_trial',
-                     'vagas_checa_identidade'))
+                     'vagas_checa_identidade', 'vagas_inicio_acesso'))
                OR (n.nspname = 'public' AND p.proname LIKE 'parceiro\_%') LOOP
     EXECUTE format('ALTER FUNCTION %s OWNER TO qoro_seats_owner', f.sig);
   END LOOP;
@@ -571,7 +638,7 @@ DO $$
 BEGIN
   IF (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname = 'public' AND p.proname LIKE 'parceiro\_%'
-         AND p.prosecdef AND p.proowner = 'qoro_seats_owner'::regrole) <> 5 THEN
+         AND p.prosecdef AND p.proowner = 'qoro_seats_owner'::regrole) <> 6 THEN
     RAISE EXCEPTION '0177: funções de vaga sem o dono qoro_seats_owner.' USING ERRCODE = '42501';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace,

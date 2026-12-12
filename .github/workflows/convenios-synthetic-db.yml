@@ -42,8 +42,6 @@ on:
       - 'scripts/security/audit-*-db.ts'
       - 'scripts/security/auth-password-history-db.ts'
       - 'scripts/security/user-identity-documents-db.ts'
-      - 'scripts/security/partner-*-db.ts'
-      - 'src/contexts/identity/internal/partner-seats.ts'
       - 'scripts/security/login-attempts-retention-db.ts'
       - 'scripts/security/migration-final-order-db.ts'
       - 'src/contexts/ai-agent/**'
@@ -308,9 +306,3 @@ jobs:
         run: |
           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55653 NODE_OPTIONS=--conditions=react-server \
             pnpm exec tsx scripts/security/migrate-session-limits-db.ts
-
-      - name: "T-ORI-03 (0177) — vagas de contador e agência: flags fechadas, 1 por categoria, concorrência, estados, trial, isolamento e privilégio"
-        if: ${{ !cancelled() }}
-        run: |
-          SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55655 NODE_OPTIONS=--conditions=react-server \
-            pnpm exec tsx scripts/security/partner-seats-db.ts

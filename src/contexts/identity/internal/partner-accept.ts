@@ -6,7 +6,8 @@
  * prazo, elegibilidade e "equipe OU parceiro" em `parceiro_convite_aceitar`.
  *
  * Conta nova é criada pelo servidor sem confirmação e sem senha; a posse do e-mail é provada por um
- * código de uso único. Nenhuma conta é apagada, e o código nunca volta para o navegador.
+ * código de uso único. Este fluxo não apaga conta (a limpeza das órfãs é do `partner-reconcile`), e
+ * o código nunca volta para o navegador.
  *
  * O passo é sempre recalculado no servidor: a tela não decide em que etapa está.
  */
@@ -40,7 +41,6 @@ import { PARTNER_FLAG } from './partner-seats';
 export type PartnerInviteStep =
   | 'closed'
   | 'invalid'
-  | 'expired'
   | 'unavailable'
   | 'staff'
   | 'wrong_account'
@@ -55,6 +55,8 @@ export type PartnerInviteStep =
 
 export interface PartnerInviteState {
   step: PartnerInviteStep;
+  /** Presente só quando a ação recusou o pedido antes de consultar o convite. */
+  ok?: false;
   invite?: { clinicName: string; kind: PartnerKind; emailMasked: string };
 }
 
@@ -64,6 +66,7 @@ const FAILED = 'Não foi possível concluir agora. Tente novamente em instantes.
 const CHANGED = 'Este convite mudou de situação. Confira a tela e tente de novo.';
 
 export interface PartnerInviteRow {
+  id: string;
   status: string;
   kind: PartnerKind;
   email: string;
@@ -80,7 +83,7 @@ export function inviteTokenHashHex(token: string): string {
 /** dbAdmin: quem abre o link ainda não é ninguém na clínica; a chave é o hash do próprio token. */
 export async function readInviteRow(tokenHashHex: string): Promise<PartnerInviteRow | null> {
   const rows = (await dbAdmin.execute(sql`
-    SELECT l.status, l.kind, l.convidado_email AS email, l.convite_expira_em <= now() AS expired,
+    SELECT l.id::text AS id, l.status, l.kind, l.convidado_email AS email, l.convite_expira_em <= now() AS expired,
            l.user_id::text AS "userId", c.nome AS "clinicName",
            partner_internal.vagas_elegivel(l.clinic_id) AS eligible
       FROM public.clinic_partner_links l
@@ -124,6 +127,52 @@ function maskEmail(email: string): string {
   return at < 1 ? '***' : `${email[0]}***${email.slice(at)}`;
 }
 
+/**
+ * Conta que o convite não criou, nunca confirmada, sem login, vínculo nem identidade além do e-mail (S2-06).
+ * Só vale com dados positivos do Auth: id e e-mail iguais ao esperado e uma lista de identidades PRESENTE, não
+ * vazia e só de e-mail. Dado ausente ou incompleto conserva a conta (nunca é tratado como "sem nada").
+ */
+async function isForeignUnusedAccount(
+  user: User,
+  inviteId: string,
+  expected: { id: string; email: string },
+): Promise<boolean> {
+  if (user.id !== expected.id || user.email?.toLowerCase() !== expected.email.toLowerCase()) {
+    return false;
+  }
+  if (user.email_confirmed_at || user.confirmed_at || user.last_sign_in_at) return false;
+  const marker: unknown = user.app_metadata?.[PARTNER_METADATA_KEY];
+  if (typeof marker === 'object' && marker !== null && Reflect.get(marker, 'invite') === inviteId) {
+    return false;
+  }
+  const identities = user.identities;
+  if (!Array.isArray(identities) || identities.length === 0) return false;
+  if (identities.some((identity) => identity.provider !== 'email')) return false;
+  if (Array.isArray(user.factors) && user.factors.length > 0) return false;
+  const links = (await dbAdmin.execute(sql`
+    SELECT 1 FROM public.clinic_partner_links WHERE user_id = ${user.id}::uuid LIMIT 1`)) as unknown as unknown[];
+  return links.length === 0;
+}
+
+/**
+ * Leitura atual do Auth imediatamente antes de apagar: a busca por e-mail pode trazer só um resumo antigo.
+ * Se a leitura falhar ou o perfil/vínculo aparecer nesse intervalo, a conta fica como está.
+ */
+async function eligibleForRecreation(
+  admin: SupabaseClient['auth']['admin'],
+  listed: User,
+  inviteId: string,
+): Promise<'eligible' | 'keep' | 'unavailable' | 'staff'> {
+  const current = await admin.getUserById(listed.id);
+  if (current.error || !current.data.user) return 'unavailable';
+  if (await readAuthoritativeProfile(listed.id)) return 'staff';
+  const eligible = await isForeignUnusedAccount(current.data.user, inviteId, {
+    id: listed.id,
+    email: listed.email ?? '',
+  });
+  return eligible ? 'eligible' : 'keep';
+}
+
 function passwordPending(user: User): boolean {
   const marker: unknown = user.app_metadata?.[PARTNER_METADATA_KEY];
   return (
@@ -131,9 +180,15 @@ function passwordPending(user: User): boolean {
   );
 }
 
-async function markPartner(userId: string, password: 'pending' | 'set'): Promise<boolean> {
-  const { error } = await createAdminClient().auth.admin.updateUserById(userId, {
-    app_metadata: { [PARTNER_METADATA_KEY]: { password } },
+/** Troca a situação da senha sem perder a marca de origem, que só o `createUser` grava (N-16). */
+async function markPartner(user: User, password: 'pending' | 'set'): Promise<boolean> {
+  const marker: unknown = user.app_metadata?.[PARTNER_METADATA_KEY];
+  const invite: unknown =
+    typeof marker === 'object' && marker !== null ? Reflect.get(marker, 'invite') : undefined;
+  const { error } = await createAdminClient().auth.admin.updateUserById(user.id, {
+    app_metadata: {
+      [PARTNER_METADATA_KEY]: { password, ...(typeof invite === 'string' ? { invite } : {}) },
+    },
   });
   return !error;
 }
@@ -184,7 +239,10 @@ async function resolve(
   }
   const tokenHashHex = inviteTokenHashHex(token);
   const row = await readInviteRow(tokenHashHex);
-  if (!row) return { state: { step: 'invalid' } };
+  // Vencido responde igual a link inexistente: quem tem o link não aprende que o convite existiu.
+  if (!row || row.status === 'expirado' || (row.status === 'convidado' && row.expired)) {
+    return { state: { step: 'invalid' } };
+  }
 
   const invite = { clinicName: row.clinicName, kind: row.kind, emailMasked: maskEmail(row.email) };
   const supabase = await createServerClient({ cookieWrites });
@@ -196,9 +254,6 @@ async function resolve(
     // A marca é gravada depois do aceite: se faltou, o último passo é repetido.
     if (isPartnerAccount(user)) return at('accepted');
     return at(await sessionStep(supabase, user, row));
-  }
-  if (row.status === 'expirado' || (row.status === 'convidado' && row.expired)) {
-    return at('expired');
   }
   if (row.status !== 'convidado') return { state: { step: 'invalid' } };
   if (!row.eligible) return at('unavailable');
@@ -226,21 +281,40 @@ export async function sendPartnerCode(token: unknown): Promise<PartnerAcceptResu
     const admin = createAdminClient();
     const account = await findAdminUserByEmail(row.email);
     if (account.kind === 'unavailable') return failure(FAILED);
-    let userId: string;
-    if (account.kind === 'missing') {
+    const createAccount = async (): Promise<string | null> => {
       const created = await admin.auth.admin.createUser({
         email: row.email,
         email_confirm: false,
-        app_metadata: { [PARTNER_METADATA_KEY]: { password: 'pending' } },
+        app_metadata: { [PARTNER_METADATA_KEY]: { password: 'pending', invite: row.id } },
       });
-      if (created.error || !created.data.user) return failure(FAILED);
-      userId = created.data.user.id;
+      return created.error || !created.data.user ? null : created.data.user.id;
+    };
+    let userId: string;
+    if (account.kind === 'missing') {
+      const createdId = await createAccount();
+      if (!createdId) return failure(FAILED);
+      userId = createdId;
     } else {
       userId = account.user.id;
       if (await readAuthoritativeProfile(userId)) return failure(CHANGED);
-      // P-28: a prova de recovery apaga a senha de conta não confirmada (alguém pode tê-la criado
-      // com o e-mail alheio). Marcar antes obriga quem provou o e-mail a escolher a própria.
-      if (!account.user.email_confirmed_at && !(await markPartner(userId, 'pending'))) {
+      const verdict = await eligibleForRecreation(admin.auth.admin, account.user, row.id);
+      if (verdict === 'staff') return failure(CHANGED);
+      if (verdict === 'unavailable') return failure(FAILED);
+      if (verdict === 'eligible') {
+        // S2-06 (N-15): conta não confirmada que este convite não criou, sem perfil, vínculo, login nem
+        // outra identidade (dados positivos lidos agora): quem a criou pode ter definido a senha com o
+        // e-mail alheio. Apaga e recria.
+        const removed = await admin.auth.admin.deleteUser(userId);
+        if (removed.error) return failure(FAILED);
+        const createdId = await createAccount();
+        if (!createdId) return failure(FAILED);
+        userId = createdId;
+      } else if (
+        !account.user.email_confirmed_at &&
+        !(await markPartner(account.user, 'pending'))
+      ) {
+        // P-28: a prova de recovery apaga a senha de conta não confirmada. Marcar antes obriga quem
+        // provou o e-mail a escolher a própria (conta que o convite criou, ou que já tem uso).
         return failure(FAILED);
       }
     }
@@ -294,10 +368,16 @@ export async function setPartnerPassword(
     logger.warn('identity.partner_accept.password_failed', { code: error.code ?? 'unknown' });
     return failure('Não foi possível definir a senha. Escolha outra e tente de novo.');
   }
-  await supabase.auth.signOut({ scope: 'others' }).catch(() => {
-    /* não fatal: a senha já trocou e o convite ainda exige o segundo fator */
-  });
-  return (await markPartner(user.id, 'set')) ? { ok: true } : failure(FAILED);
+  // S2-06: sessão aberta antes da senha nova (inclusive de terceiro) tem de cair antes de seguir. Sem
+  // confirmação, a marca fica pendente e a nova tentativa repete (`same_password`).
+  try {
+    const others = await supabase.auth.signOut({ scope: 'others' });
+    if (others.error) throw others.error;
+  } catch (cause) {
+    logFailure('other_sessions_failed', cause);
+    return failure(FAILED);
+  }
+  return (await markPartner(user, 'set')) ? { ok: true } : failure(FAILED);
 }
 
 export type PartnerMfaEnrollment =
@@ -361,10 +441,12 @@ export async function confirmPartnerInvite(token: unknown): Promise<PartnerAccep
 
   const outcome = await acceptInviteLink(tokenHashHex, user.id);
   if (outcome !== 'accepted') return failure(CHANGED);
-  return (await markPartner(user.id, 'set')) ? { ok: true } : failure(FAILED);
+  return (await markPartner(user, 'set')) ? { ok: true } : failure(FAILED);
 }
 
 export interface PartnerAccess {
+  /** Id do vínculo: identifica a clínica escolhida na URL. */
+  id: string;
   clinicName: string;
   kind: PartnerKind;
   status: 'ativo' | 'suspenso';
@@ -374,7 +456,7 @@ export interface PartnerAccess {
 export async function listPartnerAccess(userId: string): Promise<PartnerAccess[]> {
   if ((await getPlatformSetting<unknown>(PARTNER_FLAG, false)) !== true) return [];
   return (await dbAdmin.execute(sql`
-    SELECT c.nome AS "clinicName", l.kind, l.status
+    SELECT l.id::text AS id, c.nome AS "clinicName", l.kind, l.status
       FROM public.clinic_partner_links l
       JOIN public.clinics c ON c.id = l.clinic_id
      WHERE l.user_id = ${userId}::uuid AND l.status IN ('ativo', 'suspenso')

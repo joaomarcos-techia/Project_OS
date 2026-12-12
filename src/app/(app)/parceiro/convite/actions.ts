@@ -23,7 +23,12 @@ import {
   type PartnerMfaEnrollment,
 } from '@/contexts/identity/internal/partner-accept';
 import { isPartnerInviteToken } from '@/lib/auth/partner-account';
-import { assertInviteAcceptAllowed, assertMfaAllowed, getClientIp } from '@/lib/auth/rate-limit';
+import {
+  assertInviteAcceptAllowed,
+  assertMfaAllowed,
+  getClientIp,
+  ipRateLimitKey,
+} from '@/lib/auth/rate-limit';
 import { clearSupabaseSessionSelector, createServerClient } from '@/lib/auth/supabase-server';
 
 const RATE_LIMITED = 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
@@ -56,6 +61,11 @@ async function allowedForCode(token: unknown): Promise<boolean> {
 const limited = { ok: false as const, error: RATE_LIMITED };
 
 export async function readPartnerInviteAction(token: string): Promise<PartnerInviteState> {
+  // Balde próprio: abrir e recarregar a tela não gasta as tentativas de código e senha.
+  const bucket = `parceiro-ler-${ipRateLimitKey(getClientIp(await headers()))}`;
+  if (!(await assertInviteAcceptAllowed(bucket)).ok) return { step: 'error', ok: false };
+  // Sem convite no formato certo não há o que ler: recusa explícita, sem consultar nada.
+  if (!isPartnerInviteToken(token)) return { step: 'invalid', ok: false };
   return readPartnerInvite(token);
 }
 
@@ -91,6 +101,8 @@ export async function verifyPartnerMfaAction(
   code: string,
   factorId?: string,
 ): Promise<PartnerAcceptResult> {
+  // O IP é contado antes de qualquer consulta; o limite por usuário só existe depois dela.
+  if (!(await allowedByIp())) return limited;
   const userId = await partnerMfaUserId(token);
   if (userId && !(await assertMfaAllowed(userId, getClientIp(await headers()))).ok) {
     return limited;
@@ -105,6 +117,11 @@ export async function acceptPartnerInviteAction(token: string): Promise<PartnerA
 /** Sai só da sessão deste navegador, para entrar como o e-mail convidado. */
 export async function leavePartnerSessionAction(): Promise<PartnerAcceptResult> {
   const supabase = await createServerClient({ cookieWrites: 'required' });
+  // Sem conta aberta não há o que encerrar: recusa explícita para chamada anônima.
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) {
+    return { ok: false, error: 'Não há conta aberta neste navegador. Atualize a página.' };
+  }
   const { error } = await supabase.auth.signOut({ scope: 'local' });
   if (error) return { ok: false, error: 'Não foi possível sair desta conta. Tente de novo.' };
   await clearSupabaseSessionSelector();

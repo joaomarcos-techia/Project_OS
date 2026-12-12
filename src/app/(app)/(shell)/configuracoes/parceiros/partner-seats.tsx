@@ -29,10 +29,13 @@ export type PartnerSeat = {
   convidado_email: string | null;
   convite_expira_em: string | null;
   elegivel: boolean;
+  acesso_desde: string | null;
+  versao: number | null;
 };
 
 export type SeatAction =
   | 'convidar'
+  | 'reenviar'
   | 'cancelar'
   | 'suspender'
   | 'reativar'
@@ -49,7 +52,7 @@ const STATE: Record<
   { label: string; tone: 'gray' | 'blue' | 'amber' | 'green' | 'red'; actions: SeatAction[] }
 > = {
   disponivel: { label: 'Disponível', tone: 'gray', actions: ['convidar'] },
-  convite_pendente: { label: 'Convite pendente', tone: 'blue', actions: ['cancelar'] },
+  convite_pendente: { label: 'Convite pendente', tone: 'blue', actions: ['reenviar', 'cancelar'] },
   ativo: { label: 'Ativa', tone: 'green', actions: ['substituir', 'suspender', 'revogar'] },
   suspenso: { label: 'Suspensa', tone: 'amber', actions: ['reativar', 'substituir', 'revogar'] },
   revogado: { label: 'Revogada', tone: 'red', actions: ['convidar'] },
@@ -58,6 +61,7 @@ const STATE: Record<
 
 const ACTION_LABEL: Record<SeatAction, string> = {
   convidar: 'Convidar',
+  reenviar: 'Reenviar convite',
   cancelar: 'Cancelar convite',
   suspender: 'Suspender',
   reativar: 'Reativar',
@@ -68,8 +72,15 @@ const ACTION_LABEL: Record<SeatAction, string> = {
 /** Clínica não elegível: o vínculo continua registrado, mas o parceiro não acessa. */
 const BLOCKED = { label: 'Acesso bloqueado', tone: 'amber' } as const;
 
-/** Sem assinatura elegível não se convida nem reativa; retirar acesso continua possível. */
-const NEEDS_ELIGIBILITY: SeatAction[] = ['convidar', 'reativar', 'substituir'];
+/** Sem assinatura elegível não se convida, reenvia nem reativa; retirar acesso continua possível. */
+const NEEDS_ELIGIBILITY: SeatAction[] = ['convidar', 'reenviar', 'reativar', 'substituir'];
+
+/** `acesso_desde` é uma data civil (sem fuso): formata direto do texto. */
+export function accessSince(value: string): string {
+  if (value <= '1900-01-01') return 'Acesso a todo o histórico';
+  const [year, month, dayOfMonth] = value.split('-');
+  return `Acesso às informações desde ${dayOfMonth}/${month}/${year}`;
+}
 
 export function seatActions(
   seat: PartnerSeat,
@@ -129,6 +140,11 @@ export function PartnerSeats({
                   {occupied && seat.convidado_email ? (
                     <p className="text-(length:--fs-sm) break-all text-fg-muted">
                       {seat.convidado_email}
+                    </p>
+                  ) : null}
+                  {occupied && seat.acesso_desde ? (
+                    <p className="text-(length:--fs-xs) text-fg-muted">
+                      {accessSince(seat.acesso_desde)}.
                     </p>
                   ) : null}
                   {seat.estado === 'convite_pendente' && seat.convite_expira_em ? (

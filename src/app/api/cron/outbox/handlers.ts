@@ -56,6 +56,9 @@ import '@/contexts/health-insurance/internal/handlers/batch-send-requested';
 // P6.6: entrega dos avisos de autorização à clínica (e-mail a quem opera Convênios, só contagens).
 import './insurance-alerts-delivery-handler';
 
+// X-03 — convite de parceiro (criar, substituir, reenviar) → e-mail depois do commit.
+import '@/contexts/identity/internal/handlers/partner-invite-requested';
+
 // C11 — AI Agent: messaging.inbound.received → turno de conversa (saga
 // multi-fase, LLM fora de TX — ADR-022). Idempotente via eventId checkpoints.
 import '@/contexts/ai-agent/internal/handlers/inbound-received';

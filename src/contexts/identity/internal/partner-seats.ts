@@ -6,12 +6,12 @@
  * de equipe e a tradução das negativas. Quem chama confere `manage:partners` antes.
  *
  * Retirar acesso (cancelar, suspender, revogar) e listar NUNCA dependem de flag, assinatura ou
- * situação da clínica. Abrir acesso (convidar, substituir, reativar) exige `parceiros` e
+ * situação da clínica. Abrir acesso (convidar, reenviar, substituir, reativar) exige `parceiros` e
  * `parceiros_gestao` ligadas.
  *
- * O convite nasce `convidado`, vence em 7 dias e o e-mail sai DEPOIS do commit (T-PAR-02). Se o
- * e-mail falhar, a vaga continua reservada e repetir o mesmo pedido reenvia o mesmo link. O aceite
- * mora em `partner-accept`.
+ * O convite nasce `convidado` e vence em 7 dias. O pedido de e-mail entra no outbox na MESMA
+ * transação (X-03) e o envio acontece depois do commit: se falhar, a vaga continua reservada e a
+ * fila tenta de novo com o mesmo link e a mesma chave no provedor. O aceite mora em `partner-accept`.
  */
 import 'server-only';
 
@@ -23,13 +23,17 @@ import type { PartnerKind } from '@/lib/auth/partner-capabilities';
 import { hashForLookup, normalizeEmail } from '@/lib/crypto/encryption';
 import { dbAdmin } from '@/lib/db';
 import { withTenant } from '@/lib/db/tenant';
+import type { Tx } from '@/lib/db';
 import { sendTransactionalEmail } from '@/lib/email/resend';
 import { renderPartnerInviteEmail } from '@/lib/email/templates/partner-invite';
 import { createPartnerInviteUrl, resolveAuthLinkOrigin } from '@/lib/http/application-url';
 import { logger } from '@/lib/observability/logger';
+import { publishEvent } from '@/lib/outbox/publish';
 import { getPlatformSetting } from '@/lib/platform-settings';
 import { assertTrialPaidFeature } from '@/lib/trial-access';
 import { trialAccessErrorFrom } from '@/lib/trial-access/policy';
+
+import { IDENTITY_EVENTS } from '../events';
 
 export const PARTNER_FLAG = 'parceiros';
 export const PARTNER_MANAGEMENT_FLAG = 'parceiros_gestao';
@@ -47,7 +51,14 @@ export interface PartnerSeatRow {
   convidado_email: string | null;
   convite_expira_em: string | null;
   elegivel: boolean;
+  /** Início do histórico visível (aaaa-mm-dd); 1900-01-01 é todo o histórico. */
+  acesso_desde: string | null;
+  /** Versão do vínculo: a substituição só vale sobre o que a tela mostrou. */
+  versao: number | null;
 }
+
+/** DJ-21: as três escolhas do convite. O banco calcula a data. */
+export type PartnerHistory = 'mes_atual' | 'doze_meses' | 'tudo';
 
 /** Ação que só retira acesso, ou a que o devolve (`reativar`). */
 export type PartnerSeatChange = 'cancelar' | 'suspender' | 'reativar' | 'revogar';
@@ -62,13 +73,14 @@ interface PartnerCommand {
 const MESSAGES = {
   closed: 'Os convites de contador e agência ainda não estão disponíveis.',
   email: 'Não foi possível convidar este e-mail. Use outro endereço.',
-  delivery: 'A vaga foi reservada, mas o e-mail não saiu. Tente de novo para reenviar o convite.',
+  delivery: 'O e-mail do convite não saiu.',
   QS001: 'Esta vaga já está ocupada. Atualize a página para ver quem está nela.',
   QS002: 'Contador e agência exigem uma assinatura paga e em dia.',
   QS003: 'Você não tem permissão para gerir contador e agência.',
   QS004: 'Esta ação não vale mais para este acesso. Atualize a página.',
   QS005: 'Não foi possível criar o convite. Tente novamente.',
   QS006: 'Este pedido já foi usado com outros dados. Atualize a página e tente de novo.',
+  QS008: 'O acesso mudou desde que você abriu esta tela. Feche, confira e confirme de novo.',
 } as const;
 
 export class PartnerSeatError extends Error {
@@ -79,7 +91,7 @@ export class PartnerSeatError extends Error {
 }
 
 function isSqlStateOfSeats(value: unknown): value is Extract<keyof typeof MESSAGES, `QS${string}`> {
-  return typeof value === 'string' && /^QS00[1-6]$/.test(value);
+  return typeof value === 'string' && /^QS00[1-68]$/.test(value);
 }
 
 /** Só os SQLSTATE e constraints conhecidos viram mensagem; o resto sobe como falha. */
@@ -122,25 +134,65 @@ async function assertNotStaffEmail(email: string): Promise<void> {
   if (rows.length > 0) throw new PartnerSeatError('email');
 }
 
+/** Pedido de e-mail: a chave do comando basta para refazer o token na hora do envio. */
+export interface PartnerInviteRequest {
+  clinicId: string;
+  requestKey: string;
+}
+
+const requestOf = (command: PartnerCommand): PartnerInviteRequest => ({
+  clinicId: command.clinicId,
+  requestKey: command.idempotencyKey,
+});
+
 /** O mesmo pedido gera o mesmo token; o banco guarda só o SHA-256 dele. */
-async function inviteToken(command: PartnerCommand): Promise<{ token: string; sha256Hex: string }> {
-  const token = await hashForLookup(`partner-invite|${command.clinicId}|${command.idempotencyKey}`);
+async function inviteToken(
+  request: PartnerInviteRequest,
+): Promise<{ token: string; sha256Hex: string }> {
+  const token = await hashForLookup(`partner-invite|${request.clinicId}|${request.requestKey}`);
   return { token, sha256Hex: createHash('sha256').update(token, 'utf8').digest('hex') };
 }
 
-/** Só envia se o convite deste token ainda está aberto: pedido repetido depois não reabre nada. */
-async function deliverInvite(
-  command: PartnerCommand,
-  email: string,
-  invite: { token: string; sha256Hex: string },
-): Promise<void> {
+/** Na mesma transação da vaga: ou os dois ficam, ou nenhum. */
+function queueInviteEmail(tx: Tx, command: PartnerCommand): Promise<void> {
+  return publishEvent(tx, {
+    clinicId: command.clinicId,
+    eventType: IDENTITY_EVENTS.PARTNER_INVITE_REQUESTED,
+    payload: { requestKey: command.idempotencyKey },
+    idempotencyKey: command.idempotencyKey,
+  });
+}
+
+/**
+ * A fila já terminou este pedido? A tela só diz que enviou com `processed`: logo após uma falha o
+ * evento fica em espera e a nova tentativa não roda nada, o que não é o mesmo que ter saído.
+ */
+export async function isPartnerInviteSent(request: PartnerInviteRequest): Promise<boolean> {
+  const rows = await withTenant(request.clinicId, (tx) =>
+    tx.execute(sql`
+      SELECT 1 FROM public.outbox
+       WHERE clinic_id = ${request.clinicId}::uuid
+         AND event_type = ${IDENTITY_EVENTS.PARTNER_INVITE_REQUESTED}
+         AND idempotency_key = ${request.requestKey} AND status = 'processed'`),
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Consumo da fila. Só envia se o convite deste token ainda está aberto: convite cancelado,
+ * substituído, reenviado ou aceito nesse meio tempo não gera e-mail. Falha de envio sobe para a
+ * fila tentar de novo.
+ */
+export async function deliverPartnerInvite(request: PartnerInviteRequest): Promise<void> {
+  const invite = await inviteToken(request);
   const rows = (await dbAdmin.execute(sql`
-    SELECT c.nome, l.kind FROM public.clinic_partner_links l
+    SELECT c.nome, l.kind, l.convidado_email AS email FROM public.clinic_partner_links l
       JOIN public.clinics c ON c.id = l.clinic_id
      WHERE l.convite_token_sha256 = decode(${invite.sha256Hex}, 'hex')
-       AND l.clinic_id = ${command.clinicId}::uuid AND l.status = 'convidado'`)) as unknown as Array<{
+       AND l.clinic_id = ${request.clinicId}::uuid AND l.status = 'convidado'`)) as unknown as Array<{
     nome: string;
     kind: PartnerKind;
+    email: string;
   }>;
   const link = rows[0];
   if (!link) return;
@@ -152,14 +204,14 @@ async function deliverInvite(
       kind: link.kind,
     });
     await sendTransactionalEmail({
-      to: email,
+      to: link.email,
       ...message,
-      idempotencyKey: `partner-invite/${command.idempotencyKey}`,
+      idempotencyKey: `partner-invite/${request.requestKey}`,
     });
   } catch (error) {
     // Sem o destinatário e sem o link: só o tipo da falha.
     logger.error('identity.partner_invite.email_failed', {
-      clinicId: command.clinicId,
+      clinicId: request.clinicId,
       errorName: error instanceof Error ? error.name : 'unknown',
     });
     throw new PartnerSeatError('delivery');
@@ -174,7 +226,8 @@ export async function listPartnerSeats(
     clinicId,
     (tx) =>
       tx.execute(sql`
-        SELECT kind, estado, link_id::text AS link_id, convidado_email, convite_expira_em, elegivel
+        SELECT kind, estado, link_id::text AS link_id, convidado_email, convite_expira_em, elegivel,
+               acesso_desde::text AS acesso_desde, versao
           FROM public.parceiro_vagas(${clinicId}::uuid)`),
     actorUserId,
   )) as unknown as Array<
@@ -189,42 +242,68 @@ export async function listPartnerSeats(
 }
 
 export async function invitePartner(
-  command: PartnerCommand & { kind: PartnerKind; email: string },
+  command: PartnerCommand & { kind: PartnerKind; email: string; history: PartnerHistory },
 ): Promise<void> {
   await assertOpensAccess(command.clinicId);
   const email = normalizeEmail(command.email);
   await assertNotStaffEmail(email);
-  const invite = await inviteToken(command);
+  const invite = await inviteToken(requestOf(command));
   await withTenant(
     command.clinicId,
-    (tx) =>
-      tx.execute(sql`
+    async (tx) => {
+      await tx.execute(sql`
         SELECT public.parceiro_convite_criar(${command.clinicId}::uuid, ${command.kind}, ${email},
           decode(${invite.sha256Hex}, 'hex'), ${command.actorUserId}::uuid,
-          ${command.idempotencyKey}::uuid)`),
+          ${command.idempotencyKey}::uuid, ${command.history})`);
+      await queueInviteEmail(tx, command);
+    },
     command.actorUserId,
   ).catch(translate);
-  await deliverInvite(command, email, invite);
 }
 
 /** Revoga o atual e reserva a vaga para o novo e-mail, na mesma transação do banco. */
 export async function replacePartner(
-  command: PartnerCommand & { linkId: string; email: string },
+  command: PartnerCommand & {
+    linkId: string;
+    email: string;
+    history: PartnerHistory;
+    version: number;
+  },
 ): Promise<void> {
   await assertOpensAccess(command.clinicId);
   const email = normalizeEmail(command.email);
   await assertNotStaffEmail(email);
-  const invite = await inviteToken(command);
+  const invite = await inviteToken(requestOf(command));
   await withTenant(
     command.clinicId,
-    (tx) =>
-      tx.execute(sql`
+    async (tx) => {
+      await tx.execute(sql`
         SELECT public.parceiro_vaga_substituir(${command.clinicId}::uuid, ${command.linkId}::uuid,
           ${email}, decode(${invite.sha256Hex}, 'hex'), ${command.actorUserId}::uuid,
-          ${command.idempotencyKey}::uuid)`),
+          ${command.idempotencyKey}::uuid, ${command.history}, ${command.version}::integer)`);
+      await queueInviteEmail(tx, command);
+    },
     command.actorUserId,
   ).catch(translate);
-  await deliverInvite(command, email, invite);
+}
+
+/** Link novo para o mesmo convite: o anterior deixa de valer e o prazo não muda. */
+export async function resendPartnerInvite(
+  command: PartnerCommand & { linkId: string },
+): Promise<void> {
+  await assertOpensAccess(command.clinicId);
+  const invite = await inviteToken(requestOf(command));
+  await withTenant(
+    command.clinicId,
+    async (tx) => {
+      await tx.execute(sql`
+        SELECT public.parceiro_convite_reenviar(${command.clinicId}::uuid, ${command.linkId}::uuid,
+          decode(${invite.sha256Hex}, 'hex'), ${command.actorUserId}::uuid,
+          ${command.idempotencyKey}::uuid)`);
+      await queueInviteEmail(tx, command);
+    },
+    command.actorUserId,
+  ).catch(translate);
 }
 
 export async function changePartnerSeat(

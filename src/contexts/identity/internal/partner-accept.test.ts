@@ -15,6 +15,10 @@ interface FakeUser {
   id: string;
   email: string;
   email_confirmed_at?: string | undefined;
+  last_sign_in_at?: string | undefined;
+  identities?: Array<{ provider: string }> | undefined;
+  confirmed_at?: string | undefined;
+  factors?: Array<{ id: string }> | undefined;
   app_metadata: Record<string, unknown>;
 }
 
@@ -74,6 +78,7 @@ import {
 const world = {
   open: true as boolean,
   link: {
+    id: 'convite-1',
     status: 'convidado',
     kind: 'contabil',
     email: EMAIL,
@@ -88,6 +93,7 @@ const world = {
   aal: 'aal1',
   factorVerified: false,
   staff: false,
+  hasLink: false,
 };
 
 const admin = {
@@ -95,6 +101,7 @@ const admin = {
   updateUserById: vi.fn(),
   generateLink: vi.fn(),
   deleteUser: vi.fn(),
+  getUserById: vi.fn(),
 };
 
 const dialect = new PgDialect();
@@ -107,6 +114,7 @@ function account(overrides: Partial<FakeUser> = {}): FakeUser {
     id: '22222222-2222-4222-8222-222222222222',
     email: EMAIL,
     email_confirmed_at: '2026-12-01T00:00:00Z',
+    identities: [{ provider: 'email' }],
     app_metadata: {},
     ...overrides,
   };
@@ -148,6 +156,7 @@ beforeEach(() => {
   world.aal = 'aal1';
   world.factorVerified = false;
   world.staff = false;
+  world.hasLink = false;
 
   m.getPlatformSetting.mockImplementation(async () => world.open);
   m.execute.mockImplementation(async (query: SQL) => {
@@ -157,6 +166,8 @@ beforeEach(() => {
       world.link.userId = world.user!.id;
       return [{ link_id: 'vinculo' }];
     }
+    if (text.includes('FROM public.clinic_partner_links WHERE user_id'))
+      return world.hasLink ? [{ achou: 1 }] : [];
     if (text.includes('convite_token_sha256 ='))
       return world.linkMissing ? [] : [{ ...world.link }];
     return [{ achou: 1 }];
@@ -170,6 +181,15 @@ beforeEach(() => {
     world.user = account({ email_confirmed_at: undefined, app_metadata: input.app_metadata });
     return { data: { user: world.user }, error: null };
   });
+  admin.deleteUser.mockImplementation(async () => {
+    world.user = null;
+    return { error: null };
+  });
+  admin.getUserById.mockImplementation(async () =>
+    world.user
+      ? { data: { user: structuredClone(world.user) }, error: null }
+      : { data: { user: null }, error: { code: 'user_not_found' } },
+  );
   admin.updateUserById.mockImplementation(
     async (_id: string, input: { app_metadata: Record<string, unknown> }) => {
       Object.assign(world.user!.app_metadata, input.app_metadata);
@@ -210,7 +230,7 @@ describe('conta nova: do link ao vínculo ativo', () => {
     expect(admin.createUser).toHaveBeenCalledWith({
       email: EMAIL,
       email_confirm: false,
-      app_metadata: { qoro_partner: { password: 'pending' } },
+      app_metadata: { qoro_partner: { password: 'pending', invite: 'convite-1' } },
     });
     const mail = m.sendTransactionalEmail.mock.calls[0]![0];
     expect(mail.to).toBe(EMAIL);
@@ -263,17 +283,121 @@ describe('contas que já existem', () => {
     expect(admin.createUser).not.toHaveBeenCalled();
   });
 
-  it('não confirmada: marca senha pendente ANTES de gerar o código (P-28)', async () => {
-    world.user = account({ email_confirmed_at: undefined });
+  it('não confirmada, de terceiro, sem perfil, vínculo, login nem outra identidade: apagada e recriada (S2-06)', async () => {
+    world.user = account({
+      email_confirmed_at: undefined,
+      identities: [{ provider: 'email' }],
+      app_metadata: {},
+    });
+    const terceiro = world.user.id;
+
     expect(await sendPartnerCode(TOKEN)).toEqual({ ok: true });
-    expect(admin.updateUserById.mock.invocationCallOrder[0]!).toBeLessThan(
+    expect(admin.deleteUser).toHaveBeenCalledWith(terceiro);
+    expect(admin.createUser).toHaveBeenCalledWith({
+      email: EMAIL,
+      email_confirm: false,
+      app_metadata: { qoro_partner: { password: 'pending', invite: 'convite-1' } },
+    });
+    expect(admin.deleteUser.mock.invocationCallOrder[0]!).toBeLessThan(
+      admin.createUser.mock.invocationCallOrder[0]!,
+    );
+    expect(admin.createUser.mock.invocationCallOrder[0]!).toBeLessThan(
       admin.generateLink.mock.invocationCallOrder[0]!,
     );
-    expect(world.user.app_metadata).toEqual({ qoro_partner: { password: 'pending' } });
+    expect(m.sendTransactionalEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('apagar a conta de terceiro falha: nada é recriado nem enviado', async () => {
+    world.user = account({ email_confirmed_at: undefined });
+    admin.deleteUser.mockResolvedValueOnce({ error: { code: 'x' } });
+
+    expect(await sendPartnerCode(TOKEN)).toMatchObject({ ok: false });
+    expect(admin.createUser).not.toHaveBeenCalled();
+    expect(m.sendTransactionalEmail).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['sem lista de identidades', () => (world.user!.identities = undefined)],
+    ['com lista de identidades vazia', () => (world.user!.identities = [])],
+    ['com fator MFA cadastrado', () => (world.user!.factors = [{ id: 'f1' }])],
+    ['com confirmed_at preenchido', () => (world.user!.confirmed_at = '2026-12-01T00:00:00Z')],
+  ])(
+    'dados do Auth incompletos ou de uso (%s): a conta é conservada, nunca apagada (S2-06)',
+    async (_what, change) => {
+      world.user = account({ email_confirmed_at: undefined });
+      change();
+      expect(await sendPartnerCode(TOKEN)).toEqual({ ok: true });
+      expect(admin.deleteUser).not.toHaveBeenCalled();
+      expect(admin.createUser).not.toHaveBeenCalled();
+      expect(world.user!.app_metadata).toEqual({ qoro_partner: { password: 'pending' } });
+    },
+  );
+
+  it('a leitura atual do Auth mostra uso depois da busca por e-mail: conserva a conta', async () => {
+    world.user = account({ email_confirmed_at: undefined });
+    admin.getUserById.mockResolvedValueOnce({
+      data: { user: { ...world.user, last_sign_in_at: '2026-12-11T10:00:00Z' } },
+      error: null,
+    });
+
+    expect(await sendPartnerCode(TOKEN)).toEqual({ ok: true });
+    expect(admin.deleteUser).not.toHaveBeenCalled();
+    expect(admin.createUser).not.toHaveBeenCalled();
+  });
+
+  it('sem conseguir ler a conta no Auth antes de apagar: nada é apagado, recriado nem enviado', async () => {
+    world.user = account({ email_confirmed_at: undefined });
+    admin.getUserById.mockResolvedValueOnce({ data: { user: null }, error: { code: 'x' } });
+
+    expect(await sendPartnerCode(TOKEN)).toMatchObject({ ok: false });
+    expect(admin.deleteUser).not.toHaveBeenCalled();
+    expect(admin.createUser).not.toHaveBeenCalled();
+    expect(m.sendTransactionalEmail).not.toHaveBeenCalled();
+  });
+
+  it('perfil aparece entre a busca e a exclusão: a conta fica e o convite mudou de situação', async () => {
+    world.user = account({ email_confirmed_at: undefined });
+    m.readAuthoritativeProfile.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'perfil' });
+
+    expect(await sendPartnerCode(TOKEN)).toMatchObject({ ok: false });
+    expect(admin.deleteUser).not.toHaveBeenCalled();
+    expect(admin.createUser).not.toHaveBeenCalled();
+    expect(m.sendTransactionalEmail).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['com vínculo', () => (world.hasLink = true)],
+    ['com login', () => (world.user!.last_sign_in_at = '2026-12-10T00:00:00Z')],
+    ['com outra identidade', () => (world.user!.identities = [{ provider: 'google' }])],
+  ])(
+    'não confirmada %s não é apagada: marca senha pendente ANTES de gerar o código (P-28)',
+    async (_what, change) => {
+      world.user = account({ email_confirmed_at: undefined });
+      change();
+      expect(await sendPartnerCode(TOKEN)).toEqual({ ok: true });
+      expect(admin.deleteUser).not.toHaveBeenCalled();
+      expect(admin.createUser).not.toHaveBeenCalled();
+      expect(admin.updateUserById.mock.invocationCallOrder[0]!).toBeLessThan(
+        admin.generateLink.mock.invocationCallOrder[0]!,
+      );
+      expect(world.user!.app_metadata).toEqual({ qoro_partner: { password: 'pending' } });
+    },
+  );
+
+  it('conta que este convite criou: o link reaberto retoma sem apagar (S2-07)', async () => {
+    world.user = account({
+      email_confirmed_at: undefined,
+      app_metadata: { qoro_partner: { password: 'pending', invite: 'convite-1' } },
+    });
+
+    expect(await sendPartnerCode(TOKEN)).toEqual({ ok: true });
+    expect(admin.deleteUser).not.toHaveBeenCalled();
+    expect(admin.createUser).not.toHaveBeenCalled();
   });
 
   it('sem conseguir marcar, não envia código', async () => {
     world.user = account({ email_confirmed_at: undefined });
+    world.hasLink = true;
     admin.updateUserById.mockResolvedValue({ error: { code: 'x' } });
     expect(await sendPartnerCode(TOKEN)).toMatchObject({ ok: false });
     expect(m.sendTransactionalEmail).not.toHaveBeenCalled();
@@ -286,6 +410,36 @@ describe('contas que já existem', () => {
       error: null,
     });
     expect(await confirmPartnerCode(TOKEN, CODE)).toMatchObject({ ok: false });
+  });
+
+  it('definir a senha preserva o convite que criou a conta', async () => {
+    world.user = account({
+      app_metadata: { qoro_partner: { password: 'pending', invite: 'convite-1' } },
+    });
+    world.signedIn = true;
+
+    expect(await setPartnerPassword(TOKEN, 'Senha#sintetica1')).toEqual({ ok: true });
+    expect(world.user.app_metadata).toEqual({
+      qoro_partner: { password: 'set', invite: 'convite-1' },
+    });
+  });
+
+  it.each([
+    ['devolve erro', async () => ({ error: { code: 'x' } })],
+    [
+      'é rejeitado',
+      async () => {
+        throw new Error('rede');
+      },
+    ],
+  ])('encerramento das outras sessões que %s não conclui a senha', async (_how, signOut) => {
+    world.user = account({ app_metadata: { qoro_partner: { password: 'pending' } } });
+    world.signedIn = true;
+    sessionClient.auth.signOut.mockImplementationOnce(signOut as never);
+
+    expect(await setPartnerPassword(TOKEN, 'Senha#sintetica1')).toMatchObject({ ok: false });
+    expect(admin.updateUserById).not.toHaveBeenCalled();
+    expect(await step()).toBe('password');
   });
 
   it('senha já gravada e marca perdida: a nova tentativa conclui', async () => {
@@ -324,10 +478,20 @@ describe('recusas', () => {
     }
   });
 
-  it('vencido e clínica sem plano: avisam e não deixam avançar', async () => {
+  it('vencido responde igual a link inexistente, sem dados e sem conta criada', async () => {
+    world.linkMissing = true;
+    const unknown = await readPartnerInvite(TOKEN);
+    world.linkMissing = false;
     world.link.expired = true;
-    expect(await step()).toBe('expired');
+    expect(await readPartnerInvite(TOKEN)).toEqual(unknown);
     world.link.expired = false;
+    world.link.status = 'expirado';
+    expect(await readPartnerInvite(TOKEN)).toEqual(unknown);
+    expect(await sendPartnerCode(TOKEN)).toMatchObject({ ok: false });
+    expect(admin.createUser).not.toHaveBeenCalled();
+  });
+
+  it('clínica sem plano: avisa e não deixa avançar', async () => {
     world.link.eligible = false;
     expect(await step()).toBe('unavailable');
     expect(await sendPartnerCode(TOKEN)).toMatchObject({ ok: false });

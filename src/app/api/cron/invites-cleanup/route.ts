@@ -7,6 +7,8 @@
  * pending/started como `expired`. A linha PERMANECE (status + timestamps alimentam
  * o funil), mas sem PII — minimização de dados.
  *
+ * O mesmo cron remove as contas órfãs criadas por convite de parceiro (partner-reconcile.ts).
+ *
  * Convites `completed` NÃO são tocados: viraram clínica (o dado vive no tenant +
  * auditoria). Idempotente: o filtro exige PII presente, então re-runs não reprocessam.
  *
@@ -15,9 +17,11 @@
  */
 import { sql } from 'drizzle-orm';
 
+import { reconcilePartnerAccounts } from '@/contexts/identity/internal/partner-reconcile';
 import { recordHeartbeat } from '@/lib/cron-heartbeat';
 import { dbAdmin } from '@/lib/db';
 import { withCron } from '@/lib/http/cron';
+import { captureBackgroundError } from '@/lib/observability/capture';
 import { metrics } from '@/lib/observability/metrics';
 
 export const runtime = 'nodejs';
@@ -54,8 +58,22 @@ export const GET = withCron(
       if (rows.length < BATCH) break;
     }
 
-    metrics.emit('invites_cleanup.run', { anonymized });
-    await recordHeartbeat('invites-cleanup', 'success', { anonymized });
-    return Response.json({ ok: true, anonymized }, { status: 200 });
+    const partnerAccounts = await reconcilePartnerAccounts();
+
+    metrics.emit('invites_cleanup.run', { anonymized, ...partnerAccounts });
+    // Falha na remoção de conta órfã não pode passar por sucesso: o cron responde erro, o heartbeat
+    // fica em `error` e o Sentry recebe o aviso (a conta segue elegível e entra no próximo run).
+    if (partnerAccounts.partnerAccountsFailed > 0) {
+      captureBackgroundError(
+        new Error('invites-cleanup: falha ao reconciliar contas de parceiro'),
+        {
+          flow: 'cron.invites-cleanup',
+        },
+      );
+      await recordHeartbeat('invites-cleanup', 'error', { anonymized, ...partnerAccounts });
+      return Response.json({ ok: false, anonymized, ...partnerAccounts }, { status: 500 });
+    }
+    await recordHeartbeat('invites-cleanup', 'success', { anonymized, ...partnerAccounts });
+    return Response.json({ ok: true, anonymized, ...partnerAccounts }, { status: 200 });
   },
 );

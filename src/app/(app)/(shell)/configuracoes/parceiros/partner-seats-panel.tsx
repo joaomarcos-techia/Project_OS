@@ -6,6 +6,7 @@ import { Alert } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { OptionCardGroup } from '@/components/ui/option-card-group';
 import { toast } from '@/components/ui/use-toast';
 import { uuidv4 } from '@/lib/ui/uuid';
 
@@ -13,9 +14,10 @@ import {
   changePartnerSeatAction,
   invitePartnerAction,
   replacePartnerAction,
+  resendPartnerInviteAction,
   type PartnerActionResult,
 } from './actions';
-import { PartnerSeats, type PartnerSeat, type SeatAction } from './partner-seats';
+import { accessSince, PartnerSeats, type PartnerSeat, type SeatAction } from './partner-seats';
 
 const DIALOG: Record<
   SeatAction,
@@ -30,11 +32,18 @@ const DIALOG: Record<
   },
   substituir: {
     title: 'Substituir este acesso?',
-    description:
-      'Quem ocupa a vaga perde o acesso agora, e um novo convite é registrado para o outro e-mail.',
+    description: 'Confira o que muda antes de confirmar.',
     confirm: 'Substituir',
     danger: true,
     done: 'Acesso substituído.',
+  },
+  reenviar: {
+    title: 'Reenviar o convite?',
+    description:
+      'Um novo link vai para o mesmo e-mail e o anterior deixa de valer. O prazo não muda.',
+    confirm: 'Reenviar',
+    danger: false,
+    done: 'Convite reenviado.',
   },
   cancelar: {
     title: 'Cancelar o convite?',
@@ -66,6 +75,15 @@ const DIALOG: Record<
   },
 };
 
+type History = 'mes_atual' | 'doze_meses' | 'tudo';
+
+/** DJ-21: o padrão é o mês atual mais os 12 anteriores. */
+const HISTORY: Array<{ value: History; label: string }> = [
+  { value: 'mes_atual', label: 'Só a partir do mês atual' },
+  { value: 'doze_meses', label: 'Mês atual e os 12 meses anteriores' },
+  { value: 'tudo', label: 'Todo o histórico' },
+];
+
 type Intent = { action: SeatAction; seat: PartnerSeat; idempotencyKey: string };
 
 export function PartnerSeatsPanel({
@@ -81,6 +99,7 @@ export function PartnerSeatsPanel({
 }) {
   const [intent, setIntent] = useState<Intent | null>(null);
   const [email, setEmail] = useState('');
+  const [history, setHistory] = useState<History>('doze_meses');
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const asksEmail = intent?.action === 'convidar' || intent?.action === 'substituir';
@@ -88,16 +107,21 @@ export function PartnerSeatsPanel({
   // A chave nasce com a intenção: repetir a confirmação depois de uma falha não repete o efeito.
   function open(action: SeatAction, seat: PartnerSeat) {
     setEmail('');
+    setHistory('doze_meses');
     setError(null);
     setIntent({ action, seat, idempotencyKey: uuidv4() });
   }
 
   function send({ action, seat, idempotencyKey }: Intent): Promise<PartnerActionResult> {
     if (action === 'convidar') {
-      return invitePartnerAction({ kind: seat.kind, email, idempotencyKey });
+      return invitePartnerAction({ kind: seat.kind, email, history, idempotencyKey });
     }
     const linkId = seat.link_id ?? '';
-    if (action === 'substituir') return replacePartnerAction({ linkId, email, idempotencyKey });
+    if (action === 'substituir') {
+      const version = seat.versao ?? 0;
+      return replacePartnerAction({ linkId, email, history, version, idempotencyKey });
+    }
+    if (action === 'reenviar') return resendPartnerInviteAction({ linkId, idempotencyKey });
     return changePartnerSeatAction({ linkId, change: action, idempotencyKey });
   }
 
@@ -148,6 +172,23 @@ export function PartnerSeatsPanel({
           loading={pending}
           onConfirm={confirm}
         >
+          {intent.action === 'substituir' ? (
+            <ul className="mb-3 list-disc pl-5 text-(length:--fs-sm) text-fg-muted">
+              <li>
+                <span className="break-all">{intent.seat.convidado_email}</span> perde o acesso
+                agora.
+                {intent.seat.acesso_desde
+                  ? ` Hoje: ${accessSince(intent.seat.acesso_desde).toLowerCase()}.`
+                  : ''}
+              </li>
+              <li>Quem entrar vê o histórico no período escolhido abaixo.</li>
+              <li>
+                Não há solicitações nem tarefas em aberto para transferir: essas ferramentas ainda
+                não estão disponíveis.
+              </li>
+              <li>O que já foi baixado não volta.</li>
+            </ul>
+          ) : null}
           {asksEmail ? (
             <Field label="E-mail" htmlFor="partner-email" required>
               <Input
@@ -166,6 +207,19 @@ export function PartnerSeatsPanel({
                 }}
               />
             </Field>
+          ) : null}
+          {asksEmail ? (
+            <div className="mt-3 flex flex-col gap-1.5">
+              <span className="text-(length:--fs-sm) font-medium">Informações a partir de</span>
+              <OptionCardGroup
+                name="partner-history"
+                aria-label="Informações a partir de"
+                value={history}
+                onValueChange={setHistory}
+                options={HISTORY}
+                disabled={pending}
+              />
+            </div>
           ) : null}
           {error ? <Alert variant="warning">{error}</Alert> : null}
         </ConfirmDialog>

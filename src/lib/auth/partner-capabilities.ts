@@ -15,13 +15,7 @@ export const PARTNER_CAPABILITIES = {
     'con:conferir',
     'con:repasses',
   ],
-  marketing: [
-    'mkt:painel',
-    'mkt:campanhas',
-    'mkt:promocoes',
-    'mkt:formularios',
-    'mkt:relatorios',
-  ],
+  marketing: ['mkt:painel', 'mkt:campanhas', 'mkt:promocoes', 'mkt:formularios', 'mkt:relatorios'],
 } as const;
 
 export type PartnerKind = keyof typeof PARTNER_CAPABILITIES;

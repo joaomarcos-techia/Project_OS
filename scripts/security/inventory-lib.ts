@@ -226,6 +226,40 @@ export function collectInventory(root: string): Inventory {
       guard: 'public-local-session-clear',
       call: 'supabase.auth.signOut',
     },
+    // T-PAR-02: aceite do convite de parceiro. Quem chega não tem clínica; a prova é o token do convite, relido no
+    // banco a cada passo (com a chave `partner_access` ligada), e depois a sessão do e-mail convidado.
+    'src/app/(app)/parceiro/convite/actions.ts#readPartnerInviteAction': {
+      guard: 'partner-invite-token',
+      call: 'readInviteRow',
+    },
+    'src/app/(app)/parceiro/convite/actions.ts#sendPartnerCodeAction': {
+      guard: 'partner-invite-token-and-rate-limit',
+      call: 'readInviteRow',
+    },
+    'src/app/(app)/parceiro/convite/actions.ts#confirmPartnerCodeAction': {
+      guard: 'partner-invite-token-and-rate-limit',
+      call: 'readInviteRow',
+    },
+    'src/app/(app)/parceiro/convite/actions.ts#setPartnerPasswordAction': {
+      guard: 'partner-invite-token-session-and-rate-limit',
+      call: 'readInviteRow',
+    },
+    'src/app/(app)/parceiro/convite/actions.ts#enrollPartnerMfaAction': {
+      guard: 'partner-invite-token-session-and-rate-limit',
+      call: 'readInviteRow',
+    },
+    'src/app/(app)/parceiro/convite/actions.ts#verifyPartnerMfaAction': {
+      guard: 'partner-invite-token-session-and-mfa-limit',
+      call: 'readInviteRow',
+    },
+    'src/app/(app)/parceiro/convite/actions.ts#acceptPartnerInviteAction': {
+      guard: 'partner-invite-token-session-aal2-and-rate-limit',
+      call: 'readInviteRow',
+    },
+    'src/app/(app)/parceiro/convite/actions.ts#leavePartnerSessionAction': {
+      guard: 'public-local-session-clear',
+      call: 'supabase.auth.signOut',
+    },
     // S2 (requisito 83): renova só o registro de atividade da PRÓPRIA sessão, depois da porta única (sessão
     // bloqueada continua bloqueada); não lê nem escreve dado de clínica.
     'src/app/(app)/_lib/session-activity-actions.ts#registerSessionActivityAction': {

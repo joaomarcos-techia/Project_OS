@@ -183,6 +183,9 @@ const ALLOWED_DB_VALUE_IMPORTS: Record<string, Set<string>> = {
     // T-PAR-02: aceite pré-tenant. Lê pelo hash do token ou pelo próprio user_id; a única escrita
     // é a função `parceiro_convite_aceitar`.
     'src/contexts/identity/internal/partner-accept.ts',
+    // N-16: cron diário, entre clínicas por natureza (parceiro não tem tenant). Lê só contas com a marca
+    // de origem de um convite; a única escrita é a trilha da clínica desse convite.
+    'src/contexts/identity/internal/partner-reconcile.ts',
     // Credencial profissional: `profiles` bloqueia UPDATE para authenticated (D31).
     // O comando estreito roda após o gate server-side, restringe id+clinic_id e audita.
     'src/contexts/identity/internal/professional-credential.ts',

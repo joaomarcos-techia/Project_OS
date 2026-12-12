@@ -1,0 +1,6 @@
+# Ensaios de banco de QA que não pertencem aos workflows de Convênios (esses ficam idênticos à main).
+# O gerador (gerar.ts) lê este arquivo junto com convenios-synthetic-db*.yml: uma linha por ensaio, no mesmo formato
+# da CI (variáveis na linha de comando e `pnpm exec tsx scripts/security/<nome>-db.ts` no fim).
+# Execução: a suíte de cobertura (vitest.coverage-db.config.ts) roda o teste gerado com o Postgres do runner.
+SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55655 NODE_OPTIONS=--conditions=react-server \
+  pnpm exec tsx scripts/security/partner-seats-db.ts

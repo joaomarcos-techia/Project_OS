@@ -395,6 +395,9 @@ const config = [
       // para criar a conta sem senha, gerar o código e marcar o parceiro; dbAdmin lê pelo hash do
       // token ou pelo próprio user_id e grava só por `parceiro_convite_aceitar`.
       'src/contexts/identity/internal/partner-accept.ts',
+      // N-16: o cron `invites-cleanup` remove a conta que o convite criou e ninguém usou. A varredura
+      // atravessa clínicas e usa a Admin API; só apaga com a marca de origem e audita na mesma tx.
+      'src/contexts/identity/internal/partner-reconcile.ts',
       // Credencial profissional: profiles não tem UPDATE para authenticated (D31).
       // A action já provou o ator; o comando fixa id+clinic_id, as colunas permitidas
       // e a auditoria na mesma tx. Irmão do lifecycle e do perfil da clínica.

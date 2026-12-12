@@ -1,7 +1,8 @@
 /**
- * Gera um teste do Vitest por harness de banco a partir dos DOIS workflows de provas (`convenios-synthetic-db*.yml`):
- * a fonte da lista é o que a CI já roda, com as variáveis da própria linha de comando (`PORT`, refs). Assim a
- * cobertura dos harnesses (`vitest.coverage-db.config.ts`) não diverge das provas.
+ * Gera um teste do Vitest por harness de banco a partir dos DOIS workflows de provas (`convenios-synthetic-db*.yml`)
+ * e de `ensaios-qa.txt` (ensaios de QA, como as vagas de parceiros): a fonte da lista é o que a CI já roda, com
+ * as variáveis da própria linha de comando (`PORT`, refs). Assim a cobertura dos harnesses
+ * (`vitest.coverage-db.config.ts`) não diverge das provas.
  *
  *   npx tsx scripts/security/db-coverage/gerar.ts           # escreve
  *   npx tsx scripts/security/db-coverage/gerar.ts --check   # falha se algum teste gerado estiver desatualizado
@@ -14,6 +15,8 @@ import { format, resolveConfig } from 'prettier';
 const WORKFLOWS = [
   '.github/workflows/convenios-synthetic-db.yml',
   '.github/workflows/convenios-synthetic-db-legacy.yml',
+  // Ensaios de QA fora dos workflows de Convênios (que permanecem idênticos à main).
+  'scripts/security/db-coverage/ensaios-qa.txt',
 ];
 const DIR = 'scripts/security/db-coverage';
 /** Variáveis do passo que não viram ambiente do teste: o binário do Postgres vem do job, e as condições do

@@ -1,13 +1,11 @@
 import type { Metadata } from 'next';
-import { redirect } from 'next/navigation';
+import Link from 'next/link';
 
 import { LoginFrame, LoginIntro, loginFrame } from '@/components/shared/login-frame';
 import { Button } from '@/components/ui/button';
-import { listPartnerAccess } from '@/contexts/identity/internal/partner-accept';
-import { getAal } from '@/lib/auth/mfa';
 import { PARTNER_KIND_LABEL } from '@/lib/auth/partner-account';
-import { createServerClient } from '@/lib/auth/supabase-server';
-import { readAuthoritativeProfile } from '@/lib/auth/tenant-context';
+
+import { accessLabel, requirePartnerAccess } from './_lib/access';
 
 export const metadata: Metadata = {
   title: 'Área do parceiro',
@@ -17,22 +15,11 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic';
 
 /**
- * Entrada de quem é contador ou agência (DT-24). Por enquanto só diz em quais clínicas o acesso
- * existe: nenhum dado de clínica é servido a parceiro antes da fronteira própria (01R-C).
+ * Entrada de quem é contador ou agência (DT-24): escolhe a clínica, que vai na URL. Nenhum dado de
+ * clínica é servido a parceiro antes da fronteira própria (01R-C).
  */
 export default async function PartnerHomePage() {
-  const supabase = await createServerClient();
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) redirect('/login');
-  if (await readAuthoritativeProfile(data.user.id)) redirect('/dashboard');
-
-  let links: Awaited<ReturnType<typeof listPartnerAccess>> = [];
-  if ((await getAal(supabase)) === 'aal2') {
-    links = await listPartnerAccess(data.user.id);
-  } else {
-    const factors = await supabase.auth.mfa.listFactors();
-    if (factors.data?.totp.some((factor) => factor.status === 'verified')) redirect('/login/mfa');
-  }
+  const links = await requirePartnerAccess();
 
   return (
     <LoginFrame>
@@ -41,7 +28,7 @@ export default async function PartnerHomePage() {
           title="Área do parceiro"
           lead={
             links.length > 0
-              ? 'Seus acessos. As ferramentas de cada clínica ainda estão em preparação.'
+              ? 'Escolha a clínica. As ferramentas ainda estão em preparação.'
               : 'Você não tem acesso a nenhuma clínica no momento.'
           }
         />
@@ -49,15 +36,16 @@ export default async function PartnerHomePage() {
           {links.length > 0 ? (
             <ul className="flex flex-col gap-2">
               {links.map((link) => (
-                <li
-                  key={`${link.clinicName}-${link.kind}`}
-                  className="rounded-(--r-md) border border-border p-3"
-                >
-                  <strong className="block break-words">{link.clinicName}</strong>
-                  <span className="text-(length:--fs-body-sm) text-fg-muted">
-                    {PARTNER_KIND_LABEL[link.kind]} ·{' '}
-                    {link.status === 'ativo' ? 'acesso ativo' : 'acesso suspenso'}
-                  </span>
+                <li key={link.id}>
+                  <Link
+                    href={`/parceiro/${link.id}`}
+                    className="block rounded-(--r-md) border border-border p-3"
+                  >
+                    <strong className="block break-words">{link.clinicName}</strong>
+                    <span className="text-(length:--fs-body-sm) text-fg-muted">
+                      {PARTNER_KIND_LABEL[link.kind]} · {accessLabel(link.status)}
+                    </span>
+                  </Link>
                 </li>
               ))}
             </ul>

@@ -11,15 +11,12 @@ const seat = (estado: SeatState, extra: Partial<PartnerSeat> = {}): PartnerSeat 
   convidado_email: 'parceiro@exemplo.test',
   convite_expira_em: '2026-12-16T02:00:00Z',
   elegivel: true,
+  acesso_desde: '2025-12-01',
+  versao: 1,
   ...extra,
 });
 
-const show = (
-  seats: PartnerSeat[],
-  canManage = true,
-  onAction = vi.fn(),
-  invitesOpen = true,
-) => {
+const show = (seats: PartnerSeat[], canManage = true, onAction = vi.fn(), invitesOpen = true) => {
   render(
     <PartnerSeats
       seats={seats}
@@ -38,7 +35,7 @@ afterEach(cleanup);
 describe('PartnerSeats', () => {
   it.each([
     ['disponivel', 'Disponível', ['Convidar']],
-    ['convite_pendente', 'Convite pendente', ['Cancelar convite']],
+    ['convite_pendente', 'Convite pendente', ['Reenviar convite', 'Cancelar convite']],
     ['ativo', 'Ativa', ['Substituir', 'Suspender', 'Revogar']],
     ['suspenso', 'Suspensa', ['Reativar', 'Substituir', 'Revogar']],
     ['revogado', 'Revogada', ['Convidar']],
@@ -67,6 +64,15 @@ describe('PartnerSeats', () => {
     cleanup();
     show([seat('revogado')]);
     expect(screen.queryByText('parceiro@exemplo.test')).toBeNull();
+  });
+
+  it('mostra desde quando o parceiro enxerga, sem deslocar a data pelo fuso', () => {
+    show([seat('ativo'), seat('suspenso', { kind: 'marketing', acesso_desde: '1900-01-01' })]);
+    expect(screen.getByText('Acesso às informações desde 01/12/2025.')).toBeTruthy();
+    expect(screen.getByText('Acesso a todo o histórico.')).toBeTruthy();
+    cleanup();
+    show([seat('revogado')]);
+    expect(document.body.textContent).not.toMatch(/histórico|desde/u);
   });
 
   it('sem assinatura elegível só deixa retirar acesso', () => {

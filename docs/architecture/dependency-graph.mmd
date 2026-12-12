@@ -33,10 +33,13 @@ flowchart LR
     lib_audit["audit"]
     lib_auth["auth"]
     lib_backup["backup"]
+    lib_compliance["compliance"]
     lib_cron_heartbeat["cron-heartbeat"]
     lib_crypto["crypto"]
+    lib_datetime["datetime"]
     lib_db["db"]
     lib_email["email"]
+    lib_entitlements["entitlements"]
     lib_env["env"]
     lib_env_aliases["env-aliases"]
     lib_env_coherence["env-coherence"]
@@ -48,17 +51,21 @@ flowchart LR
     lib_masks["masks"]
     lib_messaging["messaging"]
     lib_observability["observability"]
+    lib_operations["operations"]
     lib_outbox["outbox"]
     lib_payments["payments"]
     lib_pdf["pdf"]
     lib_platform_announcements["platform-announcements"]
     lib_platform_settings["platform-settings"]
+    lib_premium_access["premium-access"]
     lib_realtime["realtime"]
     lib_sanitize["sanitize"]
     lib_security["security"]
+    lib_software_identity["software-identity"]
     lib_storage["storage"]
     lib_tenant_access["tenant-access"]
     lib_test["test"]
+    lib_trial_access["trial-access"]
     lib_ui["ui"]
     lib_validation["validation"]
     lib_xlsx["xlsx"]
@@ -76,6 +83,7 @@ flowchart LR
   app__admin_ --> context_ai_agent
   app__admin_ --> context_billing
   app__admin_ --> context_feedback
+  app__admin_ --> context_health_insurance
   app__admin_ --> context_identity
   app__admin_ --> context_messaging
   app__admin_ --> context_onboarding
@@ -89,12 +97,14 @@ flowchart LR
   app__admin_ --> lib_http
   app__admin_ --> lib_impersonation
   app__admin_ --> lib_observability
+  app__admin_ --> lib_payments
   app__admin_ --> lib_pdf
   app__admin_ --> lib_platform_announcements
   app__admin_ --> lib_platform_settings
   app__admin_ --> lib_storage
   app__admin_ --> lib_ui
   app__app_ --> app__admin_
+  app__app_ --> app_api
   app__app_ --> component_admin
   app__app_ --> component_painel
   app__app_ --> component_shared
@@ -104,6 +114,7 @@ flowchart LR
   app__app_ --> context_clinical
   app__app_ --> context_feedback
   app__app_ --> context_financial
+  app__app_ --> context_health_insurance
   app__app_ --> context_identity
   app__app_ --> context_messaging
   app__app_ --> context_onboarding
@@ -113,6 +124,7 @@ flowchart LR
   app__app_ --> context_tenancy
   app__app_ --> lib_audit
   app__app_ --> lib_auth
+  app__app_ --> lib_datetime
   app__app_ --> lib_db
   app__app_ --> lib_env
   app__app_ --> lib_format
@@ -121,17 +133,24 @@ flowchart LR
   app__app_ --> lib_impersonation
   app__app_ --> lib_masks
   app__app_ --> lib_observability
+  app__app_ --> lib_outbox
   app__app_ --> lib_payments
   app__app_ --> lib_pdf
   app__app_ --> lib_platform_announcements
+  app__app_ --> lib_premium_access
   app__app_ --> lib_realtime
   app__app_ --> lib_security
+  app__app_ --> lib_software_identity
   app__app_ --> lib_storage
+  app__app_ --> lib_trial_access
   app__app_ --> lib_ui
+  app__app_ --> lib_validation
+  app_api --> app__app_
   app_api --> context_ai_agent
   app_api --> context_billing
   app_api --> context_clinical
   app_api --> context_financial
+  app_api --> context_health_insurance
   app_api --> context_identity
   app_api --> context_messaging
   app_api --> context_onboarding
@@ -148,6 +167,7 @@ flowchart LR
   app_api --> lib_http
   app_api --> lib_messaging
   app_api --> lib_observability
+  app_api --> lib_operations
   app_api --> lib_outbox
   app_api --> lib_payments
   app_api --> lib_platform_settings
@@ -155,6 +175,7 @@ flowchart LR
   app_api --> lib_storage
   app_api --> lib_validation
   app_error --> component_shared
+  app_layout --> component_painel
   app_not_found --> component_ui
   app_page --> component_shared
   app_page --> component_ui
@@ -166,10 +187,12 @@ flowchart LR
   component_painel --> component_ui
   component_painel --> lib_auth
   component_shared --> component_ui
+  component_shared --> lib_datetime
   component_shared --> lib_ui
   component_ui --> lib_ui
   context_ai_agent --> context_clinical
   context_ai_agent --> context_financial
+  context_ai_agent --> context_health_insurance
   context_ai_agent --> context_messaging
   context_ai_agent --> context_patient
   context_ai_agent --> context_payments
@@ -181,6 +204,7 @@ flowchart LR
   context_ai_agent --> lib_auth
   context_ai_agent --> lib_crypto
   context_ai_agent --> lib_db
+  context_ai_agent --> lib_entitlements
   context_ai_agent --> lib_env
   context_ai_agent --> lib_format
   context_ai_agent --> lib_idempotency
@@ -191,6 +215,7 @@ flowchart LR
   context_billing --> context_ai_agent
   context_billing --> context_scheduling
   context_billing --> context_tenancy
+  context_billing --> lib_auth
   context_billing --> lib_crypto
   context_billing --> lib_db
   context_billing --> lib_env
@@ -199,6 +224,7 @@ flowchart LR
   context_billing --> lib_outbox
   context_billing --> lib_payments
   context_billing --> lib_tenant_access
+  context_billing --> lib_trial_access
   context_clinical --> context_identity
   context_clinical --> context_patient
   context_clinical --> context_scheduling
@@ -214,12 +240,15 @@ flowchart LR
   context_clinical --> lib_tenant_access
   context_feedback --> context_tenancy
   context_feedback --> lib_db
+  context_feedback --> lib_idempotency
   context_financial --> context_billing
+  context_financial --> context_health_insurance
   context_financial --> context_payments
   context_financial --> context_scheduling
   context_financial --> context_tenancy
   context_financial --> lib_audit
   context_financial --> lib_auth
+  context_financial --> lib_datetime
   context_financial --> lib_db
   context_financial --> lib_financial
   context_financial --> lib_format
@@ -227,10 +256,27 @@ flowchart LR
   context_financial --> lib_observability
   context_financial --> lib_outbox
   context_financial --> lib_validation
+  context_health_insurance --> context_billing
+  context_health_insurance --> context_payments
+  context_health_insurance --> context_scheduling
+  context_health_insurance --> context_tenancy
+  context_health_insurance --> lib_audit
+  context_health_insurance --> lib_auth
+  context_health_insurance --> lib_compliance
+  context_health_insurance --> lib_crypto
+  context_health_insurance --> lib_db
+  context_health_insurance --> lib_observability
+  context_health_insurance --> lib_outbox
+  context_health_insurance --> lib_platform_settings
+  context_health_insurance --> lib_premium_access
+  context_health_insurance --> lib_software_identity
+  context_health_insurance --> lib_storage
+  context_health_insurance --> lib_validation
   context_health_insurance --> lib_xlsx
   context_identity --> context_tenancy
   context_identity --> lib_audit
   context_identity --> lib_auth
+  context_identity --> lib_crypto
   context_identity --> lib_db
   context_identity --> lib_email
   context_identity --> lib_env
@@ -238,6 +284,8 @@ flowchart LR
   context_identity --> lib_idempotency
   context_identity --> lib_observability
   context_identity --> lib_outbox
+  context_identity --> lib_platform_settings
+  context_identity --> lib_trial_access
   context_messaging --> context_patient
   context_messaging --> context_tenancy
   context_messaging --> lib_audit
@@ -250,6 +298,7 @@ flowchart LR
   context_messaging --> lib_messaging
   context_messaging --> lib_observability
   context_messaging --> lib_outbox
+  context_messaging --> lib_trial_access
   context_onboarding --> context_ai_agent
   context_onboarding --> context_billing
   context_onboarding --> context_identity
@@ -285,11 +334,13 @@ flowchart LR
   context_payments --> lib_auth
   context_payments --> lib_crypto
   context_payments --> lib_db
+  context_payments --> lib_entitlements
   context_payments --> lib_env
   context_payments --> lib_http
   context_payments --> lib_observability
   context_payments --> lib_outbox
   context_payments --> lib_payments
+  context_payments --> lib_trial_access
   context_scheduling --> context_financial
   context_scheduling --> context_identity
   context_scheduling --> context_payments
@@ -301,6 +352,7 @@ flowchart LR
   context_scheduling --> lib_idempotency
   context_scheduling --> lib_observability
   context_scheduling --> lib_outbox
+  context_scheduling --> lib_trial_access
   context_tenancy --> lib_audit
   context_tenancy --> lib_auth
   context_tenancy --> lib_crypto
@@ -329,6 +381,7 @@ flowchart LR
   lib_db --> context_clinical
   lib_db --> context_feedback
   lib_db --> context_financial
+  lib_db --> context_health_insurance
   lib_db --> context_identity
   lib_db --> context_messaging
   lib_db --> context_onboarding
@@ -340,6 +393,8 @@ flowchart LR
   lib_db --> lib_observability
   lib_email --> lib_auth
   lib_email --> lib_env
+  lib_entitlements --> lib_db
+  lib_entitlements --> lib_trial_access
   lib_env --> lib_env_aliases
   lib_env --> lib_env_coherence
   lib_financial --> lib_audit
@@ -358,6 +413,7 @@ flowchart LR
   lib_idempotency --> lib_outbox
   lib_idempotency --> lib_sanitize
   lib_idempotency --> lib_tenant_access
+  lib_idempotency --> lib_trial_access
   lib_impersonation --> context_tenancy
   lib_impersonation --> lib_db
   lib_impersonation --> lib_env
@@ -368,8 +424,10 @@ flowchart LR
   lib_messaging --> lib_format
   lib_messaging --> lib_idempotency
   lib_messaging --> lib_observability
+  lib_messaging --> lib_trial_access
   lib_observability --> lib_env
   lib_observability --> lib_sanitize
+  lib_operations --> lib_db
   lib_outbox --> lib_db
   lib_outbox --> lib_env
   lib_outbox --> lib_idempotency
@@ -379,10 +437,16 @@ flowchart LR
   lib_payments --> lib_crypto
   lib_payments --> lib_db
   lib_payments --> lib_env
+  lib_payments --> lib_http
   lib_payments --> lib_observability
   lib_payments --> lib_sanitize
+  lib_payments --> lib_trial_access
   lib_platform_announcements --> lib_db
   lib_platform_settings --> lib_db
   lib_platform_settings --> lib_observability
+  lib_premium_access --> lib_observability
   lib_storage --> lib_auth
+  lib_storage --> lib_db
   lib_tenant_access --> lib_db
+  lib_test --> lib_payments
+  lib_trial_access --> lib_db
