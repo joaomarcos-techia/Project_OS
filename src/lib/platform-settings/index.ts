@@ -69,6 +69,14 @@ export async function getPlatformSetting<T>(key: string, fallback: T): Promise<T
   }
 }
 
+/**
+ * Como `getPlatformSetting`, sem `fallback`: a falha de leitura sobe e a ausência é `undefined`. Para quem
+ * não pode tratar "não consegui ler" como o valor padrão.
+ */
+export async function readPlatformSetting(key: string): Promise<unknown> {
+  return readRaw(key);
+}
+
 // ---- Wrappers tipados (defaults SEGUROS) --------------------------------
 
 /** Jobs proativos ligados? Default true (não silenciar a clínica por erro). */

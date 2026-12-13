@@ -1,7 +1,7 @@
 /**
  * Database access — the ONLY place in the codebase that imports `postgres`.
  *
- * Exports two physically-separate Drizzle clients:
+ * Exports physically-separate Drizzle clients (`getDbPartner()` é o do portal do parceiro, C9):
  *   - `db`      : runtime, user-facing. In C2+ will run with RLS-enforcing role.
  *   - `dbAdmin` : admin path, bypasses RLS in C2+. Importable only from
  *                 scripts/, src/app/(admin)/, and src/app/api/admin/.
@@ -23,6 +23,10 @@ import postgres from 'postgres';
 
 import { env } from '@/lib/env';
 
+import { derivePartnerPassword, partnerLoginUrl } from './partner-credentials';
+import { PartnerIdentityError, verifyPartnerConnectionIdentity } from './partner-identity';
+import { partnerConnectionRefused, partnerLoginRefused } from './partner-refusal';
+import { isPartnerLoginRole } from './partner-role';
 import * as schema from './schema';
 
 if (!env.DATABASE_URL) {
@@ -109,6 +113,7 @@ const globalForDb = globalThis as unknown as {
   __runtimeClient?: ReturnType<typeof postgres>;
   __adminClient?: ReturnType<typeof postgres>;
   __workerClient?: ReturnType<typeof postgres>;
+  __partnerPools?: Map<string, PartnerEntry>;
 };
 
 // V1.3 (auditoria de segurança) — fail-closed OPT-IN: o pool RUNTIME conecta por
@@ -161,6 +166,162 @@ if (env.NODE_ENV !== 'production') {
 export const db = drizzle(runtimeClient, { schema });
 export const dbAdmin = drizzle(adminClient, { schema });
 export const dbWorker = drizzle(workerClient, { schema });
+
+/**
+ * Conexão do PORTAL DO PARCEIRO (C9): UM LOGIN DE BANCO POR CONTA (migration 0178). Cada conta conecta
+ * como o seu `qoro_p_<hex>` (membro de `qoro_partner`; sem BYPASSRLS, sem SELECT em tabela alguma, só
+ * EXECUTE em `partner_api.*`). O banco sabe quem é a conta pela conexão, não por parâmetro.
+ *
+ * SEM FALLBACK. `DATABASE_URL_PARTNER` ou `PARTNER_LOGIN_SECRET` ausentes, login fora do formato ou
+ * identidade divergente NÃO caem em `DATABASE_URL_RUNTIME` nem em `DATABASE_URL` (que leem muito mais do
+ * que o portal precisa): lança `PartnerPoolUnavailableError` e o chamador falha fechado. Criado sob
+ * demanda, para que um app sem as variáveis nem abra a conexão.
+ *
+ * CUSTO. O login tem CONNECTION LIMIT 2: cada conta usa `max: 1` e fecha a conexão ociosa em segundos;
+ * a quantidade de contas com cliente aberto ao mesmo tempo é limitada (`PARTNER_MAX_CLIENTS`), e a mais
+ * antiga sem uso é encerrada para abrir outra.
+ */
+export class PartnerPoolUnavailableError extends Error {
+  constructor(message?: string) {
+    super(
+      message ??
+        '[db] DATABASE_URL_PARTNER não configurada: o portal do parceiro não tem pool dedicado.',
+    );
+    this.name = 'PartnerPoolUnavailableError';
+  }
+}
+
+/** Um cliente por conta, no máximo uma conexão; o Postgres do login só aceita 2. */
+const PARTNER_POOL_SIZE = 1;
+/** Fecha a conexão ociosa do parceiro cedo: muitas contas, poucas conexões abertas. */
+const PARTNER_IDLE_SECONDS = 5;
+/** Contas com cliente aberto ao mesmo tempo neste processo. */
+export const PARTNER_MAX_CLIENTS = 25;
+/** Depois de uma falha passageira, a conta não tenta conectar de novo por este tempo (neste processo). */
+export const PARTNER_REFUSAL_MS = 60_000;
+/** Os limites do login valem também como parâmetro de partida (conexão direta); o pooler os ignora. */
+const PARTNER_CONNECTION = { statement_timeout: 5_000, lock_timeout: 2_000 };
+
+type PartnerDb = ReturnType<typeof drizzle<typeof schema>>;
+type PartnerEntry = {
+  client: ReturnType<typeof postgres>;
+  userId: string;
+  db: Promise<PartnerDb>;
+};
+const partnerPools: Map<string, PartnerEntry> = (globalForDb.__partnerPools ??= new Map());
+if (env.NODE_ENV === 'production') delete globalForDb.__partnerPools;
+
+async function closePartnerEntry(login: string, entry: PartnerEntry): Promise<void> {
+  if (partnerPools.get(login) === entry) partnerPools.delete(login);
+  await entry.client.end({ timeout: 1 }).catch(() => undefined);
+}
+
+/** Login e concessão → instante até o qual não se tenta conectar (`Infinity`: recusa definitiva). */
+const partnerRefusals = new Map<string, number>();
+const refusalKey = (login: string, grant: string) => `${login}/${grant}`;
+
+/**
+ * Fecha o cliente da conta e suspende novas tentativas. Falha passageira: por `PARTNER_REFUSAL_MS`. Login
+ * recusado em definitivo (`partnerLoginRefused` em `cause`): não tenta mais ENQUANTO a concessão for a
+ * mesma. A concessão vem de `app_metadata` e muda a cada aceite, então um aceite novo libera todas as
+ * instâncias sem aviso entre elas, e a recusa vale mesmo que a marca antiga fique na conta (API do Auth e
+ * SQL recusando a limpeza). Cada tentativa recusada custa ao pooler uma busca de segredo e tentativas no
+ * backend, e o excesso aciona o bloqueio dele.
+ */
+export function refuseDbPartner(login: string, grant = '', cause?: unknown): void {
+  const now = Date.now();
+  for (const [key, until] of partnerRefusals) if (until <= now) partnerRefusals.delete(key);
+  const key = refusalKey(login, grant);
+  const until = partnerLoginRefused(cause) ? Number.POSITIVE_INFINITY : now + PARTNER_REFUSAL_MS;
+  // Uma falha passageira atrasada não encurta uma recusa definitiva já registrada.
+  partnerRefusals.set(key, Math.max(until, partnerRefusals.get(key) ?? 0));
+  const entry = partnerPools.get(login);
+  if (entry) void closePartnerEntry(login, entry);
+}
+
+/** O login acabou de ser (re)ligado pelo provisionamento: as recusas anteriores não valem mais. */
+export function allowDbPartner(login: string): void {
+  for (const key of partnerRefusals.keys()) {
+    if (key.startsWith(refusalKey(login, ''))) partnerRefusals.delete(key);
+  }
+}
+
+/**
+ * Devolve a conexão do login da conta SÓ depois de o banco confirmar quem é (`verifyPartnerConnectionIdentity`:
+ * o login esperado, membro do grupo, sem privilégio, limites na faixa e `partner_api.identidade()` igual à
+ * conta autenticada). Falha de identidade ou conexão recusada fecha o cliente e lança
+ * `PartnerPoolUnavailableError`; o chamador falha fechado e nunca cai em `db`/`dbAdmin`.
+ */
+export function getDbPartner(login: string, userId: string, grant = ''): Promise<PartnerDb> {
+  const template = env.DATABASE_URL_PARTNER;
+  const secret = env.PARTNER_LOGIN_SECRET;
+  if (!template || !secret) return Promise.reject(new PartnerPoolUnavailableError());
+  if (!isPartnerLoginRole(login)) {
+    return Promise.reject(
+      new PartnerPoolUnavailableError('[db] login de parceiro fora do formato'),
+    );
+  }
+  const refusedUntil = partnerRefusals.get(refusalKey(login, grant)) ?? 0;
+  if (refusedUntil > Date.now()) {
+    return Promise.reject(
+      new PartnerPoolUnavailableError(
+        refusedUntil === Number.POSITIVE_INFINITY
+          ? '[db] login de parceiro recusado em definitivo'
+          : '[db] login de parceiro recusado há pouco',
+      ),
+    );
+  }
+  const cached = partnerPools.get(login);
+  if (cached && cached.userId === userId) {
+    partnerPools.delete(login); // reinsere: mais recente por último
+    partnerPools.set(login, cached);
+    return cached.db;
+  }
+  if (cached) void closePartnerEntry(login, cached);
+  while (partnerPools.size >= PARTNER_MAX_CLIENTS) {
+    const oldest = partnerPools.entries().next().value;
+    if (!oldest) break;
+    void closePartnerEntry(oldest[0], oldest[1]);
+  }
+  let url: string;
+  try {
+    url = partnerLoginUrl(template, login, derivePartnerPassword(secret, login));
+  } catch {
+    return Promise.reject(
+      new PartnerPoolUnavailableError('[db] credencial do parceiro não derivável'),
+    );
+  }
+  const client = postgres(url, {
+    ...sharedOpts,
+    max: PARTNER_POOL_SIZE,
+    idle_timeout: PARTNER_IDLE_SECONDS,
+    connection: PARTNER_CONNECTION,
+    // Sem a busca de tipos na abertura (postgres.js 3.4.5): se a conexão cair durante ela, o driver
+    // reconecta sem espera e para sempre, e a consulta nunca responde. É o que o pooler faz ao recusar um
+    // login sem LOGIN. `partner_api.*` não devolve colunas de array, o único uso dessa busca.
+    fetch_types: false,
+  });
+  const instance = drizzle(client, { schema });
+  const entry: PartnerEntry = {
+    client,
+    userId,
+    db: verifyPartnerConnectionIdentity((query) => instance.execute(query), login, userId).then(
+      () => instance,
+      async (error: unknown) => {
+        // Não guarda uma conexão de identidade errada: a próxima chamada tenta de novo do zero.
+        await closePartnerEntry(login, entry);
+        if (error instanceof PartnerIdentityError) {
+          throw new PartnerPoolUnavailableError(`[db] ${error.message}`);
+        }
+        if (!partnerConnectionRefused(error)) throw error;
+        refuseDbPartner(login, grant, error);
+        throw new PartnerPoolUnavailableError('[db] conexão do parceiro recusada');
+      },
+    ),
+  };
+  partnerPools.set(login, entry);
+  return entry.db;
+}
 
 export type Db = typeof db;
 export type DbAdmin = typeof dbAdmin;

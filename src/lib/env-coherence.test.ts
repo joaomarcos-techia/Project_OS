@@ -26,6 +26,11 @@ describe('extração do project ref', () => {
   it('lê o ref do host gerenciado e do usuário do pooler', () => {
     expect(supabaseRefFromUrl(authUrl(REF_A))).toBe(REF_A);
     expect(supabaseRefFromDatabaseUrl(poolerUrl(REF_A))).toBe(REF_A);
+    expect(
+      supabaseRefFromDatabaseUrl(
+        `postgresql://qoro_partner_rt.${REF_A}:senha@aws-0-sa-east-1.pooler.supabase.com:6543/postgres`,
+      ),
+    ).toBe(REF_A);
   });
 
   it('devolve null onde não existe ref — não inventa um', () => {

@@ -29,10 +29,15 @@ const suffix = process.platform === 'win32' ? '.exe' : '';
 /** Transação do cluster descartável, para os harnesses tiparem sem importar o driver. */
 export type ScratchTx = TransactionSql;
 
+/** Cliente do cluster descartável, para os harnesses tiparem sem importar o driver. */
+export type ScratchSql = Sql;
+
 export interface ScratchCluster {
   sql: Sql;
   url: string;
   stop: () => Promise<void>;
+  /** Saída de erro acumulada do servidor (usada para ler planos do `auto_explain`). */
+  serverLog: () => string;
 }
 
 /**
@@ -92,6 +97,11 @@ export async function startScratchSchema(options: {
    * histórico de um ambiente). Sem ela, as do repositório, em ordem.
    */
   migrations?: { file: string; body: string }[];
+  /**
+   * Autenticação por SENHA (SCRAM) para todo papel exceto o `postgres` do harness. O padrão do cluster é
+   * `trust`, onde qualquer senha entra: sem isto, "a senha de A não abre o login de B" não é testável.
+   */
+  passwordAuth?: boolean;
 }): Promise<ScratchCluster> {
   const cluster = await mkdtemp(path.join(os.tmpdir(), 'qoro-scratch-schema-'));
   const data = path.join(cluster, 'data');
@@ -112,6 +122,19 @@ export async function startScratchSchema(options: {
   });
   await writeFile(path.join(data, 'server.crt'), cert.cert);
   await writeFile(path.join(data, 'server.key'), cert.private, { mode: 0o600 });
+
+  if (options.passwordAuth) {
+    await writeFile(
+      path.join(data, 'pg_hba.conf'),
+      [
+        'host all postgres 127.0.0.1/32 trust',
+        'host all all 127.0.0.1/32 scram-sha-256',
+        'host all postgres ::1/128 trust',
+        'host all all ::1/128 scram-sha-256',
+        '',
+      ].join('\n'),
+    );
+  }
 
   // `spawn` do `postgres` direto, NÃO `pg_ctl start`: no Windows o pg_ctl deixa
   // o pipe do servidor aberto e o `spawnSync` fica esperando para sempre. Foi
@@ -196,7 +219,7 @@ export async function startScratchSchema(options: {
       IF to_regclass('public.clinics') IS NOT NULL THEN GRANT SELECT ON public.clinics TO authenticated; END IF;
       IF to_regclass('public.profiles') IS NOT NULL THEN GRANT SELECT ON public.profiles TO authenticated; END IF;
     END $$`);
-    return { sql, url, stop };
+    return { sql, url, stop, serverLog: () => serverLog };
   } catch (error) {
     await stop();
     throw error;

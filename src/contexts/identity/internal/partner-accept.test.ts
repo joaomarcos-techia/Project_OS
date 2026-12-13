@@ -8,7 +8,10 @@ import type { SQL } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const EMAIL = 'contador@parceiro.invalid';
+const OTHER_EMAIL = 'outra@parceiro.invalid';
 const CODE = '12345678';
+const ANY_GRANT = expect.stringMatching(/^[0-9a-f-]{36}$/);
+const ANY_ACCEPTED = [expect.stringMatching(/^[0-9a-f]{16}$/)];
 const TOKEN = 'a'.repeat(64);
 
 interface FakeUser {
@@ -24,6 +27,8 @@ interface FakeUser {
 
 const m = vi.hoisted(() => ({
   execute: vi.fn(),
+  provision: vi.fn(),
+  allowDbPartner: vi.fn(),
   createServerClient: vi.fn(),
   clearSelector: vi.fn(),
   createAdminClient: vi.fn(),
@@ -31,13 +36,14 @@ const m = vi.hoisted(() => ({
   readAuthoritativeProfile: vi.fn(),
   sendTransactionalEmail: vi.fn(),
   getPlatformSetting: vi.fn(),
+  readPlatformSetting: vi.fn(),
   getAal: vi.fn(),
   enrollTotp: vi.fn(),
   verifyTotpEnroll: vi.fn(),
   challengeAndVerify: vi.fn(),
 }));
 
-vi.mock('@/lib/db', () => ({ dbAdmin: { execute: m.execute } }));
+vi.mock('@/lib/db', () => ({ allowDbPartner: m.allowDbPartner, dbAdmin: { execute: m.execute } }));
 vi.mock('@/lib/auth/supabase-server', () => ({
   createServerClient: m.createServerClient,
   clearSupabaseSessionSelector: m.clearSelector,
@@ -50,7 +56,10 @@ vi.mock('@/lib/auth/tenant-context', () => ({
   readAuthoritativeProfile: m.readAuthoritativeProfile,
 }));
 vi.mock('@/lib/email/resend', () => ({ sendTransactionalEmail: m.sendTransactionalEmail }));
-vi.mock('@/lib/platform-settings', () => ({ getPlatformSetting: m.getPlatformSetting }));
+vi.mock('@/lib/platform-settings', () => ({
+  getPlatformSetting: m.getPlatformSetting,
+  readPlatformSetting: m.readPlatformSetting,
+}));
 vi.mock('@/lib/auth/mfa', () => ({
   getAal: m.getAal,
   enrollTotp: m.enrollTotp,
@@ -61,14 +70,14 @@ vi.mock('@/lib/observability/logger', () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() },
 }));
 vi.mock('./partner-seats', () => ({ PARTNER_FLAG: 'parceiros' }));
+vi.mock('./partner-login', () => ({ provisionPartnerLogin: m.provision }));
 
 import {
   acceptInviteLink,
   confirmPartnerCode,
   confirmPartnerInvite,
   enrollPartnerMfa,
-  hasOpenPartnerInvite,
-  listPartnerAccess,
+  lookupPartnerResume,
   readPartnerInvite,
   sendPartnerCode,
   setPartnerPassword,
@@ -141,8 +150,11 @@ const sessionClient = {
   },
 };
 
+const LOGIN = `qoro_p_${'ab'.repeat(16)}`;
+
 beforeEach(() => {
   vi.clearAllMocks();
+  m.provision.mockResolvedValue(LOGIN);
   world.open = true;
   Object.assign(world.link, {
     status: 'convidado',
@@ -159,12 +171,22 @@ beforeEach(() => {
   world.hasLink = false;
 
   m.getPlatformSetting.mockImplementation(async () => world.open);
+  m.readPlatformSetting.mockImplementation(async () => world.open);
   m.execute.mockImplementation(async (query: SQL) => {
     const text = queryText(query);
     if (text.includes('parceiro_convite_aceitar')) {
       world.link.status = 'ativo';
       world.link.userId = world.user!.id;
       return [{ link_id: 'vinculo' }];
+    }
+    if (text.includes('convidado_email =') && text.includes("status = 'convidado'")) {
+      const [email] = dialect.sqlToQuery(query).params;
+      const open = world.link.status === 'convidado' && !world.link.expired;
+      return open && world.link.email === email ? [{ achou: 1 }] : [];
+    }
+    if (text.includes('user_id =') && text.includes("status = 'ativo'")) {
+      const [userId] = dialect.sqlToQuery(query).params;
+      return world.link.status === 'ativo' && world.link.userId === userId ? [{ achou: 1 }] : [];
     }
     if (text.includes('FROM public.clinic_partner_links WHERE user_id'))
       return world.hasLink ? [{ achou: 1 }] : [];
@@ -451,6 +473,75 @@ describe('contas que já existem', () => {
   });
 });
 
+describe('sessão perdida entre o aceite no banco e o fim do aceite', () => {
+  it('conta sem marca: a pendência é reconhecida e o mesmo convite conclui depois do login', async () => {
+    const userId = account().id;
+    world.user = account();
+    world.signedIn = true;
+    world.factorVerified = true;
+    world.aal = 'aal2';
+    expect(await lookupPartnerResume(userId, OTHER_EMAIL)).toBe('none');
+    m.provision.mockRejectedValueOnce(new Error('rede'));
+    expect(await confirmPartnerInvite(TOKEN)).toMatchObject({ ok: false });
+    expect(world.link.status).toBe('ativo');
+    expect(world.user.app_metadata).toEqual({});
+
+    // A sessão expira: quem só tem o link não aprende nada sobre o convite.
+    world.signedIn = false;
+    world.aal = 'aal1';
+    expect(await readPartnerInvite(TOKEN)).toEqual({ step: 'invalid' });
+
+    // Login normal: o servidor reconhece a pendência pela conta, e só por ela.
+    expect(await lookupPartnerResume(userId, EMAIL)).toBe('pending');
+    expect(await lookupPartnerResume('33333333-3333-4333-8333-333333333333', EMAIL)).toBe('none');
+
+    world.signedIn = true;
+    expect(await step()).toBe('mfa_verify');
+    expect(await verifyPartnerMfa(TOKEN, '123456', undefined)).toEqual({ ok: true });
+    expect(await step()).toBe('confirm');
+    expect(await confirmPartnerInvite(TOKEN)).toEqual({ ok: true });
+    expect(world.user.app_metadata).toMatchObject({
+      qoro_partner: { password: 'set', login: LOGIN, accepted: ANY_ACCEPTED },
+    });
+    expect(await step()).toBe('accepted');
+  });
+
+  it('só vínculo ativo conta pela conta; convite aberto conta pelo e-mail', async () => {
+    const userId = account().id;
+    world.link.userId = userId;
+    for (const status of ['convidado', 'suspenso', 'revogado']) {
+      world.link.status = status;
+      expect(await lookupPartnerResume(userId, OTHER_EMAIL)).toBe('none');
+    }
+    world.link.status = 'convidado';
+    expect(await lookupPartnerResume(userId, EMAIL)).toBe('pending');
+    world.link.expired = true;
+    expect(await lookupPartnerResume(userId, EMAIL)).toBe('none');
+  });
+
+  it('interruptor confirmado desligado fecha sem consultar o vínculo', async () => {
+    for (const value of [false, undefined, 'true']) {
+      m.readPlatformSetting.mockResolvedValueOnce(value);
+      expect(await lookupPartnerResume(account().id, EMAIL)).toBe('none');
+    }
+    expect(m.execute).not.toHaveBeenCalled();
+  });
+
+  const down = () => Promise.reject(new Error('rede'));
+  it.each([
+    ['do interruptor', () => m.readPlatformSetting.mockImplementationOnce(down)],
+    ['do convite aberto', () => m.execute.mockImplementationOnce(down)],
+    [
+      'do vínculo ativo',
+      () => m.execute.mockImplementationOnce(async () => []).mockImplementationOnce(down),
+    ],
+  ])('falha na leitura %s é indisponibilidade, e volta a responder depois', async (_what, fail) => {
+    fail();
+    expect(await lookupPartnerResume(account().id, EMAIL)).toBe('unavailable');
+    expect(await lookupPartnerResume(account().id, EMAIL)).toBe('pending');
+  });
+});
+
 describe('recusas', () => {
   it.each(['', 'curto', 'A'.repeat(64), null])(
     'token malformado (%s) nem consulta o banco',
@@ -464,8 +555,7 @@ describe('recusas', () => {
     world.open = false;
     expect(await readPartnerInvite(TOKEN)).toEqual({ step: 'closed' });
     expect(m.execute).not.toHaveBeenCalled();
-    expect(await listPartnerAccess('x')).toEqual([]);
-    expect(await hasOpenPartnerInvite(EMAIL)).toBe(false);
+    expect(await lookupPartnerResume(account().id, EMAIL)).toBe('none');
   });
 
   it('token desconhecido, cancelado ou revogado: inválido, sem dados do convite', async () => {
@@ -544,9 +634,155 @@ describe('tradução das recusas do banco', () => {
     m.execute.mockRejectedValueOnce(new Error('rede'));
     await expect(acceptInviteLink('00', 'x')).rejects.toThrow('rede');
   });
+});
 
-  it('falha ao procurar convite aberto não derruba o login', async () => {
-    m.execute.mockRejectedValueOnce(new Error('rede'));
-    expect(await hasOpenPartnerInvite(EMAIL)).toBe(false);
+describe('login de banco por conta (C9)', () => {
+  const reachConfirm = async () => {
+    world.user = account({
+      app_metadata: { qoro_partner: { password: 'set', invite: 'convite-1' } },
+    });
+    world.signedIn = true;
+    world.aal = 'aal2';
+    world.factorVerified = true;
+  };
+
+  it('o aceite provisiona o login da conta e grava só o nome em app_metadata', async () => {
+    await reachConfirm();
+    expect(await step()).toBe('confirm');
+    expect(await confirmPartnerInvite(TOKEN)).toEqual({ ok: true });
+    expect(m.provision).toHaveBeenCalledWith(expect.any(Function), world.user!.id);
+    // Uma recusa anterior (conta que já tinha sido recolhida) não pode segurar o primeiro acesso.
+    expect(m.allowDbPartner).toHaveBeenCalledWith(LOGIN);
+    expect(world.user!.app_metadata).toEqual({
+      qoro_partner: {
+        password: 'set',
+        invite: 'convite-1',
+        login: LOGIN,
+        grant: ANY_GRANT,
+        accepted: ANY_ACCEPTED,
+      },
+    });
+    expect(await step()).toBe('accepted');
+  });
+
+  // Marca de um aceite anterior, que a retirada do login não conseguiu limpar.
+  const STALE = {
+    password: 'set',
+    invite: 'convite-1',
+    login: LOGIN,
+    grant: 'anterior',
+    accepted: ['ffffffffffffffff'],
+  };
+  const completed = [expect.stringMatching(/^[0-9a-f]{16}$/), ...STALE.accepted];
+  const reachConfirmWithStaleMark = async () => {
+    await reachConfirm();
+    world.user!.app_metadata = { qoro_partner: { ...STALE } };
+  };
+  const marker = () => world.user!.app_metadata.qoro_partner;
+
+  it('cada aceite que liga o login troca a concessão, também com marca antiga na conta', async () => {
+    await reachConfirmWithStaleMark();
+    expect(await step()).toBe('confirm');
+    expect(await confirmPartnerInvite(TOKEN)).toEqual({ ok: true });
+    expect(marker()).toEqual({ ...STALE, grant: ANY_GRANT, accepted: completed });
+    expect(marker()).not.toMatchObject({ grant: STALE.grant });
+    expect(await step()).toBe('accepted');
+  });
+
+  it('parceiro de várias clínicas: o link concluído antes continua mostrando aceito', async () => {
+    await reachConfirm();
+    expect(await confirmPartnerInvite(TOKEN)).toEqual({ ok: true });
+    world.link.status = 'convidado';
+    expect(await confirmPartnerInvite('b'.repeat(64))).toEqual({ ok: true });
+    expect(await step()).toBe('accepted');
+    expect((await readPartnerInvite('b'.repeat(64))).step).toBe('accepted');
+  });
+
+  it.each([
+    ['convite vencido', async () => [{ link_id: null }]],
+    [
+      'convite inválido',
+      async () => {
+        throw Object.assign(new Error('recusado'), { code: 'QS005' });
+      },
+    ],
+  ])(
+    '%s: o banco recusa o aceite e a concessão anterior fica como estava',
+    async (_how, refuse) => {
+      await reachConfirmWithStaleMark();
+      const regular = m.execute.getMockImplementation()!;
+      m.execute.mockImplementation(async (query: SQL) =>
+        queryText(query).includes('parceiro_convite_aceitar') ? refuse() : regular(query),
+      );
+      expect(await confirmPartnerInvite(TOKEN)).toMatchObject({ ok: false });
+      expect(m.provision).not.toHaveBeenCalled();
+      expect(admin.updateUserById).not.toHaveBeenCalled();
+      expect(marker()).toEqual(STALE);
+    },
+  );
+
+  it.each([
+    ['o provisionamento', () => m.provision.mockRejectedValueOnce(new Error('indisponível'))],
+    [
+      'a gravação final',
+      () =>
+        admin.updateUserById.mockResolvedValueOnce({ data: null, error: new Error('api fora') }),
+    ],
+  ])(
+    'falha em %s com marca antiga: não mostra aceito, e a nova tentativa conclui',
+    async (_how, breakOnce) => {
+      await reachConfirmWithStaleMark();
+      breakOnce();
+      expect(await confirmPartnerInvite(TOKEN)).toMatchObject({ ok: false });
+      expect(world.link.status).toBe('ativo');
+      expect(marker()).toEqual(STALE);
+      expect(await step()).toBe('confirm');
+
+      expect(await confirmPartnerInvite(TOKEN)).toEqual({ ok: true });
+      expect(m.provision).toHaveBeenCalledTimes(2);
+      expect(marker()).toEqual({ ...STALE, grant: ANY_GRANT, accepted: completed });
+      expect(marker()).not.toMatchObject({ grant: STALE.grant });
+      expect(await step()).toBe('accepted');
+    },
+  );
+
+  it('falha do provisionamento: o aceite não termina e a conta não é marcada como aceita', async () => {
+    await reachConfirm();
+    m.provision.mockRejectedValue(new Error('sem segredo'));
+    expect(await confirmPartnerInvite(TOKEN)).toMatchObject({ ok: false });
+    expect(world.user!.app_metadata).toEqual({
+      qoro_partner: { password: 'set', invite: 'convite-1' },
+    });
+    // O vínculo já está ativo no banco, mas sem login o passo é repetido (idempotente).
+    world.link.status = 'ativo';
+    world.link.userId = world.user!.id;
+    expect(await step()).toBe('confirm');
+    m.provision.mockResolvedValue(LOGIN);
+    expect(await confirmPartnerInvite(TOKEN)).toEqual({ ok: true });
+    expect(await step()).toBe('accepted');
+  });
+
+  it('login gravado fora do formato vale como ausente', async () => {
+    await reachConfirm();
+    world.link.status = 'ativo';
+    world.link.userId = world.user!.id;
+    world.user!.app_metadata = {
+      qoro_partner: { password: 'set', invite: 'convite-1', login: 'postgres' },
+    };
+    expect(await step()).toBe('confirm');
+  });
+
+  it('trocar a senha preserva o login já gravado', async () => {
+    world.user = account({
+      app_metadata: {
+        qoro_partner: { password: 'pending', invite: 'convite-1', login: LOGIN, accepted: ['a1'] },
+      },
+    });
+    world.signedIn = true;
+    world.aal = 'aal2';
+    expect(await setPartnerPassword(TOKEN, 'Senha#sintetica1')).toEqual({ ok: true });
+    expect(world.user!.app_metadata).toEqual({
+      qoro_partner: { password: 'set', invite: 'convite-1', login: LOGIN, accepted: ['a1'] },
+    });
   });
 });

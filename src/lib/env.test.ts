@@ -3,6 +3,9 @@ import { __internal } from './env';
 
 const { loadEnv } = __internal;
 
+// Valor sintético só para teste (>= 32 caracteres). Nunca é um segredo real.
+const PARTNER_SECRET = 'x'.repeat(40);
+
 const asEnv = (obj: Record<string, string>) => obj as unknown as NodeJS.ProcessEnv;
 
 // Minimal C1-valid env: DATABASE_URL + NEXT_PUBLIC_SUPABASE_URL + one Supabase key.
@@ -191,6 +194,20 @@ describe('env validation (C1 contract)', () => {
     },
   );
 
+  it('rejects Supabase Session Pooler em DATABASE_URL_PARTNER no runtime de deployment', () => {
+    expect(() =>
+      loadEnv(
+        asEnv({
+          ...baseValid,
+          NODE_ENV: 'production',
+          DATABASE_URL_PARTNER:
+            'postgresql://qoro_partner.ref@aws-1-us-west-1.pooler.supabase.com:5432/postgres?sslmode=require',
+          PARTNER_LOGIN_SECRET: PARTNER_SECRET,
+        }),
+      ),
+    ).toThrow(/DATABASE_URL_PARTNER.*6543/);
+  });
+
   it('accepts Supabase Transaction Pooler no runtime de deployment', () => {
     const parsed = loadEnv(
       asEnv({
@@ -205,6 +222,87 @@ describe('env validation (C1 contract)', () => {
 
     expect(new URL(parsed.DATABASE_URL).port).toBe('6543');
     expect(new URL(parsed.DATABASE_URL_RUNTIME!).port).toBe('6543');
+  });
+
+  describe('DATABASE_URL_PARTNER (C9, um login de banco por conta de parceiro)', () => {
+    const partnerUrl =
+      'postgresql://qoro_partner.ref@aws-1-us-west-1.pooler.supabase.com:6543/postgres?sslmode=require';
+    const adminUrl =
+      'postgresql://postgres.ref:secret@aws-1-us-west-1.pooler.supabase.com:6543/postgres?sslmode=require';
+    const withPartner = (extra: Record<string, string>) =>
+      loadEnv(
+        asEnv({
+          ...baseValid,
+          DATABASE_URL: adminUrl,
+          DATABASE_URL_PARTNER: partnerUrl,
+          PARTNER_LOGIN_SECRET: PARTNER_SECRET,
+          ...extra,
+        }),
+      );
+
+    it('é opcional: ausente fica indefinida, sem substituto', () => {
+      expect(loadEnv(asEnv({ ...baseValid })).DATABASE_URL_PARTNER).toBeUndefined();
+      expect(loadEnv(asEnv({ ...baseValid, DATABASE_URL_PARTNER: '' })).DATABASE_URL_PARTNER).toBe(
+        undefined,
+      );
+    });
+
+    it('aceita o molde qoro_partner, com ou sem a forma .ref do pooler', () => {
+      expect(withPartner({}).DATABASE_URL_PARTNER).toBe(partnerUrl);
+      const direct = 'postgresql://qoro_partner@db.example.test:5432/postgres';
+      expect(withPartner({ DATABASE_URL_PARTNER: direct }).DATABASE_URL_PARTNER).toBe(direct);
+    });
+
+    it.each([
+      [
+        'um terceiro usuário (administrador do pooler)',
+        'postgresql://postgres.ref@db.example.test:6543/postgres',
+      ],
+      ['o papel de runtime', 'postgresql://qoro_runtime.ref@db.example.test:6543/postgres'],
+      [
+        'o login de uma conta específica',
+        `postgresql://qoro_p_${'ab'.repeat(16)}@db.example.test:6543/postgres`,
+      ],
+      [
+        'o papel compartilhado antigo',
+        'postgresql://qoro_partner_rt.ref@db.example.test:6543/postgres',
+      ],
+    ])('recusa %s: só o molde qoro_partner vale', (_label, url) => {
+      expect(() => withPartner({ DATABASE_URL_PARTNER: url })).toThrow(
+        /DATABASE_URL_PARTNER.*qoro_partner/,
+      );
+    });
+
+    it('recusa senha na URL: cada login deriva a sua', () => {
+      expect(() =>
+        withPartner({
+          DATABASE_URL_PARTNER:
+            'postgresql://qoro_partner.ref:secret@db.example.test:6543/postgres',
+        }),
+      ).toThrow(/must not carry a password/);
+    });
+
+    it('exige PARTNER_LOGIN_SECRET com 32 caracteres ou mais', () => {
+      const { PARTNER_LOGIN_SECRET: _drop, ...rest } = {
+        ...baseValid,
+        DATABASE_URL: adminUrl,
+        DATABASE_URL_PARTNER: partnerUrl,
+        PARTNER_LOGIN_SECRET: PARTNER_SECRET,
+      };
+      expect(() => loadEnv(asEnv(rest))).toThrow(/PARTNER_LOGIN_SECRET/);
+      expect(() => withPartner({ PARTNER_LOGIN_SECRET: 'curto' })).toThrow(/PARTNER_LOGIN_SECRET/);
+    });
+
+    it.each(['DATABASE_URL', 'DATABASE_URL_RUNTIME'] as const)(
+      'recusa o mesmo usuário de %s: a separação do papel não pode ser só no nome da variável',
+      (name) => {
+        expect(() =>
+          withPartner({
+            [name]: 'postgresql://qoro_partner.ref:outra@db.example.test:6543/postgres',
+          }),
+        ).toThrow(new RegExp(`DATABASE_URL_PARTNER.*${name}`));
+      },
+    );
   });
 
   it('rejects invalid NODE_ENV', () => {

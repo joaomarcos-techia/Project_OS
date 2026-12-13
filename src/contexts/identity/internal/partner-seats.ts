@@ -34,6 +34,7 @@ import { assertTrialPaidFeature } from '@/lib/trial-access';
 import { trialAccessErrorFrom } from '@/lib/trial-access/policy';
 
 import { IDENTITY_EVENTS } from '../events';
+import { retirePartnerLogins } from './partner-reconcile';
 
 export const PARTNER_FLAG = 'parceiros';
 export const PARTNER_MANAGEMENT_FLAG = 'parceiros_gestao';
@@ -261,6 +262,21 @@ export async function invitePartner(
   ).catch(translate);
 }
 
+/**
+ * Recolhe o login de banco de quem ficou sem vínculo (C9) e tira o nome dele da conta. Roda depois do commit: o
+ * acesso já caiu, porque cada função do portal confere o vínculo na chamada. Uma falha aqui não desfaz a retirada;
+ * o cron diário repete.
+ */
+async function retireLogins(): Promise<void> {
+  try {
+    await retirePartnerLogins();
+  } catch (error) {
+    logger.error('identity.partner_seats.login_retire_failed', {
+      errorName: error instanceof Error ? error.name : 'unknown',
+    });
+  }
+}
+
 /** Revoga o atual e reserva a vaga para o novo e-mail, na mesma transação do banco. */
 export async function replacePartner(
   command: PartnerCommand & {
@@ -285,6 +301,7 @@ export async function replacePartner(
     },
     command.actorUserId,
   ).catch(translate);
+  await retireLogins();
 }
 
 /** Link novo para o mesmo convite: o anterior deixa de valer e o prazo não muda. */
@@ -318,4 +335,5 @@ export async function changePartnerSeat(
           ${command.change}, NULL, ${command.actorUserId}::uuid, ${command.idempotencyKey}::uuid)`),
     command.actorUserId,
   ).catch(translate);
+  if (command.change === 'revogar') await retireLogins();
 }

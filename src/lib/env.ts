@@ -11,12 +11,22 @@
 import { z } from 'zod';
 
 import { DEVELOPMENT_ENV_ALIASES } from './env-aliases';
+import { PARTNER_TEMPLATE_USER, isPartnerTemplateUser } from './db/partner-role';
 import { checkEnvironmentCoherence } from './env-coherence';
 
 // Empty strings from `.env.local` (e.g. `FOO=`) become `undefined` so that
 // `.optional()` actually means "not set" rather than "set to empty string".
 // Without this, an empty `NEXT_PUBLIC_SUPABASE_URL=` would fail `.url()` validation.
 const emptyToUndefined = (v: unknown) => (v === '' ? undefined : v);
+
+/** Usuário da URL de conexão (decodificado), sem a senha; vazio se a URL não parseia. */
+const userOf = (value: string): string => {
+  try {
+    return decodeURIComponent(new URL(value).username);
+  } catch {
+    return '';
+  }
+};
 
 const EnvSchema = z
   .object({
@@ -32,6 +42,16 @@ const EnvSchema = z
     // (BYPASSRLS, necessário para admin/worker). Ativação exige criar o role +
     // verificar em deploy supervisionado.
     DATABASE_URL_RUNTIME: z.preprocess(emptyToUndefined, z.string().url().optional()),
+    // C9 — portal do PARCEIRO: UM LOGIN DE BANCO POR CONTA (migration 0178). Esta URL é só o MODELO:
+    // usuário `qoro_partner` (ou `qoro_partner.<ref>` no pooler do Supabase), SEM senha. O login e a
+    // senha de cada conta são derivados no servidor (PARTNER_LOGIN_SECRET + nome do papel) e trocados
+    // no modelo. Sem BYPASSRLS, sem SELECT em tabela alguma, só EXECUTE em `partner_api.*`. NÃO tem
+    // substituto: ausente, o portal falha fechado (nenhum vínculo) em vez de cair em
+    // DATABASE_URL/DATABASE_URL_RUNTIME, que leem muito mais do que o portal precisa.
+    DATABASE_URL_PARTNER: z.preprocess(emptyToUndefined, z.string().url().optional()),
+    // Segredo do servidor que deriva a senha de cada login de parceiro (HMAC-SHA256 do nome do papel).
+    // Obrigatório com DATABASE_URL_PARTNER. Girar exige reprovisionar os logins. Nunca em arquivo ou log.
+    PARTNER_LOGIN_SECRET: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
 
     // --- Supabase ---
     // Naming: Supabase renamed keys in 2024. Both legacy and new keys still work.
@@ -502,6 +522,7 @@ const EnvSchema = z
       for (const [name, value] of [
         ['DATABASE_URL', data.DATABASE_URL],
         ['DATABASE_URL_RUNTIME', data.DATABASE_URL_RUNTIME],
+        ['DATABASE_URL_PARTNER', data.DATABASE_URL_PARTNER],
       ] as const) {
         if (!value) continue;
         const url = new URL(value);
@@ -510,6 +531,50 @@ const EnvSchema = z
             code: z.ZodIssueCode.custom,
             path: [name],
             message: `${name} must use the Supabase Transaction Pooler on port 6543 in deployments`,
+          });
+        }
+      }
+    }
+
+    // C9: o modelo do parceiro só vale como o grupo `qoro_partner` e sem senha estática. A mesma
+    // credencial dos pools administrativo/runtime devolveria ao portal tudo o que a 0178 retirou dele.
+    if (data.DATABASE_URL_PARTNER) {
+      const partnerUser = userOf(data.DATABASE_URL_PARTNER);
+      // Diferente dos outros dois não basta: um terceiro usuário (postgres.*, qoro_runtime, um
+      // papel de leitura, o login de outra conta) também não é o modelo. Só `qoro_partner` (ou a
+      // forma do pooler `qoro_partner.<ref>`).
+      if (!isPartnerTemplateUser(partnerUser)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['DATABASE_URL_PARTNER'],
+          message: `DATABASE_URL_PARTNER must be the ${PARTNER_TEMPLATE_USER} template (or ${PARTNER_TEMPLATE_USER}.<ref> on the Supabase pooler)`,
+        });
+      }
+      if (new URL(data.DATABASE_URL_PARTNER).password) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['DATABASE_URL_PARTNER'],
+          message:
+            'DATABASE_URL_PARTNER is a template: it must not carry a password (each partner login derives its own)',
+        });
+      }
+      if (!data.PARTNER_LOGIN_SECRET) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['PARTNER_LOGIN_SECRET'],
+          message:
+            'PARTNER_LOGIN_SECRET (>= 32 chars) is required when DATABASE_URL_PARTNER is set',
+        });
+      }
+      for (const [name, value] of [
+        ['DATABASE_URL', data.DATABASE_URL],
+        ['DATABASE_URL_RUNTIME', data.DATABASE_URL_RUNTIME],
+      ] as const) {
+        if (value && (value === data.DATABASE_URL_PARTNER || userOf(value) === partnerUser)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['DATABASE_URL_PARTNER'],
+            message: `DATABASE_URL_PARTNER must authenticate as a dedicated role, not the same user as ${name}`,
           });
         }
       }

@@ -53,13 +53,14 @@ export function supabaseRefFromUrl(value: string | undefined): string | null {
 
 /**
  * `postgres://postgres.<ref>:senha@aws-0-sa-east-1.pooler.supabase.com:6543/...`
- * → `<ref>`. O usuário `postgres` puro (conexão direta, local) não carrega ref.
+ * → `<ref>`. O usuário sem ponto (`postgres`, conexão direta, local) não carrega ref. Vale para qualquer papel
+ * (`qoro_partner_rt.<ref>`), não só `postgres`.
  */
 export function supabaseRefFromDatabaseUrl(value: string | undefined): string | null {
   if (!value) return null;
   try {
     const { username } = new URL(value);
-    const match = /^postgres\.([a-z0-9]{16,})$/i.exec(decodeURIComponent(username));
+    const match = /^[a-z_][a-z0-9_]*\.([a-z0-9]{16,})$/i.exec(decodeURIComponent(username));
     return match?.[1]?.toLowerCase() ?? null;
   } catch {
     return null;
@@ -70,6 +71,7 @@ export interface CoherenceInput {
   NEXT_PUBLIC_SUPABASE_URL?: string | undefined;
   DATABASE_URL?: string | undefined;
   DATABASE_URL_RUNTIME?: string | undefined;
+  DATABASE_URL_PARTNER?: string | undefined;
   VERCEL_ENV?: string | undefined;
   SUPABASE_PROJECT_ENV?: string | undefined;
 }
@@ -82,7 +84,7 @@ export function checkEnvironmentCoherence(input: CoherenceInput): CoherenceIssue
   const issues: CoherenceIssue[] = [];
   const authRef = supabaseRefFromUrl(input.NEXT_PUBLIC_SUPABASE_URL);
 
-  for (const name of ['DATABASE_URL', 'DATABASE_URL_RUNTIME'] as const) {
+  for (const name of ['DATABASE_URL', 'DATABASE_URL_RUNTIME', 'DATABASE_URL_PARTNER'] as const) {
     const dbRef = supabaseRefFromDatabaseUrl(input[name]);
     // Só compara o que dá para comparar: ref ausente é caso não aplicável.
     if (!authRef || !dbRef || authRef === dbRef) continue;

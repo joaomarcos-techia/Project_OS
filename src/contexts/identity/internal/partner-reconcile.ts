@@ -1,5 +1,6 @@
 /**
- * Contas órfãs de convite de parceiro (N-16).
+ * Acertos entre o Auth e o banco nas contas de parceiro: a retirada do login de quem ficou sem vínculo (C9, também
+ * chamada ao revogar) e as contas órfãs de convite (N-16).
  *
  * Só sai a conta que um convite criou (marca de origem em `app_metadata`), nunca confirmada, sem
  * login, sem perfil, sem vínculo, sem convite aberto para o e-mail e mais velha que a validade do
@@ -17,6 +18,8 @@
  */
 import 'server-only';
 
+import { randomUUID } from 'node:crypto';
+
 import { sql } from 'drizzle-orm';
 
 import { logAudit } from '@/lib/audit/log';
@@ -24,6 +27,8 @@ import { PARTNER_METADATA_KEY } from '@/lib/auth/partner-account';
 import { createAdminClient } from '@/lib/auth/supabase-admin';
 import { dbAdmin } from '@/lib/db';
 import { logger } from '@/lib/observability/logger';
+
+import { retireIdlePartnerLogins } from './partner-login';
 
 /** Prazo do convite (`parceiro_convite_criar`). */
 const INVITE_VALIDITY_DAYS = 7;
@@ -105,6 +110,97 @@ async function recordTrail(
       requestContext: { ip: null, userAgent: null, requestId: ORIGIN },
     });
   });
+}
+
+async function pendingUnmarks(): Promise<string[]> {
+  const rows = (await dbAdmin.execute(sql`
+    SELECT u.id::text AS "userId"
+      FROM partner_internal.partner_logins m
+      JOIN auth.users u ON u.id = m.user_id
+     WHERE m.estado = 'desligado'
+       AND u.raw_app_meta_data -> ${PARTNER_METADATA_KEY}::text ->> 'login' IS NOT NULL
+     LIMIT ${BATCH}`)) as unknown as Array<{ userId: string }>;
+  return rows.map((row) => row.userId);
+}
+
+/**
+ * Tira o nome do login da conta direto no banco, sem depender da API de administração do Auth. O `FOR UPDATE` no
+ * mapa segura um aceite novo até o fim deste comando: ele religa o login e grava o nome depois, sem ser apagado.
+ */
+async function unmarkInDatabase(): Promise<void> {
+  await dbAdmin.execute(sql`
+    WITH desligados AS (
+      SELECT m.user_id
+        FROM partner_internal.partner_logins m
+        JOIN auth.users u ON u.id = m.user_id
+       WHERE m.estado = 'desligado'
+         AND u.raw_app_meta_data -> ${PARTNER_METADATA_KEY}::text ->> 'login' IS NOT NULL
+         FOR UPDATE OF m
+    )
+    UPDATE auth.users u
+       SET raw_app_meta_data = u.raw_app_meta_data #- ARRAY[${PARTNER_METADATA_KEY}::text, 'login']
+      FROM desligados d
+     WHERE u.id = d.user_id`);
+}
+
+/** Nome do login, se um aceite novo o religou. */
+async function activeLogin(userId: string): Promise<string | null> {
+  const rows = (await dbAdmin.execute(sql`
+    SELECT m.role_name::text AS login FROM partner_internal.partner_logins m
+     WHERE m.user_id = ${userId}::uuid AND m.estado = 'ativo'`)) as unknown as Array<{
+    login: string;
+  }>;
+  return rows[0]?.login ?? null;
+}
+
+async function unmark(userId: string): Promise<void> {
+  const admin = createAdminClient().auth.admin;
+  const current = await admin.getUserById(userId);
+  if (current.error) throw current.error;
+  const marker: unknown = current.data.user?.app_metadata?.[PARTNER_METADATA_KEY];
+  if (typeof marker !== 'object' || marker === null) return;
+  // A marca continua (a conta segue sendo de parceiro); só o nome do login sai.
+  const rest = Object.fromEntries(Object.entries(marker).filter(([key]) => key !== 'login'));
+  const write = async (value: Record<string, unknown>) => {
+    const { error } = await admin.updateUserById(userId, {
+      app_metadata: { [PARTNER_METADATA_KEY]: value },
+    });
+    if (error) throw error;
+  };
+  await write(rest);
+  // Um aceite que religou o login enquanto a marca saía não pode ficar sem ela.
+  const login = await activeLogin(userId);
+  // Concessão nova: a cópia lida antes pode ser a anterior ao aceite, que o portal já recusou.
+  if (login) await write({ ...rest, login, grant: randomUUID() });
+}
+
+/**
+ * Retirada completa do login de quem ficou sem vínculo (C9): primeiro o banco, depois a marca no Auth. Sem o nome do
+ * login na conta, o portal de qualquer instância não tenta conectar. A marca sai por comando no próprio banco; se ele
+ * for recusado, sai pela API de administração do Auth. Falhando os dois, o que faltar fica visível nos próprios dados
+ * (mapa `desligado` com o login ainda na conta) e é repetido na próxima retirada ou no cron diário. Até lá o banco já
+ * recusa.
+ *
+ * Lança se alguma conta continuar marcada; quem chama registra.
+ */
+export async function retirePartnerLogins(): Promise<void> {
+  await retireIdlePartnerLogins((query) => dbAdmin.execute(query));
+  try {
+    await unmarkInDatabase();
+  } catch (error) {
+    logger.error('identity.partner_reconcile.database_unmark_failed', {
+      errorName: error instanceof Error ? error.name : 'unknown',
+    });
+  }
+  let failure: unknown;
+  for (const userId of await pendingUnmarks()) {
+    try {
+      await unmark(userId);
+    } catch (error) {
+      failure = error;
+    }
+  }
+  if (failure) throw failure;
 }
 
 export interface PartnerReconcileResult {
@@ -194,6 +290,12 @@ export async function reconcilePartnerAccounts(): Promise<PartnerReconcileResult
       fail(error, removed);
       if (removed) logger.error('identity.partner_reconcile.trail_pending', { removed: true });
     }
+  }
+  // Rede de segurança do C9: recolhe login de conta sem vínculo cuja retirada não conseguiu desligá-lo.
+  try {
+    await retirePartnerLogins();
+  } catch (error) {
+    fail(error, false);
   }
   return result;
 }

@@ -221,3 +221,23 @@ describe('reconcilePartnerAccounts', () => {
     ]);
   });
 });
+
+describe('reconcilePartnerAccounts: logins de banco sem vínculo (C9)', () => {
+  it('pede ao banco o recolhimento depois das contas órfãs', async () => {
+    await reconcilePartnerAccounts();
+    expect(JSON.stringify(execute.mock.calls)).toContain('partner_internal.login_recolhe');
+  });
+
+  it('falha no recolhimento deixa o cron vermelho, sem desfazer o que já foi removido', async () => {
+    execute.mockReset();
+    execute
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([orphan])
+      .mockResolvedValueOnce([orphan])
+      .mockRejectedValue(new Error('banco fora'));
+    await expect(reconcilePartnerAccounts()).resolves.toMatchObject({
+      partnerAccountsRemoved: 1,
+      partnerAccountsFailed: 1,
+    });
+  });
+});

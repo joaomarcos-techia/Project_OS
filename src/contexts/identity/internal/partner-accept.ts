@@ -13,29 +13,31 @@
  */
 import 'server-only';
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { sql } from 'drizzle-orm';
 
 import { challengeAndVerify, enrollTotp, getAal, verifyTotpEnroll } from '@/lib/auth/mfa';
 import {
-  isPartnerAccount,
   isPartnerInviteToken,
   PARTNER_METADATA_KEY,
+  partnerGrantOf,
+  partnerLoginOf,
 } from '@/lib/auth/partner-account';
 import type { PartnerKind } from '@/lib/auth/partner-capabilities';
 import { createAdminClient, findAdminUserByEmail } from '@/lib/auth/supabase-admin';
 import { clearSupabaseSessionSelector, createServerClient } from '@/lib/auth/supabase-server';
 import { readAuthoritativeProfile } from '@/lib/auth/tenant-context';
 import { normalizeEmail } from '@/lib/crypto/encryption';
-import { dbAdmin } from '@/lib/db';
+import { allowDbPartner, dbAdmin } from '@/lib/db';
 import { sendTransactionalEmail } from '@/lib/email/resend';
 import { renderPartnerCodeEmail } from '@/lib/email/templates/partner-invite';
 import { logger } from '@/lib/observability/logger';
-import { getPlatformSetting } from '@/lib/platform-settings';
+import { getPlatformSetting, readPlatformSetting } from '@/lib/platform-settings';
 import { trialAccessErrorFrom } from '@/lib/trial-access/policy';
 
+import { provisionPartnerLogin } from './partner-login';
 import { PARTNER_FLAG } from './partner-seats';
 
 export type PartnerInviteStep =
@@ -180,14 +182,48 @@ function passwordPending(user: User): boolean {
   );
 }
 
+/** Quantos convites concluídos a marca guarda. Ela viaja no token de sessão, por isso é curta. */
+const COMPLETED_LIMIT = 10;
+
+const completedKey = (tokenHashHex: string): string => tokenHashHex.slice(0, 16);
+
+/** Convites que chegaram ao fim: aceite no banco, login provisionado e marca gravada. */
+function completedInvites(user: User): string[] {
+  const marker: unknown = user.app_metadata?.[PARTNER_METADATA_KEY];
+  const list: unknown =
+    typeof marker === 'object' && marker !== null ? Reflect.get(marker, 'accepted') : undefined;
+  return Array.isArray(list) ? list.filter((key): key is string => typeof key === 'string') : [];
+}
+
 /** Troca a situação da senha sem perder a marca de origem, que só o `createUser` grava (N-16). */
-async function markPartner(user: User, password: 'pending' | 'set'): Promise<boolean> {
+async function markPartner(
+  user: User,
+  password: 'pending' | 'set',
+  provisioned?: { login: string; tokenHashHex: string },
+): Promise<boolean> {
   const marker: unknown = user.app_metadata?.[PARTNER_METADATA_KEY];
   const invite: unknown =
     typeof marker === 'object' && marker !== null ? Reflect.get(marker, 'invite') : undefined;
+  // O login de banco da conta (C9) e o convite concluído só entram depois do provisionamento; as demais
+  // trocas os preservam. Com eles vem uma concessão nova: é ela que libera o portal que tinha recusado o
+  // login em definitivo. Antes do aceite confirmado no banco nada disso é gravado.
+  const login = provisioned?.login ?? partnerLoginOf(user);
+  const grant = provisioned ? randomUUID() : partnerGrantOf(user);
+  const accepted = provisioned
+    ? [
+        completedKey(provisioned.tokenHashHex),
+        ...completedInvites(user).filter((key) => key !== completedKey(provisioned.tokenHashHex)),
+      ].slice(0, COMPLETED_LIMIT)
+    : completedInvites(user);
   const { error } = await createAdminClient().auth.admin.updateUserById(user.id, {
     app_metadata: {
-      [PARTNER_METADATA_KEY]: { password, ...(typeof invite === 'string' ? { invite } : {}) },
+      [PARTNER_METADATA_KEY]: {
+        password,
+        ...(typeof invite === 'string' ? { invite } : {}),
+        ...(login ? { login } : {}),
+        ...(grant ? { grant } : {}),
+        ...(accepted.length ? { accepted } : {}),
+      },
     },
   });
   return !error;
@@ -252,7 +288,11 @@ async function resolve(
 
   if (row.status === 'ativo' && user && row.userId === user.id) {
     // A marca é gravada depois do aceite: se faltou, o último passo é repetido.
-    if (isPartnerAccount(user)) return at('accepted');
+    // C9: aceito só se ESTE convite chegou ao fim. Login gravado por um aceite anterior não basta: sem a
+    // marca deste, repete o último passo (aceitar, que é idempotente, provisionar e marcar).
+    if (partnerLoginOf(user) && completedInvites(user).includes(completedKey(tokenHashHex))) {
+      return at('accepted');
+    }
     return at(await sessionStep(supabase, user, row));
   }
   if (row.status !== 'convidado') return { state: { step: 'invalid' } };
@@ -441,43 +481,46 @@ export async function confirmPartnerInvite(token: unknown): Promise<PartnerAccep
 
   const outcome = await acceptInviteLink(tokenHashHex, user.id);
   if (outcome !== 'accepted') return failure(CHANGED);
-  return (await markPartner(user, 'set')) ? { ok: true } : failure(FAILED);
+  // C9: cada conta de parceiro ganha o PRÓPRIO login de banco (0178). Sem ele o portal não lê nada, então
+  // o aceite só termina com o login provisionado e o nome gravado na conta. Repetir é seguro (idempotente).
+  let login: string;
+  try {
+    login = await provisionPartnerLogin((query) => dbAdmin.execute(query), user.id);
+    allowDbPartner(login);
+  } catch (error) {
+    logFailure('login_provision_failed', error);
+    return failure(FAILED);
+  }
+  return (await markPartner(user, 'set', { login, tokenHashHex })) ? { ok: true } : failure(FAILED);
 }
 
-export interface PartnerAccess {
-  /** Id do vínculo: identifica a clínica escolhida na URL. */
-  id: string;
-  clinicName: string;
-  kind: PartnerKind;
-  status: 'ativo' | 'suspenso';
-}
-
-/** Vínculos da própria pessoa. dbAdmin: parceiro não tem tenant; o filtro é o `user_id` provado. */
-export async function listPartnerAccess(userId: string): Promise<PartnerAccess[]> {
-  if ((await getPlatformSetting<unknown>(PARTNER_FLAG, false)) !== true) return [];
-  return (await dbAdmin.execute(sql`
-    SELECT l.id::text AS id, c.nome AS "clinicName", l.kind, l.status
-      FROM public.clinic_partner_links l
-      JOIN public.clinics c ON c.id = l.clinic_id
-     WHERE l.user_id = ${userId}::uuid AND l.status IN ('ativo', 'suspenso')
-     ORDER BY c.nome, l.kind`)) as unknown as PartnerAccess[];
-}
+export type PartnerResume = 'pending' | 'none' | 'unavailable';
 
 /**
- * Usado pelo login para não mandar um convidado "criar clínica" (DT-24). Falha de leitura vale
- * `false`: o login de quem não é parceiro não pode depender disto.
+ * Usado pelo login de conta sem profile e sem marca de parceiro, para não mandar quem tem convite a
+ * "criar clínica" (DT-24). `pending`: há convite aberto para o e-mail, ou um vínculo já ativo desta conta
+ * (aceite confirmado no banco que parou antes do fim). `none`: flag desligada ou ausência confirmada.
+ * `unavailable`: a flag ou a consulta não puderam ser lidas, e o login não pode escolher o destino.
+ * `userId` e `email` são os do login recém-provado no servidor. Quem ainda não tem login de banco segue
+ * pelo `dbAdmin`, fora da rota do portal.
  */
-export async function hasOpenPartnerInvite(email: string): Promise<boolean> {
+export async function lookupPartnerResume(userId: string, email: string): Promise<PartnerResume> {
   try {
-    if ((await getPlatformSetting<unknown>(PARTNER_FLAG, false)) !== true) return false;
-    const rows = (await dbAdmin.execute(sql`
+    // Só `true` literal abre. Sem valor padrão: erro ao ler a flag não é flag desligada.
+    if ((await readPlatformSetting(PARTNER_FLAG)) !== true) return 'none';
+    const open = (await dbAdmin.execute(sql`
       SELECT 1 FROM public.clinic_partner_links
        WHERE convidado_email = ${normalizeEmail(email)} AND status = 'convidado'
          AND convite_expira_em > now()
        LIMIT 1`)) as unknown as unknown[];
-    return rows.length > 0;
+    if (open.length > 0) return 'pending';
+    const active = (await dbAdmin.execute(sql`
+      SELECT 1 FROM public.clinic_partner_links
+       WHERE user_id = ${userId}::uuid AND status = 'ativo'
+       LIMIT 1`)) as unknown as unknown[];
+    return active.length > 0 ? 'pending' : 'none';
   } catch (error) {
-    logFailure('open_invite_lookup_failed', error);
-    return false;
+    logFailure('resume_lookup_failed', error);
+    return 'unavailable';
   }
 }

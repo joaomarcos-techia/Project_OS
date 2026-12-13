@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 
+import { scramVerifier } from '../../src/lib/db/partner-credentials';
 import { startScratchSchema, type ScratchTx } from './scratch-schema';
 
 const PORT = Number(process.env.PORT ?? 55655);
@@ -245,8 +246,17 @@ try {
   );
   const keptLink = await invite(A.id, A.owner, 'contabil');
   const keptInvite = await invite(A.id, A.owner, 'marketing');
-  await activate(keptLink);
+  const keptUser = await activate(keptLink);
+  // C9: a conta tem login de banco; suspender o mantém, revogar o último vínculo o recolhe.
+  await sql`select partner_internal.login_provisiona(${keptUser}::uuid, null)`;
+  await sql`select partner_internal.login_provisiona(${keptUser}::uuid, ${scramVerifier('s'.repeat(32))})`;
+  const loginOf = async () =>
+    (
+      await sql`select m.estado, r.rolcanlogin from partner_internal.partner_logins m
+        join pg_roles r on r.oid = m.role_oid where m.user_id = ${keptUser}::uuid`
+    )[0]!;
   await mod.changePartnerSeat({ ...cmd(A), linkId: keptLink, change: 'suspender' });
+  assert.deepEqual([(await loginOf()).estado, (await loginOf()).rolcanlogin], ['ativo', true]);
   await assert.rejects(
     mod.changePartnerSeat({ ...cmd(A), linkId: keptLink, change: 'reativar' }),
     closed,
@@ -265,6 +275,7 @@ try {
   await mod.changePartnerSeat({ ...cmd(A), linkId: keptLink, change: 'revogar' });
   await mod.changePartnerSeat({ ...cmd(A), linkId: keptInvite, change: 'cancelar' });
   assert.deepEqual([await status(keptLink), await status(keptInvite)], ['revogado', 'cancelado']);
+  assert.deepEqual([(await loginOf()).estado, (await loginOf()).rolcanlogin], ['desligado', false]);
   pass(
     'sem as flags: convidar, substituir e reativar recusados; listar, suspender, revogar e cancelar funcionam',
   );
@@ -711,6 +722,14 @@ try {
   // ── 9. envio e aceite pelo código real (T-PAR-02) ──
   const accept = await import('../../src/contexts/identity/internal/partner-accept');
   const hashOf = (address: string) => accept.inviteTokenHashHex(tokenSentTo(address));
+  // C9: a leitura do portal agora é pelo login de banco da própria conta (partner_api.acessos(), provada em
+  // partner-api-db.ts). Aqui só conferimos o estado do vínculo que a vaga produz, pela mesma regra de filtro.
+  const listPartnerAccess = async (userId: string) =>
+    (await sql`
+      select l.id::text as id, c.nome as "clinicName", l.kind, l.status
+        from public.clinic_partner_links l join public.clinics c on c.id = l.clinic_id
+       where l.user_id = ${userId}::uuid and l.status in ('ativo', 'suspenso')
+       order by c.nome, l.kind`) as unknown as Array<{ kind: string; status: string }>;
   const confirmedUser = async (address: string) => {
     const id = await authUser(address);
     await sql`update auth.users set email_confirmed_at = now() where id = ${id}::uuid`;
@@ -799,8 +818,11 @@ try {
     ['convidado', 'contabil', lost, false, null, true],
   );
   assert.equal(await accept.readInviteRow('00'.repeat(32)), null);
-  assert.equal(await accept.hasOpenPartnerInvite(`  ${lost.toUpperCase()} `), true);
-  assert.equal(await accept.hasOpenPartnerInvite(email('ninguem')), false);
+  assert.equal(
+    await accept.lookupPartnerResume(randomUUID(), `  ${lost.toUpperCase()} `),
+    'pending',
+  );
+  assert.equal(await accept.lookupPartnerResume(randomUUID(), email('ninguem')), 'none');
 
   const stranger = await confirmedUser(email('outra-pessoa'));
   assert.equal(await accept.acceptInviteLink(hashOf(lost), stranger), 'invalid');
@@ -823,20 +845,27 @@ try {
   assert.equal(await accept.acceptInviteLink(hashOf(lost), invitee), 'accepted');
   assert.equal(await versionOf(reserved.link_id!), afterAccept);
   assert.equal(await accept.acceptInviteLink(hashOf(lost), stranger), 'invalid');
-  assert.equal(await accept.hasOpenPartnerInvite(lost), false);
+  assert.equal(await accept.lookupPartnerResume(stranger, lost), 'none');
+  // Retomada no login: o vínculo ativo é achado pela conta que aceitou, e só por ela.
+  assert.equal(await accept.lookupPartnerResume(invitee, email('ninguem')), 'pending');
   const [actor] = await sql`select count(*)::int as n from public.audit_events
     where resource_type = 'clinic_partner_link' and resource_id = ${reserved.link_id!}`;
   assert.equal(actor!.n, afterAccept);
   pass('o convidado aceita uma vez; repetir não grava de novo; outra pessoa não toma o vínculo');
 
   assert.deepEqual(
-    (await accept.listPartnerAccess(invitee)).map((a) => [a.kind, a.status]),
+    (await listPartnerAccess(invitee)).map((a) => [a.kind, a.status]),
     [['contabil', 'ativo']],
   );
-  assert.equal((await accept.listPartnerAccess(stranger)).length, 0);
+  assert.equal((await listPartnerAccess(stranger)).length, 0);
   await change(L.id, L.owner, reserved.link_id!, 'suspender');
+  assert.equal(
+    await accept.lookupPartnerResume(invitee, email('ninguem')),
+    'none',
+    'suspenso não retoma',
+  );
   assert.deepEqual(
-    (await accept.listPartnerAccess(invitee)).map((a) => a.status),
+    (await listPartnerAccess(invitee)).map((a) => a.status),
     ['suspenso'],
   );
   assert.equal(
@@ -845,7 +874,7 @@ try {
     'suspenso não se reativa pelo link',
   );
   await change(L.id, L.owner, reserved.link_id!, 'revogar');
-  assert.equal((await accept.listPartnerAccess(invitee)).length, 0);
+  assert.equal((await listPartnerAccess(invitee)).length, 0);
   assert.equal(
     await accept.acceptInviteLink(hashOf(lost), invitee),
     'invalid',

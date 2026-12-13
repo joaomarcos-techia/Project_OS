@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { cookies, headers } from 'next/headers';
 import { z } from 'zod';
 
-import { hasOpenPartnerInvite } from '@/contexts/identity/internal/partner-accept';
+import { lookupPartnerResume } from '@/contexts/identity/internal/partner-accept';
 import { sendPasswordResetEmail } from '@/contexts/identity/internal/password-reset-email';
 import {
   ensurePasswordAuthenticatedSignupAuthBinding,
@@ -189,7 +189,13 @@ export async function loginAction(
   if (!profile) {
     // DT-24: parceiro não tem profile e nunca vai para "crie sua clínica".
     if (isPartnerAccount(data.user)) redirect('/parceiro');
-    if (await hasOpenPartnerInvite(email)) redirect('/parceiro/convite');
+    // Vale também para o aceite que parou depois do banco: conta ainda sem marca, vínculo já ativo.
+    const resume = await lookupPartnerResume(data.user.id, email);
+    if (resume === 'pending') redirect('/parceiro/convite');
+    // Sem leitura não há destino seguro: a sessão fica, nada de cadastro, e a pessoa tenta de novo.
+    if (resume === 'unavailable') {
+      return { error: 'Não foi possível verificar seu acesso agora. Tente entrar novamente.' };
+    }
     const onboarding = await resolvePreTenantOnboarding(supabase);
     if (onboarding.ok) {
       if (onboarding.kind === 'redirect') redirect(onboarding.route);

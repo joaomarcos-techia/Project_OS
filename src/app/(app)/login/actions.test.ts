@@ -27,7 +27,9 @@ const mocks = vi.hoisted(() => ({
   signInWithPassword: vi.fn(),
   signOut: vi.fn(),
   cookieSet: vi.fn(),
-  hasOpenPartnerInvite: vi.fn(),
+  lookupPartnerResume: vi.fn(),
+  readPlatformSetting: vi.fn(),
+  dbExecute: vi.fn(),
 }));
 
 vi.mock('next/headers', () => ({
@@ -35,8 +37,16 @@ vi.mock('next/headers', () => ({
   cookies: async () => ({ set: mocks.cookieSet }),
 }));
 vi.mock('@/contexts/identity/internal/partner-accept', () => ({
-  hasOpenPartnerInvite: mocks.hasOpenPartnerInvite,
+  lookupPartnerResume: mocks.lookupPartnerResume,
 }));
+// Só a leitura de verdade do aceite (`importActual`, na retomada do convite) passa por estes quatro.
+vi.mock('@/lib/db', () => ({ allowDbPartner: vi.fn(), dbAdmin: { execute: mocks.dbExecute } }));
+vi.mock('@/lib/platform-settings', () => ({
+  getPlatformSetting: vi.fn(),
+  readPlatformSetting: mocks.readPlatformSetting,
+}));
+vi.mock('@/contexts/identity/internal/partner-seats', () => ({ PARTNER_FLAG: 'parceiros' }));
+vi.mock('@/contexts/identity/internal/partner-login', () => ({ provisionPartnerLogin: vi.fn() }));
 vi.mock('@/contexts/identity/internal/password-reset-email', () => ({
   sendPasswordResetEmail: mocks.sendPasswordResetEmail,
 }));
@@ -81,6 +91,8 @@ vi.mock('@/lib/observability/logger', () => ({
   logger: { error: mocks.loggerError, warn: mocks.loggerWarn },
 }));
 vi.mock('@/lib/observability/metrics', () => ({ metrics: { emit: mocks.metricsEmit } }));
+
+import type * as PartnerAccept from '@/contexts/identity/internal/partner-accept';
 
 import { forgotPasswordAction } from './actions';
 
@@ -346,7 +358,7 @@ describe('login de usuário verificado pré-tenant', () => {
       userId: '11111111-1111-4111-8111-111111111111',
       email: 'verified@example.invalid',
     });
-    mocks.hasOpenPartnerInvite.mockResolvedValue(false);
+    mocks.lookupPartnerResume.mockResolvedValue('none');
     mocks.ensurePasswordAuthenticatedSignupAuthBinding.mockResolvedValue({ ok: true });
     mocks.readSignupAuthBinding.mockReturnValue(null);
     mocks.isRole.mockReturnValue(true);
@@ -372,14 +384,121 @@ describe('login de usuário verificado pré-tenant', () => {
     expect(mocks.resolvePreTenantOnboarding).not.toHaveBeenCalled();
   });
 
-  it('quem tem convite aberto é levado ao aceite (DT-24)', async () => {
-    mocks.hasOpenPartnerInvite.mockResolvedValue(true);
+  // Convite aberto ou aceite que parou depois do banco (sessão perdida): conta sem marca.
+  const SIGNUP = [
+    ['ligado', { ok: true, kind: 'pretenant' }],
+    ['desligado', { ok: false, reason: 'unavailable' }],
+  ] as const;
+  const onboardingAs = (onboarding: (typeof SIGNUP)[number][1]) =>
+    mocks.resolvePreTenantOnboarding.mockResolvedValue({
+      ...onboarding,
+      userId: '11111111-1111-4111-8111-111111111111',
+      email: 'verified@example.invalid',
+    });
+
+  it.each(SIGNUP)(
+    'cadastro %s: quem tem convite a concluir volta a ele, sem sair da sessão (DT-24)',
+    async (_signup, onboarding) => {
+      onboardingAs(onboarding);
+      mocks.lookupPartnerResume.mockResolvedValue('pending');
+      const form = loginForm();
+      form.set('userId', '99999999-9999-4999-8999-999999999999');
+      const { loginAction } = await import('./actions');
+
+      await expect(loginAction({ error: null }, form)).rejects.toThrow(
+        'REDIRECT:/parceiro/convite',
+      );
+      // A pendência é procurada pela identidade que o Auth devolveu, não por dado do formulário.
+      expect(mocks.lookupPartnerResume).toHaveBeenCalledWith(
+        '11111111-1111-4111-8111-111111111111',
+        'verified@example.invalid',
+      );
+      expect(mocks.resolvePreTenantOnboarding).not.toHaveBeenCalled();
+      expect(mocks.signOut).not.toHaveBeenCalled();
+    },
+  );
+
+  it('senha errada não consulta convite nem aceite inacabado', async () => {
+    mocks.signInWithPassword.mockResolvedValue({
+      data: { user: null },
+      error: { status: 400, code: 'invalid_credentials', name: 'AuthApiError' },
+    });
     const { loginAction } = await import('./actions');
-    await expect(loginAction({ error: null }, loginForm())).rejects.toThrow(
-      'REDIRECT:/parceiro/convite',
+    await expect(loginAction({ error: null }, loginForm())).resolves.toEqual({
+      error: 'Email ou senha inválidos.',
+    });
+    expect(mocks.lookupPartnerResume).not.toHaveBeenCalled();
+  });
+
+  describe('retomada do convite com a leitura de verdade', () => {
+    beforeEach(async () => {
+      const actual = await vi.importActual<typeof PartnerAccept>(
+        '@/contexts/identity/internal/partner-accept',
+      );
+      mocks.lookupPartnerResume.mockImplementation(actual.lookupPartnerResume);
+      mocks.readPlatformSetting.mockResolvedValue(true);
+      mocks.dbExecute.mockResolvedValue([{ achou: 1 }]);
+    });
+
+    const down = () => Promise.reject(new Error('rede'));
+    const READS = [
+      ['do interruptor', () => mocks.readPlatformSetting.mockImplementationOnce(down)],
+      ['do vínculo', () => mocks.dbExecute.mockImplementationOnce(down)],
+    ] as const;
+
+    it.each(
+      SIGNUP.flatMap(([signup, onboarding]) =>
+        READS.map(([read, fail]) => [signup, read, onboarding, fail] as const),
+      ),
+    )(
+      'cadastro %s, falha na leitura %s: pede nova tentativa, mantém a sessão e depois retoma',
+      async (_signup, _read, onboarding, fail) => {
+        onboardingAs(onboarding);
+        fail();
+        const { loginAction } = await import('./actions');
+
+        await expect(loginAction({ error: null }, loginForm())).resolves.toEqual({
+          error: 'Não foi possível verificar seu acesso agora. Tente entrar novamente.',
+        });
+        expect(mocks.loggerError).toHaveBeenCalledWith(
+          'identity.partner_accept.resume_lookup_failed',
+          expect.anything(),
+        );
+        expect(mocks.redirect).not.toHaveBeenCalled();
+        expect(mocks.resolvePreTenantOnboarding).not.toHaveBeenCalled();
+        expect(mocks.ensurePasswordAuthenticatedSignupAuthBinding).not.toHaveBeenCalled();
+        expect(mocks.signOut).not.toHaveBeenCalled();
+
+        // A leitura voltou.
+        await expect(loginAction({ error: null }, loginForm())).rejects.toThrow(
+          'REDIRECT:/parceiro/convite',
+        );
+        expect(mocks.signOut).not.toHaveBeenCalled();
+      },
     );
-    expect(mocks.hasOpenPartnerInvite).toHaveBeenCalledWith('verified@example.invalid');
-    expect(mocks.resolvePreTenantOnboarding).not.toHaveBeenCalled();
+
+    const ABSENT = [
+      ['interruptor desligado', () => mocks.readPlatformSetting.mockResolvedValue(false)],
+      ['nenhum vínculo', () => mocks.dbExecute.mockResolvedValue([])],
+    ] as const;
+
+    it.each(ABSENT)('%s: segue o caminho normal, com cadastro ligado', async (_why, absent) => {
+      absent();
+      const { loginAction } = await import('./actions');
+      await expect(loginAction({ error: null }, loginForm())).rejects.toThrow(
+        'REDIRECT:/cadastro/continuar',
+      );
+    });
+
+    it.each(ABSENT)('%s: segue o caminho normal, com cadastro desligado', async (_why, absent) => {
+      onboardingAs(SIGNUP[1][1]);
+      absent();
+      const { loginAction } = await import('./actions');
+      await expect(loginAction({ error: null }, loginForm())).resolves.toEqual({
+        error: 'Profile inválido. Contate o administrador.',
+      });
+      expect(mocks.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    });
   });
 
   it('revalida marker ready para reparar uma recriação interrompida', async () => {

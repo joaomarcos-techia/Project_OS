@@ -100,6 +100,8 @@ const commercialTags = new Set([
   '0176_feedback_least_privilege',
   // 0177 é das vagas de contador e agência (T-ORI-03), também fora da faixa TISS.
   '0177_partner_links',
+  // 0178 é da leitura do portal do parceiro por papel dedicado (C9/C10), fora da faixa TISS.
+  '0178_partner_api',
 ]);
 const tiss = journal.filter((e) => e.idx >= 136 && !commercialTags.has(e.tag));
 

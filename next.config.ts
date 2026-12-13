@@ -98,6 +98,11 @@ export const nextConfig: NextConfig = {
       },
     ];
   },
+  // Keeps the accented address visible while the page lives in an ASCII folder. afterFiles
+  // rewrite: applied after the middleware (session already decided), without running it again.
+  async rewrites() {
+    return [{ source: '/documenta%C3%A7%C3%A3o/:path*', destination: '/documentacao/:path*' }];
+  },
   // C16 (FASE 10) — security headers.
   //
   // 2026-09-10 (auditoria, item 10): a CSP saiu de Report-Only e passa a

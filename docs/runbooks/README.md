@@ -8,6 +8,7 @@ Canonical index — procedimentos operacionais atuais.
 | --- | --- |
 | Migration e rollback | [migrations](migrations.md) |
 | Role runtime sem BYPASSRLS | [runtime role](runtime-role-nobypassrls.md) |
+| Portal do parceiro (um login de banco por conta) | [portal do parceiro](portal-parceiro-papel-dedicado.md) |
 | Decisão de release | [production readiness](production-readiness.md) |
 | Logs e alertas | [log search](log-search.md), [alerting](alerting-setup.md) |
 | RLS/tenant | [C2](c2-validation.md) |
