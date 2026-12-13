@@ -1256,6 +1256,8 @@ jobs:
 
   suite-completa:
     name: suite-completa
+    env:
+      PG_BIN: /usr/lib/postgresql/17/bin
     needs: identidade
     if: github.repository == 'joaomarcos-techia/Project_OS' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/qoro-qa/')
     runs-on: ubuntu-24.04
@@ -1295,7 +1297,26 @@ jobs:
           set -euo pipefail
           [[ "$(node -v)" == "v$NODE_MAJOR."* ]] || { echo "Node fora da $NODE_MAJOR.x"; exit 1; }
           [ "$(pnpm -v)" = "$PNPM_VERSAO" ] || { echo "pnpm diferente de $PNPM_VERSAO"; exit 1; }
-          { echo "node=$(node -v)"; echo "pnpm=$(pnpm -v)"; echo "postgres=$(pg_config --version | tr -cd '0-9.')"; } \
+          # A 0178 exige transaction_timeout. O pg_config padrão do Ubuntu 24.04 aponta para o 16.
+          if [ ! -x "$PG_BIN/postgres" ]; then
+            chave="$RUNNER_TEMP/pgdg.asc"
+            curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$chave"
+            fp=$(gpg --batch --show-keys --with-colons "$chave" | awk -F: '$1 == "pub" {p=1} p && $1 == "fpr" {print $10; p=0}')
+            [ "$fp" = B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8 ] || { echo "Assinante PGDG inesperado"; exit 1; }
+            sudo install -m 0644 "$chave" /usr/share/keyrings/qoro-pgdg.asc
+            echo 'deb [signed-by=/usr/share/keyrings/qoro-pgdg.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' \
+              | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+            # Apenas binários. Cada prova cria seu próprio banco descartável sem rede.
+            echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf > /dev/null
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends postgresql-17
+          fi
+          for bin in initdb pg_ctl postgres psql; do
+            [[ "$("$PG_BIN/$bin" --version)" == "$bin (PostgreSQL) 17."* ]] || { echo "$bin fora do PostgreSQL 17"; exit 1; }
+          done
+          versao=$("$PG_BIN/postgres" --version | awk '{print $3}')
+          echo "PostgreSQL dos testes: $versao"
+          { echo "node=$(node -v)"; echo "pnpm=$(pnpm -v)"; echo "postgres=$versao"; } \
             >> "$RUNNER_TEMP/resumo.kv"
           pnpm install --frozen-lockfile
           [ -z "$(git status --porcelain)" ] || { echo "instalação alterou arquivos rastreados"; exit 1; }
@@ -1372,7 +1393,23 @@ jobs:
       - name: Suíte completa com cobertura e harnesses de banco, e isolamento entre clínicas (Postgres do runner)
         run: |
           set -euo pipefail
-          PG_BIN=$(pg_config --bindir)
+          # Mesma fábrica e binários das provas. Verificar o servidor em execução, sem migrations.
+          "$RUNNER_TEMP/sem-rede" env "SECURITY_PG_BIN=$PG_BIN" node --import tsx --input-type=module <<'JS'
+          import { startScratchSchema } from './scripts/security/scratch-schema.ts';
+          const cluster = await startScratchSchema({ port: 55655, migrations: [], passwordAuth: true });
+          try {
+            const [pg] = await cluster.sql`
+              select current_setting('server_version_num')::int as versao,
+                     current_setting('transaction_timeout') as limite
+            `;
+            if (!(pg.versao >= 170000 && pg.versao < 180000 && pg.limite != null)) {
+              throw new Error('Servidor incompatível com a 0178');
+            }
+            console.log('PostgreSQL em execução:', pg.versao, 'transaction_timeout disponível');
+          } finally {
+            await cluster.stop();
+          }
+          JS
           "$RUNNER_TEMP/gate" vitest_cobertura_db sem-rede env "SECURITY_PG_BIN=$PG_BIN" \
             pnpm vitest run --coverage -c vitest.coverage-db.config.ts
           "$RUNNER_TEMP/gate" security_tenant sem-rede env "SECURITY_PG_BIN=$PG_BIN" pnpm security:tenant
