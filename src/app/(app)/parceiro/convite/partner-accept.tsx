@@ -35,7 +35,13 @@ const UNEXPECTED = 'Não foi possível concluir agora. Verifique a conexão e te
 function takeToken(): string | null {
   const fromHash = new URLSearchParams(window.location.hash.slice(1)).get('t');
   if (window.location.hash) {
-    window.history.replaceState(null, '', window.location.pathname);
+    const path = window.location.pathname;
+    window.history.replaceState(null, '', path);
+    // Na montagem, o roteador do Next ainda pode guardar a URL anterior à limpeza.
+    queueMicrotask(() => {
+      const { pathname, search, hash } = window.location;
+      if (pathname === path && !search && !hash) window.history.replaceState(null, '', path);
+    });
   }
   if (isPartnerInviteToken(fromHash)) {
     window.sessionStorage.setItem(STORAGE_KEY, fromHash);
