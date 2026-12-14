@@ -1,0 +1,169 @@
+{
+  "versao": 1,
+  "unidade": "QORO-EVOL01-E0",
+  "sha_codigo": "18af7e4ee8c1a8f44f0a09ffb9e4745c6b222d61",
+  "sha_pai_controle": "01f96df414c6e6215e326d6937c7ffcaaf2e631a",
+  "base_publicacao": "79577d3a50621d74253ad4c66914f6c1544a5eb4",
+  "focal": [
+    "src/app/(app)/(shell)/configuracoes/parceiros/actions.test.ts",
+    "src/app/(app)/(shell)/configuracoes/parceiros/partner-seats-panel.test.tsx",
+    "src/app/(app)/(shell)/configuracoes/parceiros/partner-seats.test.tsx",
+    "src/app/(app)/(shell)/configuracoes/settings-navigation.test.ts",
+    "src/app/(app)/_lib/session-lock-redirect.test.ts",
+    "src/app/(app)/login/actions.test.ts",
+    "src/app/(app)/login/mfa/actions.test.ts",
+    "src/app/(app)/parceiro/convite/actions.test.ts",
+    "src/app/(app)/parceiro/convite/partner-accept.test.tsx",
+    "src/app/(app)/parceiro/pages.test.tsx",
+    "src/app/api/cron/invites-cleanup/route.test.ts",
+    "src/contexts/health-insurance/migration-ledger.test.ts",
+    "src/contexts/identity/internal/lifecycle.test.ts",
+    "src/contexts/identity/internal/partner-accept.test.ts",
+    "src/contexts/identity/internal/partner-reconcile.test.ts",
+    "src/lib/auth/partner-capabilities.test.ts",
+    "src/lib/auth/partner-denial.test.ts",
+    "src/lib/auth/permission-enforcement-map.test.ts",
+    "src/lib/email/templates/partner-invite.test.ts",
+    "src/lib/http/application-url.test.ts",
+    "src/lib/sanitize/partner-invite-token.test.ts",
+    "src/lib/security/risk-register.test.ts",
+    "src/lib/security/security-inventory.test.ts",
+    "src/lib/trial-access/index.test.ts",
+    "src/lib/trial-access/policy.test.ts",
+    "src/middleware.test.ts"
+  ],
+  "controle": {
+    "testes_sobrepostos": ["src/lib/security/risk-register.test.ts"],
+    "ausentes_no_pai": [],
+    "falhas_esperadas": [
+      {
+        "arquivo": "src/lib/security/risk-register.test.ts",
+        "erro": "assercao",
+        "nome": "registro real do repositório > passa nas regras na data de hoje"
+      },
+      {
+        "arquivo": "src/lib/security/risk-register.test.ts",
+        "erro": "assercao",
+        "nome": "reabertura de 2026-12-10 > concilia os 17 itens vencidos: 16 ativos e 1 no histórico"
+      },
+      {
+        "arquivo": "src/lib/security/risk-register.test.ts",
+        "erro": "assercao",
+        "nome": "reabertura de 2026-12-10 > só encerra com prova que existe no repositório"
+      },
+      {
+        "arquivo": "src/lib/security/risk-register.test.ts",
+        "erro": "assercao",
+        "nome": "reabertura de 2026-12-10 > volta a reprovar no dia seguinte a cada prazo"
+      }
+    ]
+  },
+  "controles_correcao": [
+    {
+      "nome": "ajuda",
+      "testes": ["src/middleware.test.ts"],
+      "retirada": {
+        "tipo": "restaurar",
+        "sha": "71547512631da6fe44455abec6b6eb3c83b34d4b",
+        "arquivos": ["next.config.ts", "src/middleware.ts"]
+      },
+      "falhas_esperadas": [
+        {
+          "arquivo": "src/middleware.test.ts",
+          "nome": "matcher de sessão e cutover HttpOnly > deixa /documentação seguir com sessão, sem redirecionar nem reescrever no middleware",
+          "mensagem": "AssertionError: expected null to be '1' // Object.is equality"
+        },
+        {
+          "arquivo": "src/middleware.test.ts",
+          "nome": "matcher de sessão e cutover HttpOnly > deixa /documenta%C3%A7%C3%A3o seguir com sessão, sem redirecionar nem reescrever no middleware",
+          "mensagem": "AssertionError: expected null to be '1' // Object.is equality"
+        },
+        {
+          "arquivo": "src/middleware.test.ts",
+          "nome": "matcher de sessão e cutover HttpOnly > deixa /documenta%c3%a7%c3%a3o seguir com sessão, sem redirecionar nem reescrever no middleware",
+          "mensagem": "AssertionError: expected null to be '1' // Object.is equality"
+        },
+        {
+          "arquivo": "src/middleware.test.ts",
+          "nome": "matcher de sessão e cutover HttpOnly > não reescreve o endereço acentuado quando o host é 127.0.0.1",
+          "mensagem": "AssertionError: expected 'http://localhost:3000/documentacao' to be null"
+        },
+        {
+          "arquivo": "src/middleware.test.ts",
+          "nome": "matcher de sessão e cutover HttpOnly > o next.config entrega /documenta%C3%A7%C3%A3o pela rota /documentacao",
+          "mensagem": "AssertionError: expected undefined to be '/documentacao' // Object.is equality"
+        },
+        {
+          "arquivo": "src/middleware.test.ts",
+          "nome": "matcher de sessão e cutover HttpOnly > o next.config entrega /documenta%c3%a7%c3%a3o pela rota /documentacao",
+          "mensagem": "AssertionError: expected undefined to be '/documentacao' // Object.is equality"
+        },
+        {
+          "arquivo": "src/middleware.test.ts",
+          "nome": "matcher de sessão e cutover HttpOnly > o next.config entrega /documenta%C3%A7%C3%A3o/agenda pela rota /documentacao/agenda",
+          "mensagem": "AssertionError: expected undefined to be '/documentacao/agenda' // Object.is equality"
+        }
+      ]
+    },
+    {
+      "nome": "aceite",
+      "testes": [
+        "src/app/(app)/login/actions.test.ts",
+        "src/contexts/identity/internal/partner-accept.test.ts"
+      ],
+      "retirada": {
+        "tipo": "substituir",
+        "arquivo": "src/lib/auth/partner-resume.ts",
+        "de": "    });\n    return 'unavailable';\n  }\n}",
+        "para": "    });\n    return 'none';\n  }\n}"
+      },
+      "falhas_esperadas": [
+        {
+          "arquivo": "src/app/(app)/login/actions.test.ts",
+          "nome": "login de usuário verificado pré-tenant > retomada do convite com a leitura de verdade > cadastro ligado, falha na leitura do interruptor: pede nova tentativa, mantém a sessão e depois retoma",
+          "mensagem": "Error: promise rejected \"Error: REDIRECT:/cadastro/continuar\" instead of resolving"
+        },
+        {
+          "arquivo": "src/app/(app)/login/actions.test.ts",
+          "nome": "login de usuário verificado pré-tenant > retomada do convite com a leitura de verdade > cadastro ligado, falha na leitura do vínculo: pede nova tentativa, mantém a sessão e depois retoma",
+          "mensagem": "Error: promise rejected \"Error: REDIRECT:/cadastro/continuar\" instead of resolving"
+        },
+        {
+          "arquivo": "src/app/(app)/login/actions.test.ts",
+          "nome": "login de usuário verificado pré-tenant > retomada do convite com a leitura de verdade > cadastro desligado, falha na leitura do interruptor: pede nova tentativa, mantém a sessão e depois retoma",
+          "mensagem": "Error: expected { Object (error) } to deeply equal { Object (error) }"
+        },
+        {
+          "arquivo": "src/app/(app)/login/actions.test.ts",
+          "nome": "login de usuário verificado pré-tenant > retomada do convite com a leitura de verdade > cadastro desligado, falha na leitura do vínculo: pede nova tentativa, mantém a sessão e depois retoma",
+          "mensagem": "Error: expected { Object (error) } to deeply equal { Object (error) }"
+        },
+        {
+          "arquivo": "src/contexts/identity/internal/partner-accept.test.ts",
+          "nome": "sessão perdida entre o aceite no banco e o fim do aceite > com parceiros desligado (false), distingue bloqueio e ausência",
+          "mensagem": "AssertionError: expected 'none' to be 'unavailable' // Object.is equality"
+        },
+        {
+          "arquivo": "src/contexts/identity/internal/partner-accept.test.ts",
+          "nome": "sessão perdida entre o aceite no banco e o fim do aceite > com parceiros desligado (undefined), distingue bloqueio e ausência",
+          "mensagem": "AssertionError: expected 'none' to be 'unavailable' // Object.is equality"
+        },
+        {
+          "arquivo": "src/contexts/identity/internal/partner-accept.test.ts",
+          "nome": "sessão perdida entre o aceite no banco e o fim do aceite > falha na leitura do interruptor é indisponibilidade, e volta a responder depois",
+          "mensagem": "AssertionError: expected 'none' to be 'unavailable' // Object.is equality"
+        },
+        {
+          "arquivo": "src/contexts/identity/internal/partner-accept.test.ts",
+          "nome": "sessão perdida entre o aceite no banco e o fim do aceite > falha na leitura do convite aberto é indisponibilidade, e volta a responder depois",
+          "mensagem": "AssertionError: expected 'none' to be 'unavailable' // Object.is equality"
+        },
+        {
+          "arquivo": "src/contexts/identity/internal/partner-accept.test.ts",
+          "nome": "sessão perdida entre o aceite no banco e o fim do aceite > falha na leitura do vínculo ativo é indisponibilidade, e volta a responder depois",
+          "mensagem": "AssertionError: expected 'none' to be 'unavailable' // Object.is equality"
+        }
+      ]
+    }
+  ]
+}
