@@ -1,0 +1,151 @@
+name: Provas sintéticas isoladas
+on:
+  push:
+    branches: ['qoro-qa/e0-04-r19-r20-e']
+
+permissions: {}
+concurrency:
+  group: sintetico-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NEXT_PUBLIC_SENTRY_DSN: ''
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  base:
+    if: github.repository == 'joaomarcos-techia/Project_OS' && github.event_name == 'push' && github.ref == 'refs/heads/qoro-qa/e0-04-r19-r20-e'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - shell: bash
+        run: |
+          set -euo pipefail
+          [ "${NEXT_PUBLIC_SENTRY_DSN+x}" = x ] && [ -z "$NEXT_PUBLIC_SENTRY_DSN" ] || exit 1
+          [ -z "${SENTRY_AUTH_TOKEN+x}" ] || exit 1
+          python3 -B -s .github/qa/sintetico/verificar.py base >/dev/null 2>&1
+
+  r19:
+    needs: base
+    if: github.repository == 'joaomarcos-techia/Project_OS' && github.event_name == 'push' && github.ref == 'refs/heads/qoro-qa/e0-04-r19-r20-e' && needs.base.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 55
+    outputs:
+      soma: ${{ steps.local.outputs.soma }}
+      total: ${{ steps.local.outputs.total }}
+      revisao: ${{ steps.local.outputs.revisao }}
+      tentativa: ${{ steps.local.outputs.tentativa }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 11.17.0
+          run_install: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.x'
+          package-manager-cache: false
+      - id: local
+        name: Verificação isolada
+        env:
+          QA_HOST: ${{ runner.environment }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "${NEXT_PUBLIC_SENTRY_DSN+x}" = x ] && [ -z "$NEXT_PUBLIC_SENTRY_DSN" ] || exit 1
+          [ -z "${SENTRY_AUTH_TOKEN+x}" ] || exit 1
+          bash .github/qa/sintetico/trabalho.sh 19
+      - name: Recibo por ordinal
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: recibo-19-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/recibo-19.json
+          retention-days: 7
+          if-no-files-found: error
+          include-hidden-files: false
+
+  r20:
+    needs: base
+    if: github.repository == 'joaomarcos-techia/Project_OS' && github.event_name == 'push' && github.ref == 'refs/heads/qoro-qa/e0-04-r19-r20-e' && needs.base.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 55
+    outputs:
+      soma: ${{ steps.local.outputs.soma }}
+      total: ${{ steps.local.outputs.total }}
+      revisao: ${{ steps.local.outputs.revisao }}
+      tentativa: ${{ steps.local.outputs.tentativa }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 11.17.0
+          run_install: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.x'
+          package-manager-cache: false
+      - id: local
+        name: Verificação isolada
+        env:
+          QA_HOST: ${{ runner.environment }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "${NEXT_PUBLIC_SENTRY_DSN+x}" = x ] && [ -z "$NEXT_PUBLIC_SENTRY_DSN" ] || exit 1
+          [ -z "${SENTRY_AUTH_TOKEN+x}" ] || exit 1
+          bash .github/qa/sintetico/trabalho.sh 20
+      - name: Recibo por ordinal
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: recibo-20-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/recibo-20.json
+          retention-days: 7
+          if-no-files-found: error
+          include-hidden-files: false
+
+  fecho:
+    needs: [base, r19, r20]
+    if: always() && github.repository == 'joaomarcos-techia/Project_OS' && github.event_name == 'push' && github.ref == 'refs/heads/qoro-qa/e0-04-r19-r20-e'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - shell: bash
+        env:
+          BASE: ${{ needs.base.result }}
+          FIM19: ${{ needs.r19.result }}
+          SOMA19: ${{ needs.r19.outputs.soma }}
+          REV19: ${{ needs.r19.outputs.revisao }}
+          TENT19: ${{ needs.r19.outputs.tentativa }}
+          TOTAL19: ${{ needs.r19.outputs.total }}
+          FIM20: ${{ needs.r20.result }}
+          SOMA20: ${{ needs.r20.outputs.soma }}
+          REV20: ${{ needs.r20.outputs.revisao }}
+          TENT20: ${{ needs.r20.outputs.tentativa }}
+          TOTAL20: ${{ needs.r20.outputs.total }}
+        run: |
+          set -euo pipefail
+          python3 -B -s .github/qa/sintetico/verificar.py fecho >/dev/null 2>&1
