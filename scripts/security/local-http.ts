@@ -15,33 +15,40 @@ const root = process.cwd();
 const output = path.join(root, 'dist/security-local');
 const target = path.join(output, 'app');
 const base = 'http://localhost:3217';
-const manifest = z
-  .object({
-    node: z.record(
-      z.string(),
-      z.object({
-        workers: z.record(z.string(), z.unknown()),
-        filename: z.string().optional(),
-        exportedName: z.string().optional(),
-      }),
-    ),
-  })
-  .parse(
-    JSON.parse(
-      await readFile(path.join(target, '.next/server/server-reference-manifest.json'), 'utf8'),
-    ),
+async function loadInputs() {
+  const manifest = z
+    .object({
+      node: z.record(
+        z.string(),
+        z.object({
+          workers: z.record(z.string(), z.unknown()),
+          filename: z.string().optional(),
+          exportedName: z.string().optional(),
+        }),
+      ),
+    })
+    .parse(
+      JSON.parse(
+        await readFile(path.join(target, '.next/server/server-reference-manifest.json'), 'utf8'),
+      ),
+    );
+  const env = z
+    .object({ NODE_ENV: z.literal('production') })
+    .catchall(z.string())
+    .parse(JSON.parse(await readFile(path.join(output, 'runtime-env.json'), 'utf8')));
+  const invalidSessionGeneration = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  const invalidSessionCookieName = supabaseAuthCookieName(
+    env.NEXT_PUBLIC_SUPABASE_URL,
+    invalidSessionGeneration,
   );
-const env = z
-  .object({ NODE_ENV: z.literal('production') })
-  .catchall(z.string())
-  .parse(JSON.parse(await readFile(path.join(output, 'runtime-env.json'), 'utf8')));
-const invalidSessionGeneration = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
-const invalidSessionCookieName = supabaseAuthCookieName(
-  env.NEXT_PUBLIC_SUPABASE_URL,
-  invalidSessionGeneration,
-);
-assert.ok(invalidSessionCookieName, 'runtime env sem nome válido de cookie Supabase');
-const invalidSessionCookie = `${SUPABASE_SESSION_SELECTOR_COOKIE}=${invalidSessionGeneration}; ${invalidSessionCookieName}=invalid`;
+  assert.ok(invalidSessionCookieName, 'runtime env sem nome válido de cookie Supabase');
+  const invalidSessionCookie = `${SUPABASE_SESSION_SELECTOR_COOKIE}=${invalidSessionGeneration}; ${invalidSessionCookieName}=invalid`;
+  return { manifest, env, invalidSessionCookie };
+}
+const { manifest, env, invalidSessionCookie } = await loadInputs().catch(() => {
+  console.error('HTTP FAIL entrada');
+  process.exit(1);
+});
 const server = spawn(
   process.execPath,
   [path.join(root, 'node_modules/next/dist/bin/next'), 'start', '-p', '3217', '-H', 'localhost'],
@@ -70,12 +77,47 @@ interface Observation {
   cspReportOnly: string;
 }
 const observations: Observation[] = [];
+let stage = 'partida';
 /**
  * Corpo inteiro da resposta, para quem precisa ler o JSON: o relatório (`observations`)
  * guarda só os 700 primeiros caracteres, e um JSON maior que isso não se lê do `body`.
  */
 const fullBodies = new WeakMap<Observation, string>();
 const fullBody = (o: Observation): string => fullBodies.get(o) ?? o.body;
+// Cada ação de suporte precisa das duas respostas. A negativa genérica não cobre este contrato.
+function checkPartnerDenials(items: readonly Observation[]): Set<Observation> {
+  const checked = new Set<Observation>();
+  for (const name of ['getPartnerMfaRecovery', 'partnerMfaRecoveryAction', 'partnerBlockAction']) {
+    const absent = items.filter((o) => o.test === `action:no-cookie:${name}`);
+    const invalid = items.filter((o) => o.test === `action:invalid-cookie:${name}`);
+    assert.ok(absent.length === 1 && absent[0]?.status === 401);
+    const response = invalid[0];
+    assert.ok(
+      invalid.length === 1 && response?.status === 200 && response.type === 'text/x-component',
+    );
+    const lines = fullBody(response).split(/\r?\n/u).filter(Boolean);
+    const results = lines.filter((line) => line.startsWith('1:'));
+    assert.equal(results.length, 1);
+    // O único outro quadro do Next é a referência ao resultado, sem dados da aplicação.
+    const metadata = lines.filter((line) => !line.startsWith('1:'));
+    assert.ok(
+      metadata.length <= 1 &&
+        metadata.every((line) =>
+          /^0:\{"a":"\$@1","q":"","i":false,"b":"[A-Za-z0-9_-]+"\}$/u.test(line),
+        ),
+    );
+    const line = results[0];
+    // O formato de fio fechado também rejeita chaves duplicadas e campos extras.
+    assert.ok(
+      name === 'partnerBlockAction'
+        ? line === '1:"denied"'
+        : line === '1:{"outcome":"erro","code":"NEGADO"}' ||
+            line === '1:{"code":"NEGADO","outcome":"erro"}',
+    );
+    checked.add(response);
+  }
+  return checked;
+}
 async function request(
   test: string,
   route: string,
@@ -134,9 +176,10 @@ try {
     });
     server.once('exit', (code) => {
       clearTimeout(timer);
-      reject(new Error(`next start exit ${code}: ${serverLog}`));
+      reject(new Error(`next start exit ${code}`));
     });
   });
+  stage = 'saude';
   for (const [name, headers] of [
     ['baseline', {}],
     [
@@ -189,7 +232,11 @@ try {
       schemaVersion: z.literal('4.03.00'),
       schemaSetSha256: z.string().regex(/^[0-9a-f]{64}$/u),
       failure: z.null(),
-      checks: z.object({ validAccepted: z.literal(true), invalidRejected: z.literal(true), hostileRejected: z.literal(true) }),
+      checks: z.object({
+        validAccepted: z.literal(true),
+        invalidRejected: z.literal(true),
+        hostileRejected: z.literal(true),
+      }),
       ms: z.object({ valid: z.number(), invalid: z.number(), total: z.number() }),
       rssMb: z.number(),
     })
@@ -219,9 +266,26 @@ try {
   // `.wasm` e os XSD: a rota não depende de arquivo fora do bundle.
   const trace = z
     .object({ files: z.array(z.string()) })
-    .parse(JSON.parse(await readFile(path.join(target, '.next/server/app/api/health/tiss-xsd/route.js.nft.json'), 'utf8')));
-  for (const needed of ['xmllint-wasm/xmllint.wasm', 'xmllint-wasm/xmllint-node.js', 'xmllint-wasm/package.json', 'schemas/4.03.00/MANIFEST.json', 'schemas/4.03.00/tissV4_03_00.xsd', 'schemas/4.03.00/tissSimpleTypesV4_03_00.xsd']) {
-    assert.ok(trace.files.some((f) => f.replaceAll('\\', '/').endsWith(needed)), `bundle da rota tiss-xsd sem ${needed}`);
+    .parse(
+      JSON.parse(
+        await readFile(
+          path.join(target, '.next/server/app/api/health/tiss-xsd/route.js.nft.json'),
+          'utf8',
+        ),
+      ),
+    );
+  for (const needed of [
+    'xmllint-wasm/xmllint.wasm',
+    'xmllint-wasm/xmllint-node.js',
+    'xmllint-wasm/package.json',
+    'schemas/4.03.00/MANIFEST.json',
+    'schemas/4.03.00/tissV4_03_00.xsd',
+    'schemas/4.03.00/tissSimpleTypesV4_03_00.xsd',
+  ]) {
+    assert.ok(
+      trace.files.some((f) => f.replaceAll('\\', '/').endsWith(needed)),
+      `bundle da rota tiss-xsd sem ${needed}`,
+    );
   }
   const preflight = await request('csrf:preflight', '/api/health', 'OPTIONS', {
     Origin: 'https://evil.test',
@@ -230,6 +294,7 @@ try {
   });
   assert.equal(preflight.cors, ''); // OPTIONS 204 sem ACAO não autoriza um navegador a ler/escrever.
 
+  stage = 'acoes';
   for (const [id, action] of Object.entries(manifest.node)) {
     const worker = Object.keys(action.workers).find((name) => name.endsWith('/page'));
     if (!worker) continue; // Não existe endpoint de Server Action neste build para worker somente route.ts.
@@ -260,6 +325,7 @@ try {
   assert.ok(action, 'loginAction ausente do manifesto');
   // O controle nativo de Origin executa antes de ler o payload/sessão da ação.
   // O cookie aqui é inválido: não se declara E2E com usuário autenticado.
+  stage = 'origem';
   const csrf = await request(
     'csrf:foreign-origin',
     '/login',
@@ -275,6 +341,7 @@ try {
   assert.equal(csrf.status, 500); // Contrato observado do Next 15: erro fechado, sem executar ação.
   assert.match(serverLog, /Invalid Server Actions request|does not match.*origin/is);
   // --- item 10: a CSP que o servidor REALMENTE devolve --------------------
+  stage = 'cabecalhos';
   const recoveryBridge = await fetch(`${base}/cadastro/retomar`);
   assert.equal(recoveryBridge.status, 200);
   assert.equal(recoveryBridge.headers.get('referrer-policy'), 'no-referrer');
@@ -313,6 +380,8 @@ try {
     assert.ok(page.csp.includes(required), `resposta real perdeu: ${required}`);
   }
 
+  stage = 'negativas';
+  const specific = checkPartnerDenials(observations);
   const failures = observations.filter(
     (item) => item.test.startsWith('action:') && item.status === 200,
   );
@@ -320,6 +389,7 @@ try {
     (item) => item.test.endsWith(':switchAccountAction') && item.loginPage,
   );
   for (const item of failures) {
+    if (specific.has(item)) continue;
     // This action deliberately clears the local MFA session and redirects to
     // login. Next 16 renders that destination as a 200 RSC response.
     if (loginRedirects.includes(item)) {
@@ -347,7 +417,15 @@ try {
     JSON.stringify(
       {
         healthVectors: 12,
-        tissXsd: { engine: xsdReport.engine, validMs: xsdReport.ms.valid, totalMs: xsdReport.ms.total, rssMb: xsdReport.rssMb, tracedFiles: 6, limitsLargeBatchMs: limitsReport.limits.ms.largeBatch, limitsTotalMs: limitsReport.limits.ms.total },
+        tissXsd: {
+          engine: xsdReport.engine,
+          validMs: xsdReport.ms.valid,
+          totalMs: xsdReport.ms.total,
+          rssMb: xsdReport.rssMb,
+          tracedFiles: 6,
+          limitsLargeBatchMs: limitsReport.limits.ms.largeBatch,
+          limitsTotalMs: limitsReport.limits.ms.total,
+        },
         actions: Object.keys(manifest.node).length,
         actionRequests: observations.filter((item) => item.test.startsWith('action:')).length,
         action200WithExplicitDenial: failures.length - loginRedirects.length,
@@ -360,10 +438,17 @@ try {
       2,
     ),
   );
-  // 200 é destacado para análise do envelope: erro de formulário != leitura ou escrita autorizada.
-  for (const item of failures) console.log(JSON.stringify(item));
+} catch {
+  process.exitCode = 1;
+  console.error(`HTTP FAIL ${stage} observacoes=${observations.length}`);
 } finally {
   server.kill();
-  await writeFile(path.join(output, 'http-results.json'), JSON.stringify(observations, null, 2));
-  await writeFile(path.join(output, 'http-server.log'), serverLog);
+  // Um item por observação para a contagem do gate, sem corpo, cabeçalho ou log do servidor.
+  const classes = observations.map(({ test }) =>
+    test.startsWith('action:') ? 'acao' : 'controle',
+  );
+  await writeFile(path.join(output, 'http-results.json'), JSON.stringify(classes)).catch(() => {
+    process.exitCode = 1;
+    console.error('HTTP FAIL recibo');
+  });
 }
