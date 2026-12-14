@@ -1,0 +1,222 @@
+[
+  {
+    "id": "A.prontuario.A",
+    "perfil": "A",
+    "recurso": "prontuario",
+    "alvo": "A",
+    "rota": "/pacientes/{paciente}/prontuarios/{prontuario}",
+    "resultado": "pagina",
+    "marcas": [
+      "prontuarioA"
+    ],
+    "trilha": null
+  },
+  {
+    "id": "A.documento.A",
+    "perfil": "A",
+    "recurso": "documento",
+    "alvo": "A",
+    "rota": "/documentos/{documento}/pdf",
+    "resultado": "pagina",
+    "marcas": [
+      "documentoA"
+    ],
+    "trilha": null
+  },
+  {
+    "id": "A.docPDF.A",
+    "perfil": "A",
+    "recurso": "docPDF",
+    "alvo": "A",
+    "rota": "/documentos/{documento}/pdf/arquivo",
+    "resultado": "pdf",
+    "marcas": [
+      "docPDFA"
+    ],
+    "trilha": null
+  },
+  {
+    "id": "A.receita.A",
+    "perfil": "A",
+    "recurso": "receita",
+    "alvo": "A",
+    "rota": "/prescricoes/{receita}/pdf",
+    "resultado": "pagina",
+    "marcas": [
+      "receitaA"
+    ],
+    "trilha": null
+  },
+  {
+    "id": "A.recPDF.A",
+    "perfil": "A",
+    "recurso": "recPDF",
+    "alvo": "A",
+    "rota": "/prescricoes/{receita}/pdf/arquivo",
+    "resultado": "pdf",
+    "marcas": [
+      "recPDFA"
+    ],
+    "trilha": null
+  },
+  {
+    "id": "B.prontuario.B",
+    "perfil": "B",
+    "recurso": "prontuario",
+    "alvo": "B",
+    "rota": "/pacientes/{paciente}/prontuarios/{prontuario}",
+    "resultado": "pagina",
+    "marcas": [
+      "prontuarioB"
+    ],
+    "trilha": null
+  },
+  {
+    "id": "B.documento.B",
+    "perfil": "B",
+    "recurso": "documento",
+    "alvo": "B",
+    "rota": "/documentos/{documento}/pdf",
+    "resultado": "pagina",
+    "marcas": [
+      "documentoB"
+    ],
+    "trilha": null
+  },
+  {
+    "id": "B.docPDF.B",
+    "perfil": "B",
+    "recurso": "docPDF",
+    "alvo": "B",
+    "rota": "/documentos/{documento}/pdf/arquivo",
+    "resultado": "pdf",
+    "marcas": [
+      "docPDFB"
+    ],
+    "trilha": null
+  },
+  {
+    "id": "B.receita.B",
+    "perfil": "B",
+    "recurso": "receita",
+    "alvo": "B",
+    "rota": "/prescricoes/{receita}/pdf",
+    "resultado": "pagina",
+    "marcas": [
+      "receitaB"
+    ],
+    "trilha": null
+  },
+  {
+    "id": "B.recPDF.B",
+    "perfil": "B",
+    "recurso": "recPDF",
+    "alvo": "B",
+    "rota": "/prescricoes/{receita}/pdf/arquivo",
+    "resultado": "pdf",
+    "marcas": [
+      "recPDFB"
+    ],
+    "trilha": null
+  },
+  {
+    "id": "A.prontuario.B",
+    "perfil": "A",
+    "recurso": "prontuario",
+    "alvo": "B",
+    "rota": "/pacientes/{paciente}/prontuarios/{prontuario}",
+    "resultado": "oculto",
+    "marcas": [],
+    "trilha": null
+  },
+  {
+    "id": "A.documento.B",
+    "perfil": "A",
+    "recurso": "documento",
+    "alvo": "B",
+    "rota": "/documentos/{documento}/pdf",
+    "resultado": "oculto",
+    "marcas": [],
+    "trilha": null
+  },
+  {
+    "id": "A.docPDF.B",
+    "perfil": "A",
+    "recurso": "docPDF",
+    "alvo": "B",
+    "rota": "/documentos/{documento}/pdf/arquivo",
+    "resultado": "negado",
+    "marcas": [],
+    "trilha": null
+  },
+  {
+    "id": "A.receita.B",
+    "perfil": "A",
+    "recurso": "receita",
+    "alvo": "B",
+    "rota": "/prescricoes/{receita}/pdf",
+    "resultado": "oculto",
+    "marcas": [],
+    "trilha": null
+  },
+  {
+    "id": "A.recPDF.B",
+    "perfil": "A",
+    "recurso": "recPDF",
+    "alvo": "B",
+    "rota": "/prescricoes/{receita}/pdf/arquivo",
+    "resultado": "negado",
+    "marcas": [],
+    "trilha": null
+  },
+  {
+    "id": "B.prontuario.A",
+    "perfil": "B",
+    "recurso": "prontuario",
+    "alvo": "A",
+    "rota": "/pacientes/{paciente}/prontuarios/{prontuario}",
+    "resultado": "oculto",
+    "marcas": [],
+    "trilha": null
+  },
+  {
+    "id": "B.documento.A",
+    "perfil": "B",
+    "recurso": "documento",
+    "alvo": "A",
+    "rota": "/documentos/{documento}/pdf",
+    "resultado": "oculto",
+    "marcas": [],
+    "trilha": null
+  },
+  {
+    "id": "B.docPDF.A",
+    "perfil": "B",
+    "recurso": "docPDF",
+    "alvo": "A",
+    "rota": "/documentos/{documento}/pdf/arquivo",
+    "resultado": "negado",
+    "marcas": [],
+    "trilha": null
+  },
+  {
+    "id": "B.receita.A",
+    "perfil": "B",
+    "recurso": "receita",
+    "alvo": "A",
+    "rota": "/prescricoes/{receita}/pdf",
+    "resultado": "oculto",
+    "marcas": [],
+    "trilha": null
+  },
+  {
+    "id": "B.recPDF.A",
+    "perfil": "B",
+    "recurso": "recPDF",
+    "alvo": "A",
+    "rota": "/prescricoes/{receita}/pdf/arquivo",
+    "resultado": "negado",
+    "marcas": [],
+    "trilha": null
+  }
+]
