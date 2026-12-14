@@ -1,0 +1,1504 @@
+diff --git a/.github/workflows/adr-check.yml b/.github/workflows/adr-check.yml
+index 5c95076a..693ae851 100644
+--- a/.github/workflows/adr-check.yml
++++ b/.github/workflows/adr-check.yml
+@@ -7,12 +7,15 @@ on:
+   pull_request:
+     branches: [main]
+ 
++permissions:
++  contents: read
++
+ jobs:
+   adr-advisory:
+     name: Aviso — mudança arquitetural sem ADR
+     runs-on: ubuntu-latest
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+         with:
+           fetch-depth: 0
+ 
+diff --git a/.github/workflows/billing-cancellation.yml b/.github/workflows/billing-cancellation.yml
+index 3268cd86..6572cba4 100644
+--- a/.github/workflows/billing-cancellation.yml
++++ b/.github/workflows/billing-cancellation.yml
+@@ -31,7 +31,7 @@ jobs:
+           set -euo pipefail
+           gh api repos/joaomarcos-techia/Project_OS/releases/assets/752472125 -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/qoro-base.tar"
+           printf '%s  %s\n' '3902f2007742df4016450eeaece806a8f2bc0b535631d33da9a5e691b59ce3f6' "$RUNNER_TEMP/qoro-base.tar" | sha256sum --check
+-      - uses: actions/upload-artifact@v4
++      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+         with:
+           name: cancellation-base-input
+           path: ${{ runner.temp }}/qoro-base.tar
+@@ -43,18 +43,18 @@ jobs:
+     runs-on: ubuntu-24.04
+     timeout-minutes: 35
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+         with:
+           fetch-depth: 0
+           persist-credentials: false
+-      - uses: pnpm/action-setup@v4
++      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+         with:
+           version: 11.17.0
+-      - uses: actions/setup-node@v4
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: 22.23.4
+       - run: pnpm install --frozen-lockfile
+-      - uses: actions/download-artifact@v4
++      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+         with:
+           name: cancellation-base-input
+           path: ${{ runner.temp }}
+@@ -106,7 +106,7 @@ jobs:
+           systemd-analyze verify "$RUNNER_TEMP"/qoro-unit-check/*.service "$RUNNER_TEMP"/qoro-unit-check/*.timer
+       - name: Preserve sanitized reports only
+         if: always()
+-        uses: actions/upload-artifact@v4
++        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+         with:
+           name: cancellation-evidence-${{ github.sha }}
+           path: |
+@@ -116,7 +116,7 @@ jobs:
+           if-no-files-found: warn
+       - name: Preserve revised source package separately, never database data
+         if: always()
+-        uses: actions/upload-artifact@v4
++        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+         with:
+           name: cancellation-source-${{ github.sha }}
+           path: dist/cancellation-proof/*.tar
+diff --git a/.github/workflows/billing-pilot.yml b/.github/workflows/billing-pilot.yml
+index 92662081..3cb238d5 100644
+--- a/.github/workflows/billing-pilot.yml
++++ b/.github/workflows/billing-pilot.yml
+@@ -28,14 +28,14 @@ jobs:
+     runs-on: ubuntu-24.04
+     timeout-minutes: 25
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+         with:
+           fetch-depth: 0
+           persist-credentials: false
+-      - uses: pnpm/action-setup@v4
++      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+         with:
+           version: 11.17.0
+-      - uses: actions/setup-node@v4
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: 22.23.4
+           cache: pnpm
+@@ -62,7 +62,7 @@ jobs:
+           cp "$target/dist/signup-pilot-db.json" dist/signup-pilot-shared.json
+       - name: Preserve synthetic reports only
+         if: always()
+-        uses: actions/upload-artifact@v4
++        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+         with:
+           name: billing-pilot-${{ github.sha }}
+           path: |
+@@ -75,13 +75,13 @@ jobs:
+     runs-on: ubuntu-24.04
+     timeout-minutes: 35
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+         with:
+           persist-credentials: false
+-      - uses: pnpm/action-setup@v4
++      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+         with:
+           version: 11.17.0
+-      - uses: actions/setup-node@v4
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: 22.23.4
+           cache: pnpm
+@@ -118,7 +118,7 @@ jobs:
+           npx --yes supabase@2.122.0 status --workdir .tmp/pilot-supabase -o json 2>/dev/null | node --import tsx scripts/security/signup-local-backend.ts --pilot
+       - name: Preserve sanitized browser summary only
+         if: always()
+-        uses: actions/upload-artifact@v4
++        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+         with:
+           name: billing-pilot-browser-${{ github.sha }}
+           path: dist/signup-pilot-browser-summary.json
+diff --git a/.github/workflows/billing-pix-schema.yml b/.github/workflows/billing-pix-schema.yml
+index 9d3c83b4..ef87f538 100644
+--- a/.github/workflows/billing-pix-schema.yml
++++ b/.github/workflows/billing-pix-schema.yml
+@@ -18,14 +18,14 @@ jobs:
+     runs-on: ubuntu-latest
+     timeout-minutes: 20
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+         with:
+           fetch-depth: 0
+           persist-credentials: false
+-      - uses: pnpm/action-setup@v4
++      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+         with:
+           version: 11.17.0
+-      - uses: actions/setup-node@v4
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: 22
+           cache: pnpm
+diff --git a/.github/workflows/billing-renewal.yml b/.github/workflows/billing-renewal.yml
+index 2bb5267f..80e783e8 100644
+--- a/.github/workflows/billing-renewal.yml
++++ b/.github/workflows/billing-renewal.yml
+@@ -22,14 +22,14 @@ jobs:
+     runs-on: ubuntu-24.04
+     timeout-minutes: 30
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+         with:
+           fetch-depth: 0
+           persist-credentials: false
+-      - uses: pnpm/action-setup@v4
++      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+         with:
+           version: 11.17.0
+-      - uses: actions/setup-node@v4
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: 22.23.4
+           cache: pnpm
+@@ -170,7 +170,7 @@ jobs:
+           NODE
+       - name: Preserve synthetic evidence only
+         if: always()
+-        uses: actions/upload-artifact@v4
++        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+         with:
+           name: billing-renewal-${{ github.sha }}
+           path: |
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 2524dcb6..b50249bb 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -6,6 +6,9 @@ on:
+   pull_request:
+     branches: [main]
+ 
++permissions:
++  contents: read
++
+ concurrency:
+   group: ci-${{ github.workflow }}-${{ github.ref }}
+   cancel-in-progress: true
+@@ -18,7 +21,7 @@ jobs:
+     # limite não muda nenhum gate, apenas evita cancelar uma execução saudável.
+     timeout-minutes: 20
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+ 
+       # Os harnesses de banco do gate de cobertura (abaixo) leem commits de outras frentes pelo git — a cadeia do
+       # DEV com o #53, a 0168 do #64 e a trilha do #59 —, como o workflow de provas de banco. Só leitura; o token
+@@ -32,11 +35,11 @@ jobs:
+             c6e91bf1991fcabe2f30aa67b20914e0ab625a64
+           git config --local --unset-all http.https://github.com/.extraheader || true
+ 
+-      - uses: pnpm/action-setup@v4
++      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+         with:
+           version: 11.17.0
+ 
+-      - uses: actions/setup-node@v4
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           # Alinhado ao runtime: package.json engines.node = 22.x (achado A3).
+           node-version: 22
+@@ -143,7 +146,7 @@ jobs:
+ 
+       - name: Upload E2E report on failure
+         if: failure()
+-        uses: actions/upload-artifact@v4
++        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+         with:
+           name: playwright-report
+           path: playwright-report/
+diff --git a/.github/workflows/convenios-gemini-real.yml b/.github/workflows/convenios-gemini-real.yml
+index 7b12efda..b8e1254f 100644
+--- a/.github/workflows/convenios-gemini-real.yml
++++ b/.github/workflows/convenios-gemini-real.yml
+@@ -41,7 +41,7 @@ jobs:
+     runs-on: ubuntu-latest
+     timeout-minutes: 30
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+         with:
+           persist-credentials: false
+ 
+@@ -56,12 +56,12 @@ jobs:
+             echo "### P11 Gemini real: NOT RUN (segredo de teste ausente)" >> "$GITHUB_STEP_SUMMARY"
+           fi
+ 
+-      - uses: pnpm/action-setup@v4
++      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+         if: steps.key.outputs.present == 'true'
+         with:
+           version: 11.17.0
+ 
+-      - uses: actions/setup-node@v4
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         if: steps.key.outputs.present == 'true'
+         with:
+           node-version: 22
+@@ -108,7 +108,7 @@ jobs:
+             grep -E '^Resumo:' "$f" >> "$GITHUB_STEP_SUMMARY" || true
+           done
+ 
+-      - uses: actions/upload-artifact@v4
++      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+         if: always() && steps.key.outputs.present == 'true'
+         with:
+           name: p11-gemini-real
+diff --git a/.github/workflows/convenios-preview-e2e.yml b/.github/workflows/convenios-preview-e2e.yml
+index 898b5f87..ed0419d6 100644
+--- a/.github/workflows/convenios-preview-e2e.yml
++++ b/.github/workflows/convenios-preview-e2e.yml
+@@ -30,7 +30,6 @@ on:
+ 
+ permissions:
+   contents: read
+-  statuses: write
+ 
+ concurrency:
+   group: convenios-preview-e2e
+@@ -46,13 +45,16 @@ jobs:
+     outputs:
+       groups: ${{ steps.groups.outputs.groups }}
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+       - id: groups
+         run: node -e "const r=require('./e2e/preview-run.json');const n=(r.groups??[r.specs]).length;console.log('groups='+JSON.stringify([...Array(n).keys()]))" >> "$GITHUB_OUTPUT"
+ 
+   preview-e2e:
+     name: Convênios — Playwright no Preview (DEV), grupo ${{ matrix.group }}
+     needs: plan
++    permissions:
++      contents: read
++      statuses: write
+     runs-on: ubuntu-latest
+     timeout-minutes: 40
+     strategy:
+@@ -61,13 +63,13 @@ jobs:
+       matrix:
+         group: ${{ fromJSON(needs.plan.outputs.groups) }}
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+ 
+-      - uses: pnpm/action-setup@v4
++      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+         with:
+           version: 11.17.0
+ 
+-      - uses: actions/setup-node@v4
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: 22
+           cache: pnpm
+@@ -105,7 +107,7 @@ jobs:
+ 
+       - name: Saída do Playwright (texto, sem conta nem cookie)
+         if: always()
+-        uses: actions/upload-artifact@v4
++        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+         with:
+           name: convenios-preview-e2e-${{ github.sha }}-grupo-${{ matrix.group }}
+           path: preview-e2e-output/
+diff --git a/.github/workflows/convenios-synthetic-db-legacy.yml b/.github/workflows/convenios-synthetic-db-legacy.yml
+index 1ea39812..d2bb6b82 100644
+--- a/.github/workflows/convenios-synthetic-db-legacy.yml
++++ b/.github/workflows/convenios-synthetic-db-legacy.yml
+@@ -1,4 +1,4 @@
+-name: "Convênios — provas sintéticas de banco (legado, fora do job principal)"
++name: 'Convênios — provas sintéticas de banco (legado, fora do job principal)'
+ 
+ # Os harnesses de Convênios escritos até 14/11 rodavam no notebook (antes da decisão de 15/11 de não
+ # rodar Postgres local) e ficaram FORA de qualquer workflow. Este job roda todos no runner, em Postgres
+@@ -31,22 +31,22 @@ concurrency:
+ 
+ jobs:
+   legacy:
+-    name: "Convênios — Postgres descartável (legado)"
++    name: 'Convênios — Postgres descartável (legado)'
+     runs-on: ubuntu-latest
+     timeout-minutes: 60
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+ 
+-      - name: "Commits do #53 lidos pela cadeia do DEV (só leitura) e retirada do token do git"
++      - name: 'Commits do #53 lidos pela cadeia do DEV (só leitura) e retirada do token do git'
+         run: |
+           git fetch --no-tags --depth=1 origin             8c591c8f3d89b459a80c30bb36541eae1123861f             97e2c3067ad35ce487a426d966949f7391c37870
+           git config --local --unset-all http.https://github.com/.extraheader || true
+ 
+-      - uses: pnpm/action-setup@v4
++      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+         with:
+           version: 11.17.0
+ 
+-      - uses: actions/setup-node@v4
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: 22
+           cache: pnpm
+@@ -54,132 +54,132 @@ jobs:
+       - name: Install dependencies
+         run: pnpm install --frozen-lockfile
+ 
+-      - name: "Recurso de glosa: XML no XSD oficial"
++      - name: 'Recurso de glosa: XML no XSD oficial'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55580 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-appeal-xml-db.ts
+ 
+-      - name: "Autorizações (P6.1): domínio, consumo e anexos"
++      - name: 'Autorizações (P6.1): domínio, consumo e anexos'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55581 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-authorization-db.ts
+ 
+-      - name: "Lote: exportação assíncrona"
++      - name: 'Lote: exportação assíncrona'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55582 NODE_OPTIONS="--import ./scripts/security/server-only-hook.mjs"             ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/security/health-insurance-batch-export-async-db.ts
+ 
+-      - name: "Lotes (0150): formar, validar, exportar, enviar, retorno"
++      - name: 'Lotes (0150): formar, validar, exportar, enviar, retorno'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55583 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-batches-db.ts
+ 
+-      - name: "Faturamento: pendência e reconcile (P7.4)"
++      - name: 'Faturamento: pendência e reconcile (P7.4)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55584 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-billing-reconcile-db.ts
+ 
+-      - name: "Configuração da clínica (0144)"
++      - name: 'Configuração da clínica (0144)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55585 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-clinic-db.ts
+ 
+-      - name: "Concorrência das operações de Convênios (P14.2)"
++      - name: 'Concorrência das operações de Convênios (P14.2)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55586 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-concurrency-db.ts
+ 
+-      - name: "Configuração por operadora e contratos"
++      - name: 'Configuração por operadora e contratos'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55587 NODE_OPTIONS="--import ./scripts/security/server-only-hook.mjs"             ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/security/health-insurance-config-db.ts
+ 
+-      - name: "Dados da Guia de Consulta (0161)"
++      - name: 'Dados da Guia de Consulta (0161)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55588 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-consulta-overrides-db.ts
+ 
+-      - name: "Importação de contratos"
++      - name: 'Importação de contratos'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55589 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-contract-import-db.ts
+ 
+-      - name: "Coparticipação: cobrança (gateway simulado)"
++      - name: 'Coparticipação: cobrança (gateway simulado)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55590 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-copay-charge-db.ts
+ 
+-      - name: "Cobertura e coparticipação (0148)"
++      - name: 'Cobertura e coparticipação (0148)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55591 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-coverage-db.ts
+ 
+-      - name: "Credenciamento (P2.2)"
++      - name: 'Credenciamento (P2.2)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55592 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-credentials-db.ts
+ 
+-      - name: "Glosas e pagamentos (0152)"
++      - name: 'Glosas e pagamentos (0152)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55593 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-glosses-payments-db.ts
+ 
+-      - name: "Emissão com snapshot cifrado"
++      - name: 'Emissão com snapshot cifrado'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55594 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-guide-issuance-db.ts
+ 
+-      - name: "Serviço da Guia de Consulta"
++      - name: 'Serviço da Guia de Consulta'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55595 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-guide-service-db.ts
+ 
+-      - name: "Guias (0147)"
++      - name: 'Guias (0147)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55596 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-guides-db.ts
+ 
+-      - name: "Ponte com o livro (0153) e separação paciente × operadora (P10.6)"
++      - name: 'Ponte com o livro (0153) e separação paciente × operadora (P10.6)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55597 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-ledger-bridge-db.ts
+ 
+-      - name: "Troca de modalidade pela agenda"
++      - name: 'Troca de modalidade pela agenda'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55598 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-modality-change-db.ts
+ 
+-      - name: "Bloqueio comercial D24 (0151)"
++      - name: 'Bloqueio comercial D24 (0151)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55599 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-premium-gate-db.ts
+ 
+-      - name: "Importação de demonstrativos (P9.5)"
++      - name: 'Importação de demonstrativos (P9.5)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55600 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-statement-import-db.ts
+ 
+-      - name: "Leituras das telas"
++      - name: 'Leituras das telas'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55601 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-ui-data-db.ts
+ 
+-      - name: "Cadeia unida main + #53 + #55"
++      - name: 'Cadeia unida main + #53 + #55'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55602 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-union-chain-db.ts
+ 
+-      - name: "R38: equivalência do livro (soma por clínica)"
++      - name: 'R38: equivalência do livro (soma por clínica)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55604 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/hi-r38-ledger-equivalence-db.ts
+ 
+-      - name: "P15.6: pré-auditoria financeira (12 casos do roteiro, dossiê no resumo)"
++      - name: 'P15.6: pré-auditoria financeira (12 casos do roteiro, dossiê no resumo)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55605 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-financial-preaudit-db.ts
+ 
+-      - name: "B6: retenção documental (inventário, simulação sem efeito, trava, isolamento)"
++      - name: 'B6: retenção documental (inventário, simulação sem efeito, trava, isolamento)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55606 NODE_OPTIONS=--conditions=react-server             pnpm exec tsx scripts/security/health-insurance-retention-db.ts
+diff --git a/.github/workflows/convenios-synthetic-db.yml b/.github/workflows/convenios-synthetic-db.yml
+index ddcebf9b..c589dcea 100644
+--- a/.github/workflows/convenios-synthetic-db.yml
++++ b/.github/workflows/convenios-synthetic-db.yml
+@@ -66,7 +66,7 @@ jobs:
+     timeout-minutes: 40
+     steps:
+       # O commit enviado, exatamente como está (a cadeia do DEV é a do #55, sem merge com a main).
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+ 
+       - name: Commits do #53, do #64 (0168) e do #59 (trilha da plataforma) lidos pelas cadeias (só leitura) e retirada do token do git
+         run: |
+@@ -77,11 +77,11 @@ jobs:
+             c6e91bf1991fcabe2f30aa67b20914e0ab625a64
+           git config --local --unset-all http.https://github.com/.extraheader || true
+ 
+-      - uses: pnpm/action-setup@v4
++      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+         with:
+           version: 11.17.0
+ 
+-      - uses: actions/setup-node@v4
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: 22
+           cache: pnpm
+@@ -146,7 +146,7 @@ jobs:
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55560 NODE_OPTIONS=--conditions=react-server \
+             pnpm exec tsx scripts/security/health-insurance-report-db.ts
+ 
+-      - name: "Hoje é a data civil da clínica: vigência de contrato, credenciamento e termo (virada de dia, mês, ano e horário de verão)"
++      - name: 'Hoje é a data civil da clínica: vigência de contrato, credenciamento e termo (virada de dia, mês, ano e horário de verão)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55651 NODE_OPTIONS="--import ./scripts/security/server-only-hook.mjs"             ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/security/health-insurance-clinic-date-db.ts
+@@ -185,18 +185,18 @@ jobs:
+             ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/security/outbox-shared-cron-db.ts
+ 
+       # P8.4: itens executados adicionais da sessão SP/SADT, com a candidata 0167 depois da cadeia do DEV.
+-      - name: "Itens executados adicionais (P8.4, política P8.4-r aprovada, 0167; 28 provas)"
++      - name: 'Itens executados adicionais (P8.4, política P8.4-r aprovada, 0167; 28 provas)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55569 NODE_OPTIONS="--import ./scripts/security/server-only-hook.mjs"             ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/security/health-insurance-extra-items-db.ts
+ 
+       # Guia nova depois de uma guia cancelada antes do envio (defeito de 24/11): identidade própria, uma por cancelamento.
+-      - name: "Guia nova depois de cancelada (SP/SADT e Consulta; 14 provas)"
++      - name: 'Guia nova depois de cancelada (SP/SADT e Consulta; 14 provas)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55571 NODE_OPTIONS="--import ./scripts/security/server-only-hook.mjs"             ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/security/health-insurance-guide-reissue-db.ts
+ 
+-      - name: "Ensaio da aplicação da 0167 com o migrador real (lock, reaplicação, reversão; 11 provas)"
++      - name: 'Ensaio da aplicação da 0167 com o migrador real (lock, reaplicação, reversão; 11 provas)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55570 NODE_OPTIONS="--import ./scripts/security/server-only-hook.mjs"             ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/security/hi-0167-apply-rehearsal.ts
+@@ -267,7 +267,7 @@ jobs:
+             pnpm exec tsx scripts/security/audit-anchor-db.ts
+ 
+       # Sem Postgres e sem rede externa: duas TSAs locais (OpenSSL do runner) no loopback.
+-      - name: "S5 — selo das âncoras por carimbo de tempo RFC 3161 (8 provas: adulteração, forja, TSA fora, recuperação)"
++      - name: 'S5 — selo das âncoras por carimbo de tempo RFC 3161 (8 provas: adulteração, forja, TSA fora, recuperação)'
+         if: ${{ !cancelled() }}
+         run: pnpm exec tsx scripts/security/audit-anchor-seal-tsa.ts
+ 
+@@ -277,31 +277,31 @@ jobs:
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55631 NODE_OPTIONS=--conditions=react-server PR64_REF=74823d649d8a9aa6f8842bf6cbfb9f953d0470f2 PR59_REF=c6e91bf1991fcabe2f30aa67b20914e0ab625a64 \
+             pnpm exec tsx scripts/security/migration-final-order-db.ts
+ 
+-      - name: "P11 — jornadas de Convênios do agente de IA, lado do Convênios (8 provas)"
++      - name: 'P11 — jornadas de Convênios do agente de IA, lado do Convênios (8 provas)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55641 NODE_OPTIONS=--conditions=react-server \
+             pnpm exec tsx scripts/security/agent-insurance-journeys-db.ts
+ 
+-      - name: "P11.1 — ferramentas reais do agente com Convênios, ponta a ponta no banco (10 provas)"
++      - name: 'P11.1 — ferramentas reais do agente com Convênios, ponta a ponta no banco (10 provas)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55642 NODE_OPTIONS=--conditions=react-server \
+             pnpm exec tsx scripts/security/agent-insurance-tools-db.ts
+ 
+-      - name: "P11.2 — as cinco jornadas do agente com Convênios pela conversa, turno real no banco (6 provas)"
++      - name: 'P11.2 — as cinco jornadas do agente com Convênios pela conversa, turno real no banco (6 provas)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55644 NODE_OPTIONS=--conditions=react-server \
+             pnpm exec tsx scripts/security/agent-insurance-conversation-db.ts
+ 
+-      - name: "S6-A (0173) — documento do usuário: dado legado, unicidade por clínica, CPF cifrado, recusas, banco, concorrência, suporte e reversão (9 provas)"
++      - name: 'S6-A (0173) — documento do usuário: dado legado, unicidade por clínica, CPF cifrado, recusas, banco, concorrência, suporte e reversão (9 provas)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55654 NODE_OPTIONS=--conditions=react-server \
+             pnpm exec tsx scripts/security/user-identity-documents-db.ts
+ 
+-      - name: "Release 0169–0174 com limites de sessão — lock da 0171 negado em 3 s sem aplicar nada, recuperação, pós-voo e a trava das specs de Production (7 provas)"
++      - name: 'Release 0169–0174 com limites de sessão — lock da 0171 negado em 3 s sem aplicar nada, recuperação, pós-voo e a trava das specs de Production (7 provas)'
+         if: ${{ !cancelled() }}
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55653 NODE_OPTIONS=--conditions=react-server \
+diff --git a/.github/workflows/convenios-voa-tiss.yml b/.github/workflows/convenios-voa-tiss.yml
+index cdb7578f..286e1636 100644
+--- a/.github/workflows/convenios-voa-tiss.yml
++++ b/.github/workflows/convenios-voa-tiss.yml
+@@ -1,4 +1,4 @@
+-name: "Convênios — validação independente do corpus TISS (Voa tiss)"
++name: 'Convênios — validação independente do corpus TISS (Voa tiss)'
+ 
+ # Corpus sintético 4.03.00 (c1) na biblioteca aberta da Voa (`tiss`, Apache-2.0), offline: o script
+ # bloqueia a rede antes de importar a biblioteca. Pacote fixado por versão e sha256 do wheel do PyPI;
+@@ -23,27 +23,27 @@ concurrency:
+ 
+ jobs:
+   voa:
+-    name: "Corpus TISS 4.03.00 na Voa tiss (offline)"
++    name: 'Corpus TISS 4.03.00 na Voa tiss (offline)'
+     runs-on: ubuntu-latest
+     timeout-minutes: 10
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+         with:
+           persist-credentials: false
+ 
+-      - uses: actions/setup-python@v5
++      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+         with:
+           python-version: '3.12'
+ 
+-      - name: "Biblioteca tiss 0.5.0 conferida pelo sha256 do wheel"
++      - name: 'Biblioteca tiss 0.5.0 conferida pelo sha256 do wheel'
+         run: |
+           python -m pip download --no-deps --only-binary=:all: -d voa-dl tiss==0.5.0
+           echo "e0cad0c364a81ee11edcc185f995500f9b598c597fee386caa0c0e7e1dc66ec9  voa-dl/tiss-0.5.0-py3-none-any.whl" | sha256sum -c -
+           python -m pip install --only-binary=:all: lxml==6.1.3 google-re2==1.1.20251105
+           python -m pip install --no-deps voa-dl/tiss-0.5.0-py3-none-any.whl
+ 
+-      - name: "38 arquivos: XSD, hash do epílogo e regras, comparados com o resultado gravado"
++      - name: '38 arquivos: XSD, hash do epílogo e regras, comparados com o resultado gravado'
+         run: python -I scripts/tiss/corpus/validate-voa.py --check
+ 
+-      - name: "Falso positivo da Voa com fator de redução/acréscimo (reprodução mínima, sintética)"
++      - name: 'Falso positivo da Voa com fator de redução/acréscimo (reprodução mínima, sintética)'
+         run: python -I scripts/tiss/corpus/voa-repro-reducao-acrescimo.py
+diff --git a/.github/workflows/db-backup.yml b/.github/workflows/db-backup.yml
+index 5750ffcd..0fc9a05a 100644
+--- a/.github/workflows/db-backup.yml
++++ b/.github/workflows/db-backup.yml
+@@ -71,7 +71,7 @@ jobs:
+           echo "backup cifrado: $(wc -c < "$OUT") bytes"
+ 
+       - name: Upload do backup cifrado
+-        uses: actions/upload-artifact@v4
++        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+         with:
+           name: db-backup
+           path: 'prod-*.sql.gpg'
+diff --git a/.github/workflows/gate-b-synthetic.yml b/.github/workflows/gate-b-synthetic.yml
+index 200c03aa..fb1b3a0e 100644
+--- a/.github/workflows/gate-b-synthetic.yml
++++ b/.github/workflows/gate-b-synthetic.yml
+@@ -34,7 +34,7 @@ jobs:
+           gh api repos/joaomarcos-techia/Project_OS/releases/assets/752472125 \
+             -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/qoro-gate-b0.tar"
+           printf '%s  %s\n' '3902f2007742df4016450eeaece806a8f2bc0b535631d33da9a5e691b59ce3f6' "$RUNNER_TEMP/qoro-gate-b0.tar" | sha256sum --check
+-      - uses: actions/upload-artifact@v4
++      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+         with:
+           name: gate-b-frozen-private-input
+           path: ${{ runner.temp }}/qoro-gate-b0.tar
+@@ -47,18 +47,18 @@ jobs:
+     runs-on: ubuntu-24.04
+     timeout-minutes: 35
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+         with:
+           persist-credentials: false
+-      - uses: pnpm/action-setup@v4
++      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+         with:
+           version: 11.17.0
+-      - uses: actions/setup-node@v4
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: 22.23.4
+       - name: Install frozen tool dependencies (no repository secrets)
+         run: pnpm install --frozen-lockfile
+-      - uses: actions/download-artifact@v4
++      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+         with:
+           name: gate-b-frozen-private-input
+           path: ${{ runner.temp }}
+@@ -70,7 +70,7 @@ jobs:
+         run: pnpm exec tsx scripts/gate-b-composed-build.ts "$RUNNER_TEMP/qoro-gate-b0.tar" dist/gate-b-ci/restore.json dist/gate-b-ci
+       - name: Preserve only sanitized reports (never database, ciphertext or build output)
+         if: always()
+-        uses: actions/upload-artifact@v4
++        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+         with:
+           name: gate-b-synthetic-evidence-${{ github.sha }}
+           path: |
+diff --git a/.github/workflows/outbox-capacity-benchmark.yml b/.github/workflows/outbox-capacity-benchmark.yml
+index f17abca1..f9450d37 100644
+--- a/.github/workflows/outbox-capacity-benchmark.yml
++++ b/.github/workflows/outbox-capacity-benchmark.yml
+@@ -35,15 +35,15 @@ jobs:
+     runs-on: ubuntu-latest
+     timeout-minutes: 150
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+       - name: Retirada do token do git
+         run: git config --local --unset-all http.https://github.com/.extraheader || true
+ 
+-      - uses: pnpm/action-setup@v4
++      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+         with:
+           version: 11.17.0
+ 
+-      - uses: actions/setup-node@v4
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: 22
+           cache: pnpm
+@@ -61,7 +61,7 @@ jobs:
+ 
+       - name: Resultado (artefato, só números sintéticos)
+         if: ${{ always() }}
+-        uses: actions/upload-artifact@v4
++        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+         with:
+           name: outbox-capacity-benchmark
+           path: outbox-benchmark/resultado.json
+diff --git a/.github/workflows/platform-audit-synthetic-db.yml b/.github/workflows/platform-audit-synthetic-db.yml
+index 2dac4359..aecbb7ba 100644
+--- a/.github/workflows/platform-audit-synthetic-db.yml
++++ b/.github/workflows/platform-audit-synthetic-db.yml
+@@ -37,15 +37,15 @@ jobs:
+     runs-on: ubuntu-latest
+     timeout-minutes: 20
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+         with:
+           persist-credentials: false
+ 
+-      - uses: pnpm/action-setup@v4
++      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+         with:
+           version: 11.17.0
+ 
+-      - uses: actions/setup-node@v4
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: 22
+           cache: pnpm
+diff --git a/.github/workflows/r61b-composicao.yml b/.github/workflows/r61b-composicao.yml
+index 9846aa09..97368e8b 100644
+--- a/.github/workflows/r61b-composicao.yml
++++ b/.github/workflows/r61b-composicao.yml
+@@ -1,4 +1,4 @@
+-name: "R61-B — composição descartável (#53 + patch do cron compartilhado)"
++name: 'R61-B — composição descartável (#53 + patch do cron compartilhado)'
+ 
+ # Valida o patch R61-B (docs/convenios/r61b/r61b-para-53.patch) SOBRE o commit do PR #53, sem
+ # tocar na branch nem no worktree do #53: o runner busca o commit do #53 por SHA (só leitura),
+@@ -37,7 +37,7 @@ concurrency:
+ 
+ jobs:
+   composicao:
+-    name: "R61-B — #53 + patch (gates do #53 e provas do outbox)"
++    name: 'R61-B — #53 + patch (gates do #53 e provas do outbox)'
+     runs-on: ubuntu-latest
+     timeout-minutes: 75
+     env:
+@@ -47,11 +47,11 @@ jobs:
+       PR53_SHA: 9e6ed4c75aefbf1c97b996e0248c7e70449f074e
+       COMP: /tmp/c53
+     steps:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+         with:
+           fetch-depth: 0
+ 
+-      - name: "Commit do #53 (só leitura) + patch, e retirada do token do git"
++      - name: 'Commit do #53 (só leitura) + patch, e retirada do token do git'
+         run: |
+           git fetch --no-tags origin "$PR53_SHA"
+           git config --local --unset-all http.https://github.com/.extraheader || true
+@@ -70,7 +70,7 @@ jobs:
+           done
+           git -C "$COMP" diff --stat "$PR53_SHA" HEAD
+ 
+-      - name: "Fusão futura (#53 + patch) com o #55: só os conflitos já conhecidos"
++      - name: 'Fusão futura (#53 + patch) com o #55: só os conflitos já conhecidos'
+         run: |
+           COMPOSED="$(git -C "$COMP" rev-parse HEAD)"
+           set +e
+@@ -87,30 +87,30 @@ jobs:
+             echo "Conflito no outbox ou na rota do cron"; exit 1
+           fi
+ 
+-      - uses: pnpm/action-setup@v4
++      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+         with:
+           version: 11.17.0
+ 
+-      - uses: actions/setup-node@v4
++      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+         with:
+           node-version: 22
+ 
+-      - name: "Install (#53 + patch)"
++      - name: 'Install (#53 + patch)'
+         working-directory: /tmp/c53
+         run: pnpm install --frozen-lockfile
+ 
+-      - name: "Typecheck (#53 + patch)"
++      - name: 'Typecheck (#53 + patch)'
+         working-directory: /tmp/c53
+         env:
+           NODE_OPTIONS: --max-old-space-size=4096
+         run: pnpm typecheck
+ 
+-      - name: "Lint (#53 + patch)"
++      - name: 'Lint (#53 + patch)'
+         if: ${{ !cancelled() }}
+         working-directory: /tmp/c53
+         run: pnpm lint
+ 
+-      - name: "Handler registry gate (#53 + patch)"
++      - name: 'Handler registry gate (#53 + patch)'
+         if: ${{ !cancelled() }}
+         working-directory: /tmp/c53
+         env:
+@@ -119,27 +119,27 @@ jobs:
+           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_ci'
+         run: pnpm check:registry:strict
+ 
+-      - name: "Rota do cron e worker, testes dirigidos (#53 + patch)"
++      - name: 'Rota do cron e worker, testes dirigidos (#53 + patch)'
+         if: ${{ !cancelled() }}
+         working-directory: /tmp/c53
+         run: pnpm exec vitest run src/app/api/cron/outbox src/lib/outbox
+ 
+-      - name: "Suíte completa do #53 (#53 + patch)"
++      - name: 'Suíte completa do #53 (#53 + patch)'
+         if: ${{ !cancelled() }}
+         working-directory: /tmp/c53
+         run: pnpm test
+ 
+-      - name: "Security inventory (#53 + patch)"
++      - name: 'Security inventory (#53 + patch)'
+         if: ${{ !cancelled() }}
+         working-directory: /tmp/c53
+         run: pnpm security:inventory
+ 
+-      - name: "Isolamento entre duas clínicas (#53 + patch, Postgres descartável)"
++      - name: 'Isolamento entre duas clínicas (#53 + patch, Postgres descartável)'
+         if: ${{ !cancelled() }}
+         working-directory: /tmp/c53
+         run: SECURITY_PG_BIN="$(pg_config --bindir)" pnpm security:tenant
+ 
+-      - name: "Build (#53 + patch)"
++      - name: 'Build (#53 + patch)'
+         if: ${{ !cancelled() }}
+         working-directory: /tmp/c53
+         env:
+@@ -151,20 +151,20 @@ jobs:
+ 
+       # Daqui em diante, a infraestrutura de harness do #55 entra na pasta (sem commit): o código e as
+       # migrations continuam os do #53 + patch.
+-      - name: "Infraestrutura de harness do #55 na composição"
++      - name: 'Infraestrutura de harness do #55 na composição'
+         if: ${{ !cancelled() }}
+         run: |
+           cp scripts/security/outbox-shared-cron-db.ts scripts/security/outbox-budget-db.ts \
+              scripts/security/scratch-schema.ts scripts/security/server-only-hook.mjs "$COMP/scripts/security/"
+ 
+-      - name: "Worker do outbox: prazo e descarte em bloco (#53 + patch, 6 provas)"
++      - name: 'Worker do outbox: prazo e descarte em bloco (#53 + patch, 6 provas)'
+         if: ${{ !cancelled() }}
+         working-directory: /tmp/c53
+         run: |
+           SECURITY_PG_BIN="$(pg_config --bindir)" PORT=55567 NODE_OPTIONS="--import ./scripts/security/server-only-hook.mjs" \
+             ./node_modules/.bin/tsx --tsconfig tsconfig.scripts.json scripts/security/outbox-budget-db.ts
+ 
+-      - name: "Invocação compartilhada do cron com corte real aos 60 s (#53 + patch, 6 provas)"
++      - name: 'Invocação compartilhada do cron com corte real aos 60 s (#53 + patch, 6 provas)'
+         if: ${{ !cancelled() }}
+         working-directory: /tmp/c53
+         run: |
+diff --git a/docs/security/acoes.md b/docs/security/acoes.md
+index b57dfb51..751c3434 100644
+--- a/docs/security/acoes.md
++++ b/docs/security/acoes.md
+@@ -723,9 +723,9 @@ Tudo aqui é inlinado no bundle do cliente. A coluna de justificativa vem de `sc
+ | `scripts/db-migrate-dev-limited.ts:48`                                                  | `MIGRATE_LOCK_TIMEOUT`                 | `process.env.MIGRATE_LOCK_TIMEOUT`                                          |
+ | `scripts/db-migrate-dev-limited.ts:49`                                                  | `MIGRATE_STATEMENT_TIMEOUT`            | `process.env.MIGRATE_STATEMENT_TIMEOUT`                                     |
+ | `scripts/db-migrate-dev.ts:35`                                                          | `<object>`                             | `process.env`                                                               |
+-| `scripts/db-migrate-prod.ts:266`                                                        | `<object>`                             | `process.env`                                                               |
+-| `scripts/db-migrate-prod.ts:284`                                                        | `<object>`                             | `process.env`                                                               |
+-| `scripts/db-migrate-prod.ts:304`                                                        | `<object>`                             | `process.env`                                                               |
++| `scripts/db-migrate-prod.ts:271`                                                        | `<object>`                             | `process.env`                                                               |
++| `scripts/db-migrate-prod.ts:289`                                                        | `<object>`                             | `process.env`                                                               |
++| `scripts/db-migrate-prod.ts:312`                                                        | `<object>`                             | `process.env`                                                               |
+ | `scripts/db-studio.ts:13`                                                               | `NODE_ENV`                             | `process.env.NODE_ENV`                                                      |
+ | `scripts/db-studio.ts:23`                                                               | `<object>`                             | `process.env`                                                               |
+ | `scripts/delete-test-clinics-prod.ts:159`                                               | `<dynamic>`                            | `process.env[name]`                                                         |
+diff --git a/docs/security/riscos.md b/docs/security/riscos.md
+index a2757952..dc84397d 100644
+--- a/docs/security/riscos.md
++++ b/docs/security/riscos.md
+@@ -8,7 +8,6 @@ Versão pública: situação, datas e equipe responsável. O diagnóstico e a pr
+ 
+ | Peso | Id                             | Status   | Dono                        | Registrado | Revisado   | Prazo                 | Risco                                                   | Evidência / como fechar                       |
+ | ---- | ------------------------------ | -------- | --------------------------- | ---------- | ---------- | --------------------- | ------------------------------------------------------- | --------------------------------------------- |
+-| 9.5  | `webhook-replay-persistido`    | pendente | Engenharia e QA             | 2026-09-10 | 2026-12-13 | revisar em 2026-12-15 | Em acompanhamento. Detalhe no acervo privado da equipe. | Critério e prova no acervo privado da equipe. |
+ | 9    | `ia-gemini-adversarial`        | pendente | QA e coordenação            | 2026-09-10 | 2026-12-13 | revisar em 2026-12-18 | Em acompanhamento. Detalhe no acervo privado da equipe. | Critério e prova no acervo privado da equipe. |
+ | 8    | `idor-http-dois-usuarios`      | pendente | QA                          | 2026-09-10 | 2026-12-13 | revisar em 2026-12-15 | Em acompanhamento. Detalhe no acervo privado da equipe. | Critério e prova no acervo privado da equipe. |
+ | 8    | `runtime-role-sem-bypassrls`   | pendente | Arquitetura                 | 2026-09-11 | 2026-12-13 | revisar em 2026-12-15 | Em acompanhamento. Detalhe no acervo privado da equipe. | Critério e prova no acervo privado da equipe. |
+@@ -30,3 +29,4 @@ Versão pública: situação, datas e equipe responsável. O diagnóstico e a pr
+ | Id                            | Registrado | Prazo original | Encerrado  | Risco original                                       | Fundamento                                            | Prova                                                                                                                         |
+ | ----------------------------- | ---------- | -------------- | ---------- | ---------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+ | `trilha-plataforma-alteravel` | 2026-11-16 | 2026-12-09     | 2026-12-10 | Item encerrado. Detalhe no acervo privado da equipe. | Critério de fechamento cumprido, sem aceite de risco. | evidence/local-2026-12-01/release-tiss/05-prepost-post.json, evidence/local-2026-12-01/pos-release/01-banco-estabilidade.json |
++| `webhook-replay-persistido`   | 2026-09-10 | 2026-12-15     | 2026-12-14 | Item encerrado. Detalhe no acervo privado da equipe. | Critério de fechamento cumprido, sem aceite de risco. | evidence/local-2026-12-13/webhook-replay.json, scripts/security/webhook-replay-db.ts                                          |
+diff --git a/evidence/local-2026-12-13/webhook-replay.json b/evidence/local-2026-12-13/webhook-replay.json
+new file mode 100644
+index 00000000..a3de5bf1
+--- /dev/null
++++ b/evidence/local-2026-12-13/webhook-replay.json
+@@ -0,0 +1,14 @@
++{
++  "commit": "d02871e73039b00764da7af356af0813b0039890",
++  "sha256": "69f6a43762a84b55f80e363dda7347f3a87c193c0256b8a1bfd62a46d6b4b910",
++  "falhas": 0,
++  "cenarios": 33,
++  "distintos": 33,
++  "concorrencia": {
++    "processados": 1,
++    "duplicados": 7
++  },
++  "ordens": 2,
++  "persistenciaConferida": true,
++  "controle17": true
++}
+diff --git a/scripts/db-migrate-prod.ts b/scripts/db-migrate-prod.ts
+index 129111a1..dfd80830 100644
+--- a/scripts/db-migrate-prod.ts
++++ b/scripts/db-migrate-prod.ts
+@@ -11,7 +11,7 @@
+  *   - SUPABASE_PROJECT_ENV=prod              (explicit opt-in)
+  *   - DATABASE_URL_PROD                      (target connection)
+  *   - URL contains sslmode=require
+- *   - pg_dump and gpg available on PATH; BACKUP_PASSPHRASE configured, except the three narrowly gated managed-backup
++ *   - pg_dump and gpg available on PATH; BACKUP_PASSPHRASE configured, except the restored backup for 0177–0180 and the managed-backup
+  *     modes for TISS 0169–0174, the commercial 0175 and the Feedback hotfix 0176 (see scripts/prod-migration-target.ts
+  *     `decideBackupMode`).
+  *   - MIGRATION_FAILED.md absent from repo root
+@@ -28,7 +28,7 @@
+  *   - `--expect-to <tag>` (required to migrate, scripts/prod-migration-target.ts): the LAST pending
+  *     migration must be exactly that tag — nothing beyond it is ever applied. TISS 0169–0174 needs its own daily GO;
+  *     the 0175 must be the only pending entry and needs a separate daily commercial GO; the same for the 0176, with
+- *     its own daily GO (FEEDBACK_0176_PRODUCTION_DDL_GO).
++ *     its own daily GO (FEEDBACK_0176_PRODUCTION_DDL_GO). 0177–0180 need PARTNERS_PRODUCTION_DDL_GO and proof of recovery.
+  *     Checked read-only before the backup and again inside the lock.
+  *   - SESSION LIMITS (scripts/migrate-session-limits.ts, `PRODUCTION_MIGRATION_LIMITS`): the Drizzle migrator runs
+  *     in-process on ONE session-pooler connection with `lock_timeout` 3s, `statement_timeout` 60s,
+@@ -54,6 +54,7 @@ import {
+   migrateWithSessionLimits,
+ } from './migrate-session-limits';
+ import {
++  assertPartnerBase,
+   assertPendingWithinTarget,
+   decideBackupMode,
+   parseExpectTo,
+@@ -64,6 +65,7 @@ import {
+   READ_ONLY_CHECK_APPLICATION_NAME,
+   checkComposition,
+   checkCompositionInReadOnlyTx,
++  readJournalWithHashes,
+ } from './security/migration-composition-io';
+ 
+ const REPO_ROOT = process.cwd();
+@@ -168,6 +170,9 @@ async function guardComposition(
+     if (moment === 'after' && plan.pending.length > 0) {
+       throw new Error(`migrations still pending after migrate: ${plan.pending.join(', ')}`);
+     }
++    if (plan.pending[0] === '0177_partner_links') {
++      assertPartnerBase(plan, readJournalWithHashes(folder));
++    }
+     return plan.pending;
+   } finally {
+     await client.end({ timeout: 5 });
+@@ -289,6 +294,9 @@ async function main(): Promise<void> {
+     if (backup.mode === 'local-dump') {
+       backupPath = await takeEncryptedProdBackup(migrateUrl, BACKUPS_DIR, 'prod-pre-migration');
+       console.log(`[migrate:prod] encrypted backup OK -> ${backupPath}`);
++    } else if (backup.mode === 'restored-0177-0180') {
++      backupPath = backup.mode + ':' + backup.receipt;
++      console.log('[migrate:prod] 0177–0180: recibos de cópia, restauração e réplica conferidos.');
+     } else {
+       backupPath = `${backup.mode}:${backup.managedBackupAt}`;
+       console.log(
+diff --git a/scripts/prod-migration-target.ts b/scripts/prod-migration-target.ts
+index e84ba2aa..1cb43539 100644
+--- a/scripts/prod-migration-target.ts
++++ b/scripts/prod-migration-target.ts
+@@ -9,11 +9,18 @@
+  *     (ou alvo que não está pendente) recusa antes do backup e de novo dentro do lock, sem escrever nada.
+  *   - 0169–0174 exigem o GO TISS do dia UTC; a 0175 exige estar sozinha e ter seu GO comercial próprio.
+  *   - 0176 (hotfix de Feedback com privilégio mínimo, aprovado pelo fundador, mestre §59.5) exige estar sozinha e ter
+- *     seu GO do dia; migration posterior à 0176 exige gate próprio.
++ *     seu GO do dia. 0177–0180 só entram juntas, com GO próprio e prova de restauração.
+  *
+- * Funções puras, testadas em `src/lib/operations/prod-migration-target.test.ts`.
++ * Guardas testadas em `src/lib/operations/prod-migration-target.test.ts`.
+  */
+ 
++import { createHash } from 'node:crypto';
++import { readFileSync } from 'node:fs';
++import { join } from 'node:path';
++import { z } from 'zod';
++
++import type { CompositionJournalEntry, CompositionPlan } from '@/lib/db/migration-composition';
++
+ /** A faixa TISS termina na 0174; a 0175 é comercial. */
+ export const RELEASE_GATED_FROM_IDX = 169;
+ export const RELEASE_GATED_LAST_IDX = 174;
+@@ -25,6 +32,130 @@ export interface PendingEntry {
+   tag: string;
+ }
+ 
++const PARTNER_BACKUP_MODE = 'restored-0177-0180';
++const PARTNER_BACKUP_PROOF_SHA256 =
++  '668a7235514a2ad6a584e1dbc971db51c963c4075d83c6a1ff700a7a7d5522c7';
++const PARTNER_BATCH = [
++  {
++    idx: 177,
++    tag: '0177_partner_links',
++    when: 1796592173857,
++    sha256: '702863ca71b8029cb4367b4848747951bddec92261ea5c2f19da9c7550f0946a',
++  },
++  {
++    idx: 178,
++    tag: '0178_partner_api',
++    when: 1796678573857,
++    sha256: '8ea858782721963b632e737a5eaa784892a4fb854678e60f7fccd7f04a3508f1',
++  },
++  {
++    idx: 179,
++    tag: '0179_partner_mfa_recovery',
++    when: 1796764973857,
++    sha256: 'db5e7e60928d8c92c8d30d714317e453752a6cda4a91470c1ccb726420a8fe24',
++  },
++  {
++    idx: 180,
++    tag: '0180_revoke_public_plan_claims',
++    when: 1796851373857,
++    sha256: 'a925c2b616b2cdb339cd5e7f84b0b4f609cc52a3d2a119628684c915db366723',
++  },
++] as const;
++const PARTNER_BASE = {
++  ...FEEDBACK_MIGRATION,
++  when: 1796505773857,
++  sha256: '0fece3550ef3a770162217e455c9e9266bbf399bc23d53f63d0bbdc0390f865a',
++};
++
++function isPartnerBatch(pending: readonly PendingEntry[]): boolean {
++  return (
++    pending.length === PARTNER_BATCH.length &&
++    PARTNER_BATCH.every(
++      (entry, i) => pending[i]?.tag === entry.tag && pending[i]?.idx === entry.idx,
++    )
++  );
++}
++
++// O guarda de composição já comparou o histórico do banco com o journal.
++export function assertPartnerBase(
++  plan: Pick<CompositionPlan, 'applied' | 'lastAppliedAt'>,
++  journal: readonly CompositionJournalEntry[],
++): void {
++  if (
++    plan.lastAppliedAt !== String(PARTNER_BASE.when) ||
++    plan.applied.length !== PARTNER_BASE.idx + 1 ||
++    new Set(plan.applied).size !== plan.applied.length ||
++    !plan.applied.includes(PARTNER_BASE.tag)
++  ) {
++    throw new Error('0177–0180 exigem o histórico completo até a 0176');
++  }
++  for (const entry of [PARTNER_BASE, ...PARTNER_BATCH]) {
++    const item = journal[entry.idx];
++    if (
++      item?.idx !== entry.idx ||
++      item.tag !== entry.tag ||
++      item.when !== entry.when ||
++      item.sha256 !== entry.sha256
++    ) {
++      throw new Error('0176–0180 divergem da sequência revisada');
++    }
++  }
++}
++
++// O operador fornece as somas aprovadas de b2-inicio.json e b2.json, nessa ordem.
++// A primeira vincula a cópia e o ensaio de restauração. Nenhum arquivo de dados é aberto.
++function restoredBackup(env: Readonly<Record<string, string | undefined>>): BackupDecision {
++  const dir = env.PROD_RESTORED_BACKUP_DIR;
++  const proof = env.PROD_RESTORED_BACKUP_PROOF ?? '';
++  if (!dir || !/^[a-f0-9]{64}:[a-f0-9]{64}$/u.test(proof)) {
++    throw new Error('Faltam o diretório e as somas dos recibos de recuperação');
++  }
++  const [marker = '', replica = ''] = proof.split(':');
++  const receipt = (file: string, expected: string) => {
++    const bytes = readFileSync(join(dir, file));
++    if (createHash('sha256').update(bytes).digest('hex') !== expected) {
++      throw new Error('Soma divergente no recibo de recuperação');
++    }
++    const parsed: unknown = JSON.parse(bytes.toString('utf8'));
++    return parsed;
++  };
++  const checksum = z.string().regex(/^[a-f0-9]{64}$/u);
++  const refs = z
++    .object({ copia: checksum, restauracao: checksum })
++    .parse(receipt('b2-inicio.json', marker));
++  const copy = z
++    .object({
++      sintetico: z.literal(false),
++      banco: checksum,
++      acervo: checksum,
++      buckets: z.literal(6),
++      objetos: z.literal(42),
++    })
++    .parse(receipt('copia.json', refs.copia));
++  if (copy.banco === copy.acervo) throw new Error('Cópia incompleta');
++  z.object({
++    historico: z.literal(PARTNER_BASE.idx + 1),
++    pastas: z.literal(copy.buckets),
++    objetos: z.literal(copy.objetos),
++    extensoes: z.literal(7),
++    tabelas: z.number().int().positive(),
++    linhas: z.number().int().positive(),
++  }).parse(receipt('restauracao.json', refs.restauracao));
++  z.object({
++    copia: z.literal(refs.copia),
++    simulado: z.literal(false),
++    arquivos: z.literal(2),
++    versoes: z.literal(2),
++    conferidos: z.literal(2),
++    dias: z.literal(90),
++  }).parse(receipt('b2.json', replica));
++  // Uma troca coordenada dos quatro arquivos e das duas somas também precisa ser recusada.
++  if (createHash('sha256').update(proof, 'ascii').digest('hex') !== PARTNER_BACKUP_PROOF_SHA256) {
++    throw new Error('Recibos de recuperação fora da referência aprovada para 0177–0180');
++  }
++  return { mode: PARTNER_BACKUP_MODE, receipt: marker };
++}
++
+ export function parseExpectTo(argv: readonly string[]): string | null {
+   const i = argv.indexOf('--expect-to');
+   if (i < 0) return null;
+@@ -104,9 +235,15 @@ export function assertPendingWithinTarget(
+     }
+   }
+   if (pending.some((p) => p.idx > FEEDBACK_MIGRATION.idx)) {
+-    throw new Error(
+-      'migration posterior à 0176 exige gate próprio antes de executar em Production',
+-    );
++    if (!isPartnerBatch(pending)) {
++      throw new Error(
++        'migration posterior à 0176 exige gate próprio antes de executar em Production',
++      );
++    }
++    const go = 'partners-0177-0180-' + now.toISOString().slice(0, 10);
++    if (env.PARTNERS_PRODUCTION_DDL_GO !== go) {
++      throw new Error('0177–0180 exigem PARTNERS_PRODUCTION_DDL_GO=' + go);
++    }
+   }
+ }
+ 
+@@ -126,7 +263,7 @@ export function assertPendingWithinTarget(
+  * A 0175 tem modo gerenciado próprio, restrito a ela, backup recente e aceite específico do risco de recuperação.
+  * A 0176 também (`managed-feedback-0176`): só ela pendente, backup físico gerenciado COMPLETED de até 36 h e o aceite
+  * do dia do recuo por DDL (`scripts/security/feedback-0176-rollback.ts`), não por restauração.
+- * Sem a variável de modo, o dump local continua obrigatório.
++ * Para 0177–0180 só vale a recuperação comprovada. Para as anteriores, sem modo, exige dump local.
+  */
+ export const B2_BACKUP_MODE = 'managed-b2-0169-0174';
+ export const RECEIPT_BACKUP_MODE = 'managed-receipt-0175';
+@@ -142,6 +279,7 @@ export const B2_RELEASE_TAGS = [
+ const B2_MAX_BACKUP_AGE_MS = 36 * 60 * 60 * 1000;
+ 
+ export type BackupDecision =
++  | { mode: typeof PARTNER_BACKUP_MODE; receipt: string }
+   | { mode: 'local-dump' }
+   | { mode: 'managed-b2'; managedBackupAt: string }
+   | { mode: 'managed-receipt'; managedBackupAt: string }
+@@ -153,6 +291,12 @@ export function decideBackupMode(
+   now: Date,
+ ): BackupDecision {
+   const raw = env.PROD_MIGRATION_BACKUP_MODE;
++  if (raw === PARTNER_BACKUP_MODE || pending.some((entry) => entry.idx > FEEDBACK_MIGRATION.idx)) {
++    if (raw !== PARTNER_BACKUP_MODE || !isPartnerBatch(pending)) {
++      throw new Error('0177–0180 exigem o lote exato e a cópia restaurada, sem dump local');
++    }
++    return restoredBackup(env);
++  }
+   if (raw === undefined || raw === '') return { mode: 'local-dump' };
+   if (raw !== B2_BACKUP_MODE && raw !== RECEIPT_BACKUP_MODE && raw !== FEEDBACK_BACKUP_MODE) {
+     throw new Error(`PROD_MIGRATION_BACKUP_MODE desconhecido: ${raw}`);
+diff --git a/scripts/security/risk-register.ts b/scripts/security/risk-register.ts
+index fa4ffbc5..0ef264c9 100644
+--- a/scripts/security/risk-register.ts
++++ b/scripts/security/risk-register.ts
+@@ -59,17 +59,6 @@ const ENCERRADO_RISCO = 'Item encerrado. Detalhe no acervo privado da equipe.';
+ const ENCERRADO_FUNDAMENTO = 'Critério de fechamento cumprido, sem aceite de risco.';
+ 
+ export const RISK_REGISTER: RiskEntry[] = [
+-  {
+-    id: 'webhook-replay-persistido',
+-    peso: 9.5,
+-    risco: DETALHE_PRIVADO,
+-    status: 'pendente',
+-    dono: 'Engenharia e QA',
+-    registradoEm: REGISTRADO_EM,
+-    revisadoEm: REVISADO_EM,
+-    revisarEm: '2026-12-15',
+-    evidencia: PROVA_PRIVADA,
+-  },
+   {
+     id: 'idor-http-dois-usuarios',
+     peso: 8,
+@@ -255,6 +244,19 @@ export const CLOSED_RISKS: ClosedRiskEntry[] = [
+       'evidence/local-2026-12-01/pos-release/01-banco-estabilidade.json',
+     ],
+   },
++  {
++    id: 'webhook-replay-persistido',
++    peso: 9.5,
++    risco: ENCERRADO_RISCO,
++    registradoEm: REGISTRADO_EM,
++    prazoOriginal: '2026-12-15',
++    encerradoEm: '2026-12-14',
++    fundamento: ENCERRADO_FUNDAMENTO,
++    evidencia: [
++      'evidence/local-2026-12-13/webhook-replay.json',
++      'scripts/security/webhook-replay-db.ts',
++    ],
++  },
+ ];
+ 
+ export interface RiskViolation {
+diff --git a/src/lib/operations/prod-migration-target.test.ts b/src/lib/operations/prod-migration-target.test.ts
+index 233d217e..71c5b064 100644
+--- a/src/lib/operations/prod-migration-target.test.ts
++++ b/src/lib/operations/prod-migration-target.test.ts
+@@ -1,6 +1,13 @@
++import { createHash } from 'node:crypto';
++import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++
+ import { describe, expect, it } from 'vitest';
+ 
+ import {
++  B2_BACKUP_MODE,
++  assertPartnerBase,
+   FEEDBACK_BACKUP_MODE,
+   FEEDBACK_MIGRATION,
+   RELEASE_GATED_FROM_IDX,
+@@ -16,6 +23,8 @@ import {
+   releaseGoFor,
+ } from '../../../scripts/prod-migration-target';
+ 
++import { readJournalWithHashes } from '../../../scripts/security/migration-composition-io';
++
+ const NOW = new Date('2026-12-02T10:00:00Z');
+ const tail = (from: number, to: number) =>
+   Array.from({ length: to - from + 1 }, (_, i) => ({
+@@ -422,3 +431,133 @@ describe('db:migrate:prod — hotfix 0176 (Feedback com privilégio mínimo) com
+     ).toThrow(/0176 como única pendente/u);
+   });
+ });
++
++describe('db:migrate:prod — lote 0177–0180 com cópia restaurada', () => {
++  const lote = [
++    { idx: 177, tag: '0177_partner_links' },
++    { idx: 178, tag: '0178_partner_api' },
++    { idx: 179, tag: '0179_partner_mfa_recovery' },
++    { idx: 180, tag: '0180_revoke_public_plan_claims' },
++  ];
++  const alvo = lote[3]!.tag;
++  const modo = 'restored-0177-0180';
++  const autorizado = 'partners-0177-0180-2026-12-02';
++  const go = { PARTNERS_PRODUCTION_DDL_GO: autorizado };
++
++  it('só libera a lista inteira na ordem, com a tag final e o GO UTC próprio', () => {
++    expect(() => assertPendingWithinTarget(lote, alvo, go, NOW)).not.toThrow();
++    for (const valor of [undefined, 'true', feedbackGoFor(NOW), 'partners-0177-0180-2026-12-01']) {
++      expect(() =>
++        assertPendingWithinTarget(lote, alvo, { PARTNERS_PRODUCTION_DDL_GO: valor }, NOW),
++      ).toThrow(/PARTNERS_PRODUCTION_DDL_GO/u);
++    }
++    expect(() => assertPendingWithinTarget(lote, lote[2]!.tag, go, NOW)).toThrow(/além/u);
++    for (const errado of [
++      lote.slice(1),
++      [lote[1]!, lote[0]!, ...lote.slice(2)],
++      [...lote, { idx: 181, tag: '0181_extra' }],
++      [{ ...lote[0]!, idx: 178 }, ...lote.slice(1)],
++      [{ idx: 177, tag: '0177_outra' }, ...lote.slice(1)],
++    ]) {
++      expect(() => assertPendingWithinTarget(errado, errado.at(-1)!.tag, go, NOW)).toThrow(
++        /posterior à 0176/u,
++      );
++      expect(() =>
++        decideBackupMode({ ...go, PROD_MIGRATION_BACKUP_MODE: modo }, errado, NOW),
++      ).toThrow();
++    }
++  });
++
++  it('confere o histórico até a 0176 e o conteúdo do lote, inclusive antes da segunda leitura', () => {
++    const journal = readJournalWithHashes('drizzle/migrations').slice(0, 181);
++    const ledger = {
++      lastAppliedAt: String(journal[176]!.when),
++      applied: journal.slice(0, 177).map((e) => e.tag),
++    };
++    expect(() => assertPartnerBase(ledger, journal)).not.toThrow();
++    expect(() => assertPartnerBase({ ...ledger, lastAppliedAt: '1' }, journal)).toThrow();
++    expect(() =>
++      assertPartnerBase({ ...ledger, applied: ledger.applied.slice(1) }, journal),
++    ).toThrow();
++    for (const idx of [176, 177, 178, 179, 180]) {
++      const mudanca = journal.map((e) => (e.idx === idx ? { ...e, sha256: '0'.repeat(64) } : e));
++      expect(() => assertPartnerBase(ledger, mudanca)).toThrow();
++    }
++  });
++
++  it('sem prova de cópia e restauração recusa até o modo padrão, sem herdar aceites', () => {
++    for (const mode of ['', B2_BACKUP_MODE, RECEIPT_BACKUP_MODE, FEEDBACK_BACKUP_MODE, modo]) {
++      expect(() =>
++        decideBackupMode({ ...go, PROD_MIGRATION_BACKUP_MODE: mode }, lote, NOW),
++      ).toThrow();
++    }
++    expect(() =>
++      decideBackupMode({ ...go, PROD_MIGRATION_BACKUP_MODE: modo }, [FEEDBACK_MIGRATION], NOW),
++    ).toThrow();
++  });
++
++  it('recusa recibos diferentes dos aprovados mesmo com todas as somas recalculadas', () => {
++    const dir = mkdtempSync(join(tmpdir(), 'recibos-lote-'));
++    function gravar(file: string, data: object) {
++      const bytes = JSON.stringify(data);
++      writeFileSync(join(dir, file), bytes);
++      return createHash('sha256').update(bytes).digest('hex');
++    }
++    try {
++      const dados = {
++        sintetico: false,
++        buckets: 6,
++        objetos: 42,
++        banco: 'a'.repeat(64),
++        acervo: 'b'.repeat(64),
++      };
++      const copia = gravar('copia.json', dados);
++      const restauracao = gravar('restauracao.json', {
++        historico: 177,
++        pastas: 6,
++        objetos: 42,
++        extensoes: 7,
++        tabelas: 9,
++        linhas: 10,
++      });
++      const marca = gravar('b2-inicio.json', { copia, restauracao });
++      const externo = { simulado: false, copia, arquivos: 2, versoes: 2, conferidos: 2, dias: 90 };
++      const b2 = gravar('b2.json', externo);
++      const env = {
++        ...go,
++        PROD_MIGRATION_BACKUP_MODE: modo,
++        PROD_RESTORED_BACKUP_DIR: dir,
++        PROD_RESTORED_BACKUP_PROOF: marca + ':' + b2,
++      };
++      expect(() => decideBackupMode(env, lote, NOW)).toThrow(/referência aprovada/u);
++      const novaCopia = gravar('copia.json', {
++        ...dados,
++        banco: 'c'.repeat(64),
++        acervo: 'd'.repeat(64),
++      });
++      const novaMarca = gravar('b2-inicio.json', { copia: novaCopia, restauracao });
++      const novaReplica = gravar('b2.json', { ...externo, copia: novaCopia });
++      expect(() =>
++        decideBackupMode(
++          { ...env, PROD_RESTORED_BACKUP_PROOF: novaMarca + ':' + novaReplica },
++          lote,
++          NOW,
++        ),
++      ).toThrow(/referência aprovada/u);
++      gravar('copia.json', dados);
++      gravar('b2-inicio.json', { copia, restauracao });
++      expect(() =>
++        decideBackupMode({ ...env, PROD_RESTORED_BACKUP_PROOF: '' }, lote, NOW),
++      ).toThrow();
++      const simulado = gravar('b2.json', { ...externo, simulado: true });
++      expect(() =>
++        decideBackupMode({ ...env, PROD_RESTORED_BACKUP_PROOF: marca + ':' + simulado }, lote, NOW),
++      ).toThrow();
++      gravar('b2.json', externo);
++      gravar('restauracao.json', { historico: 176 });
++      expect(() => decideBackupMode(env, lote, NOW)).toThrow(/Soma divergente/u);
++    } finally {
++      rmSync(dir, { recursive: true, force: true });
++    }
++  });
++});
+diff --git a/src/lib/security/risk-register.test.ts b/src/lib/security/risk-register.test.ts
+index e64c8442..706ff9fb 100644
+--- a/src/lib/security/risk-register.test.ts
++++ b/src/lib/security/risk-register.test.ts
+@@ -117,7 +117,6 @@ describe('registro real do repositório', () => {
+   it('cobre os itens que o trabalho local não fechou', () => {
+     // Se um destes sair do registro sem virar código, o risco some do radar.
+     for (const id of [
+-      'webhook-replay-persistido',
+       'idor-http-dois-usuarios',
+       'ia-gemini-adversarial',
+       'csrf-sessao-valida',
+@@ -136,12 +135,7 @@ describe('registro real do repositório', () => {
+ 
+ describe('reabertura de 2026-12-10', () => {
+   const prazos = {
+-    '2026-12-15': [
+-      'csrf-sessao-valida',
+-      'idor-http-dois-usuarios',
+-      'runtime-role-sem-bypassrls',
+-      'webhook-replay-persistido',
+-    ],
++    '2026-12-15': ['csrf-sessao-valida', 'idor-http-dois-usuarios', 'runtime-role-sem-bypassrls'],
+     '2026-12-16': [
+       'ci-supply-chain',
+       'csp-nonce-inline-script',
+@@ -159,9 +153,12 @@ describe('reabertura de 2026-12-10', () => {
+   };
+   const reabertos = Object.values(prazos).flat().sort();
+ 
+-  it('concilia os 17 itens vencidos: 16 ativos e 1 no histórico', () => {
++  it('concilia os 17 itens vencidos: 15 ativos e 2 no histórico', () => {
+     expect(RISK_REGISTER.map((entry) => entry.id).sort()).toEqual(reabertos);
+-    expect(CLOSED_RISKS.map((entry) => entry.id)).toEqual(['trilha-plataforma-alteravel']);
++    expect(CLOSED_RISKS.map((entry) => entry.id)).toEqual([
++      'trilha-plataforma-alteravel',
++      'webhook-replay-persistido',
++    ]);
+     for (const entry of RISK_REGISTER) {
+       expect(entry.revisadoEm, entry.id).toBe('2026-12-13');
+       const prazo = Object.entries(prazos).find(([, ids]) => ids.includes(entry.id));
+@@ -172,6 +169,24 @@ describe('reabertura de 2026-12-10', () => {
+     }
+   });
+ 
++  it('preserva a prova de reentrega persistida sem repetir o efeito concorrente', () => {
++    const replay = CLOSED_RISKS.find((entry) => entry.id === 'webhook-replay-persistido');
++    expect(replay?.prazoOriginal).toBe('2026-12-15');
++    const file = 'evidence/local-2026-12-13/webhook-replay.json';
++    expect(replay?.evidencia).toContain(file);
++    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
++      commit: 'd02871e73039b00764da7af356af0813b0039890',
++      sha256: '69f6a43762a84b55f80e363dda7347f3a87c193c0256b8a1bfd62a46d6b4b910',
++      falhas: 0,
++      cenarios: 33,
++      distintos: 33,
++      concorrencia: { processados: 1, duplicados: 7 },
++      ordens: 2,
++      persistenciaConferida: true,
++      controle17: true,
++    });
++  });
++
+   it('só encerra com prova que existe no repositório', () => {
+     // Sem o histórico, o teste reprova por asserção (o controle do CI exige esse tipo de falha).
+     expect(CLOSED_RISKS, 'histórico de encerrados ausente').toBeDefined();
