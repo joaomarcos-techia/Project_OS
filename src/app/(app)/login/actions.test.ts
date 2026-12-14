@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   createPasswordResetRedirectUrl: vi.fn(),
   createServerClient: vi.fn(),
   ensurePasswordAuthenticatedSignupAuthBinding: vi.fn(),
+  readOwnedSignupReference: vi.fn(),
+  signup: { SIGNUP_AUTH_ENABLED: true, SIGNUP_IDENTITY_ENABLED: true },
   getAal: vi.fn(),
   getClientIp: vi.fn(),
   hashEmail: vi.fn(),
@@ -36,22 +38,19 @@ vi.mock('next/headers', () => ({
   headers: mocks.headers,
   cookies: async () => ({ set: mocks.cookieSet }),
 }));
-vi.mock('@/contexts/identity/internal/partner-accept', () => ({
+vi.mock('@/lib/auth/partner-resume', () => ({
   lookupPartnerResume: mocks.lookupPartnerResume,
 }));
-// Só a leitura de verdade do aceite (`importActual`, na retomada do convite) passa por estes quatro.
-vi.mock('@/lib/db', () => ({ allowDbPartner: vi.fn(), dbAdmin: { execute: mocks.dbExecute } }));
-vi.mock('@/lib/platform-settings', () => ({
-  getPlatformSetting: vi.fn(),
-  readPlatformSetting: mocks.readPlatformSetting,
-}));
-vi.mock('@/contexts/identity/internal/partner-seats', () => ({ PARTNER_FLAG: 'parceiros' }));
-vi.mock('@/contexts/identity/internal/partner-login', () => ({ provisionPartnerLogin: vi.fn() }));
+// A retomada usa o leitor real com a configuração e o banco simulados.
+vi.mock('@/lib/db', () => ({ dbAdmin: { execute: mocks.dbExecute } }));
+vi.mock('@/lib/platform-settings', () => ({ readPlatformSetting: mocks.readPlatformSetting }));
 vi.mock('@/contexts/identity/internal/password-reset-email', () => ({
   sendPasswordResetEmail: mocks.sendPasswordResetEmail,
 }));
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));
+vi.mock('@/lib/env', () => ({ env: mocks.signup }));
 vi.mock('@/contexts/onboarding', () => ({
+  readOwnedSignupReference: mocks.readOwnedSignupReference,
   ensurePasswordAuthenticatedSignupAuthBinding: mocks.ensurePasswordAuthenticatedSignupAuthBinding,
   readSignupAuthBinding: mocks.readSignupAuthBinding,
 }));
@@ -92,7 +91,7 @@ vi.mock('@/lib/observability/logger', () => ({
 }));
 vi.mock('@/lib/observability/metrics', () => ({ metrics: { emit: mocks.metricsEmit } }));
 
-import type * as PartnerAccept from '@/contexts/identity/internal/partner-accept';
+import type * as PartnerResume from '@/lib/auth/partner-resume';
 
 import { forgotPasswordAction } from './actions';
 
@@ -359,6 +358,8 @@ describe('login de usuário verificado pré-tenant', () => {
       email: 'verified@example.invalid',
     });
     mocks.lookupPartnerResume.mockResolvedValue('none');
+    mocks.signup.SIGNUP_AUTH_ENABLED = true;
+    mocks.readOwnedSignupReference.mockResolvedValue({ ok: true, signupRef: 'a'.repeat(64) });
     mocks.ensurePasswordAuthenticatedSignupAuthBinding.mockResolvedValue({ ok: true });
     mocks.readSignupAuthBinding.mockReturnValue(null);
     mocks.isRole.mockReturnValue(true);
@@ -432,9 +433,7 @@ describe('login de usuário verificado pré-tenant', () => {
 
   describe('retomada do convite com a leitura de verdade', () => {
     beforeEach(async () => {
-      const actual = await vi.importActual<typeof PartnerAccept>(
-        '@/contexts/identity/internal/partner-accept',
-      );
+      const actual = await vi.importActual<typeof PartnerResume>('@/lib/auth/partner-resume');
       mocks.lookupPartnerResume.mockImplementation(actual.lookupPartnerResume);
       mocks.readPlatformSetting.mockResolvedValue(true);
       mocks.dbExecute.mockResolvedValue([{ achou: 1 }]);
@@ -478,7 +477,13 @@ describe('login de usuário verificado pré-tenant', () => {
     );
 
     const ABSENT = [
-      ['interruptor desligado', () => mocks.readPlatformSetting.mockResolvedValue(false)],
+      [
+        'interruptor desligado e ausência confirmada',
+        () => {
+          mocks.readPlatformSetting.mockResolvedValue(false);
+          mocks.dbExecute.mockResolvedValue([]);
+        },
+      ],
       ['nenhum vínculo', () => mocks.dbExecute.mockResolvedValue([])],
     ] as const;
 
@@ -490,16 +495,45 @@ describe('login de usuário verificado pré-tenant', () => {
       );
     });
 
-    it.each(ABSENT)('%s: segue o caminho normal, com cadastro desligado', async (_why, absent) => {
-      onboardingAs(SIGNUP[1][1]);
-      absent();
+    it.each(ABSENT)(
+      '%s: abre o hub neutro sem encerrar a sessão com cadastro desligado',
+      async (_why, absent) => {
+        mocks.signup.SIGNUP_AUTH_ENABLED = false;
+        onboardingAs(SIGNUP[1][1]);
+        absent();
+        const { loginAction } = await import('./actions');
+        await expect(loginAction({ error: null }, loginForm())).rejects.toThrow(
+          'REDIRECT:/sem-acesso',
+        );
+        expect(mocks.signOut).not.toHaveBeenCalled();
+        expect(mocks.ensurePasswordAuthenticatedSignupAuthBinding).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  it('sem marca e sem cadastro próprio confirmado não instala marca nem cria clínica', async () => {
+    mocks.readOwnedSignupReference.mockResolvedValue({ ok: false, reason: 'gone' });
+    const { loginAction } = await import('./actions');
+    await expect(loginAction({ error: null }, loginForm())).rejects.toThrow('REDIRECT:/sem-acesso');
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    expect(mocks.ensurePasswordAuthenticatedSignupAuthBinding).not.toHaveBeenCalled();
+  });
+
+  it.each(['cadastro', 'referência'])(
+    'uma falha de leitura de %s não comprova ausência',
+    async (where) => {
+      const failed = { ok: false, reason: 'unavailable' };
+      if (where === 'cadastro') mocks.resolvePreTenantOnboarding.mockResolvedValue(failed);
+      else mocks.readOwnedSignupReference.mockResolvedValue(failed);
       const { loginAction } = await import('./actions');
       await expect(loginAction({ error: null }, loginForm())).resolves.toEqual({
-        error: 'Profile inválido. Contate o administrador.',
+        error: expect.stringContaining('Tente novamente'),
       });
-      expect(mocks.signOut).toHaveBeenCalledWith({ scope: 'local' });
-    });
-  });
+      expect(mocks.signOut).not.toHaveBeenCalled();
+      expect(mocks.redirect).not.toHaveBeenCalled();
+      expect(mocks.ensurePasswordAuthenticatedSignupAuthBinding).not.toHaveBeenCalled();
+    },
+  );
 
   it('revalida marker ready para reparar uma recriação interrompida', async () => {
     mocks.readSignupAuthBinding.mockReturnValue({
@@ -514,7 +548,7 @@ describe('login de usuário verificado pré-tenant', () => {
     expect(mocks.ensurePasswordAuthenticatedSignupAuthBinding).toHaveBeenCalledOnce();
   });
 
-  it('encerra sessão e explica quando o marker ready não pode ser reparado', async () => {
+  it('mantém a sessão quando a leitura do cadastro pronto fica indisponível', async () => {
     mocks.readSignupAuthBinding.mockReturnValue({
       signupRef: 'a'.repeat(64),
       passwordState: 'set',
@@ -527,7 +561,7 @@ describe('login de usuário verificado pré-tenant', () => {
     await expect(loginAction({ error: null }, loginForm())).resolves.toEqual({
       error: 'Não foi possível consultar seu cadastro agora. Tente novamente.',
     });
-    expect(mocks.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(mocks.signOut).not.toHaveBeenCalled();
     expect(mocks.ensurePasswordAuthenticatedSignupAuthBinding).toHaveBeenCalledOnce();
     expect(mocks.redirect).not.toHaveBeenCalled();
   });
@@ -569,7 +603,7 @@ describe('login de usuário verificado pré-tenant', () => {
     await expect(loginAction({ error: null }, loginForm())).rejects.toThrow('REDIRECT:/login/mfa');
   });
 
-  it.each(['unavailable', 'invalid_session', 'email_unverified', 'profile_denied'])(
+  it.each(['invalid_session', 'email_unverified', 'profile_denied'])(
     'fecha sessão quando a seam recusa: %s',
     async (reason) => {
       mocks.resolvePreTenantOnboarding.mockResolvedValue({ ok: false, reason });

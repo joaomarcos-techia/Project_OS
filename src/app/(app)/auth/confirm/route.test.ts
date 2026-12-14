@@ -391,6 +391,47 @@ describe('POST /auth/confirm — confirmação do cadastro', () => {
 });
 
 describe('POST /auth/confirm — recuperação e convite', () => {
+  it.each([
+    ['senha definida', 'set', true, true],
+    ['senha pendente', 'pending', true, false],
+    ['e-mail não confirmado', 'set', false, false],
+  ] as const)('parceiro sem clínica, %s', async (_, password, confirmed, eligible) => {
+    const updated = '2026-12-01T10:00:00Z';
+    mocks.readAuthoritativeProfile.mockResolvedValue(null);
+    mocks.verifyOtp.mockResolvedValue({
+      data: {
+        user: {
+          id: userId,
+          email: verifiedEmail,
+          email_confirmed_at: confirmed ? updated : null,
+          updated_at: updated,
+          app_metadata: { qoro_partner: { password } },
+        },
+      },
+      error: null,
+    });
+    const response = await POST(
+      postRequest(
+        new URLSearchParams({
+          token_hash: 'token-seguro',
+          type: 'recovery',
+          next: '/reset-password',
+        }),
+      ),
+    );
+    expect(mocks.ensureReadyOwnedBinding).not.toHaveBeenCalled();
+    expect(mocks.readDraft).not.toHaveBeenCalled();
+    if (eligible) {
+      expect(redirectPath(response)).toBe('/reset-password');
+      expect(mocks.signRecoveryGrant).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'partner', userId, epoch: Date.parse(updated) }),
+      );
+    } else {
+      expect(redirectPath(response)).toBe('/auth/auth-error?reason=invalid_token');
+      expect(mocks.signRecoveryGrant).not.toHaveBeenCalled();
+    }
+  });
+
   it('emite grant de profile e redireciona com 303', async () => {
     mocks.readAuthoritativeProfile.mockResolvedValue({ claimsVersion: 4 });
     const response = await POST(

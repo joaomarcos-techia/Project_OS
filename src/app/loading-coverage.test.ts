@@ -47,6 +47,7 @@ const BLOQUEADAS_HTTP_001 = [
   '(admin)/admin/feedbacks/[id]',
   '(admin)/admin/metricas',
   '(admin)/admin/saude',
+  '(admin)/admin/suporte',
   '(app)/(shell)/convenios',
   '(app)/(shell)/convenios/autorizacoes',
   '(app)/(shell)/convenios/autorizacoes/[authorizationId]',

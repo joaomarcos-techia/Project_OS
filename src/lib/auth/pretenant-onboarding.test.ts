@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/env', () => ({ env: mocks.env }));
+vi.mock('./partner-resume', () => ({ lookupPartnerResume: async () => 'none' }));
 vi.mock('./supabase-server', () => ({ createServerClient: mocks.createServerClient }));
 vi.mock('./tenant-context', () => ({
   authenticate: mocks.authenticate,

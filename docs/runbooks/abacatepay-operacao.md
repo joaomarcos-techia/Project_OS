@@ -1314,6 +1314,8 @@ O serviço persiste páginas de até 100 registros por loja/mês/finalidade (car
 
 `/api/cron/outbox` já tem agenda de minuto; o código candidato reutiliza esse tick, com lote financeiro paralelo de até 35 segundos, **ainda bloqueado em Production**. Não foi alterada a agenda externa. O reconciliador diário permanece adicional. A Vercel executa crons no ambiente de produção; publicar um Preview não prova execução recorrente. Validar a rotina em Preview com chamada autenticada de teste após o schema aprovado, preservando fixtures e sem expor CRON_SECRET. A futura composição live deve ativar consumidores por binding e preservar Asaas; não remover o guard Sandbox para fazer um teste passar.
 
+Nos ajustes, `started_at` registra o início da varredura integral da geração. Atualizar o topo preserva esse horário. Para confirmar débito após um aviso, todos os meses consultados precisam de leitura integral iniciada depois do aviso, inclusive se ele chegou durante outra varredura. Até lá o resultado fica pendente. O leitor descarta marcas antigas de topo posteriores a `full_completed_at` e exige nova leitura integral. O tempo de uma partição pendente de ajustes pode, portanto, incluir o tempo desde o início da geração.
+
 ### Diagnosticar atraso sem criar nova cobrança
 
 1. Identificar o ambiente e o SHA. Consultar somente metadata e a clínica autorizada; não copiar chave live para Preview.
@@ -1491,7 +1493,7 @@ O comando abaixo é **para a engenharia após essa mensagem**, não uma solicita
 Set-Location 'C:\dev\Qoro_billing_abacatepay_20261107'
 $qoroSessionPath = Join-Path $env:LOCALAPPDATA 'Qoro\SandboxBilling\next-checkout-earlypayment-20261113\session.json'
 $qoroPrepared = Get-Content -LiteralPath $qoroSessionPath -Raw | ConvertFrom-Json
-node --use-env-proxy --use-system-ca --conditions=react-server --import tsx scripts/abacatepay-checkout-operator.ts --action create --preview $qoroPrepared.origin --vercel-cli C:/Users/joaom/AppData/Local/npm-cache/_npx/67eb4586ca667318/node_modules/vercel/dist/vc.js --plan consultorio_2026 --scenario early_payment --session next-checkout-earlypayment-20261113
+node --use-env-proxy --use-system-ca --conditions=react-server --import tsx scripts/abacatepay-checkout-operator.ts --action create --preview $qoroPrepared.origin --vercel-cli (Join-Path $env:LOCALAPPDATA 'npm-cache\_npx\67eb4586ca667318\node_modules\vercel\dist\vc.js') --plan consultorio_2026 --scenario early_payment --session next-checkout-earlypayment-20261113
 ```
 
 Após pagamento humano Sandbox, usar os mesmos argumentos com **--action verify**, sem trocar session/origin/plan. Consultar o provedor antes de declarar pago; evento completed e efeito local são conferidos separadamente. Exigir uma invoice/attempt/receipt, binding correto, período pago, cotas e UI. Se a rede falhar, preservar manifesto e retomar; nunca limpar por timeout. A ativação antecipada usa Auth como limite inferior do período, sem exigir que o trial termine.

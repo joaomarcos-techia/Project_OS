@@ -2,6 +2,7 @@ import 'server-only';
 
 import { createHmac } from 'node:crypto';
 
+import { canRecoverPartnerPassword, isPartnerAccount } from '@/lib/auth/partner-account';
 import { createAdminClient } from '@/lib/auth/supabase-admin';
 import { sendTransactionalEmail } from '@/lib/email/resend';
 import { renderPasswordResetEmail } from '@/lib/email/templates/password-reset';
@@ -68,6 +69,10 @@ export async function sendPasswordResetEmail(email: string): Promise<PasswordRes
       }
       logger.warn('auth.password_reset.link_failed', { code: error.code ?? 'unknown' });
       return 'failed';
+    }
+    if (isPartnerAccount(data.user) && !canRecoverPartnerPassword(data.user, email)) {
+      metrics.emit('auth.password_reset.no_account', {});
+      return 'no_account';
     }
     const hash = data?.properties?.hashed_token;
     if (typeof hash !== 'string' || hash.length === 0) {

@@ -350,6 +350,123 @@ describe('resetPasswordAction', () => {
     expect(mocks.updateAdminUser).not.toHaveBeenCalled();
   });
 
+  it('a recuperação do parceiro consome a prova uma vez, mantém a marca e encerra as sessões', async () => {
+    const epoch = Date.parse(authUpdatedAt);
+    const marker = { password: 'set', login: 'qoro_p_0123456789abcdef0123456789abcdef' };
+    const partner = { ...authUser, app_metadata: { qoro_partner: marker } };
+    mocks.getUser.mockResolvedValue({ data: { user: partner } });
+    mocks.getAdminUser.mockResolvedValue({ data: { user: partner }, error: null });
+    mocks.readGrant.mockReturnValue({
+      kind: 'partner',
+      userId,
+      epoch,
+      expiresAt: Date.now() + 60_000,
+    });
+    await expect(resetPasswordAction({ error: null }, form())).rejects.toThrow(
+      'REDIRECT:/login?reason=password_updated',
+    );
+    expect(mocks.updateAdminUser).toHaveBeenCalledWith(userId, {
+      password: form().get('password'),
+      app_metadata: { qoro_partner: marker, qoro_password_recovery_epoch: epoch },
+    });
+    expect(mocks.orphanLock).toHaveBeenCalledOnce();
+    expect(mocks.checkExposure).toHaveBeenCalledOnce();
+    expect(mocks.signOut).toHaveBeenCalledWith({ scope: 'global' });
+    expect(mocks.clearSelector).toHaveBeenCalledOnce();
+    expect(mocks.markPasswordSet).not.toHaveBeenCalled();
+    expect(mocks.advanceEpoch).not.toHaveBeenCalled();
+    mocks.getAdminUser.mockResolvedValue({
+      data: {
+        user: {
+          ...partner,
+          app_metadata: { ...partner.app_metadata, qoro_password_recovery_epoch: epoch },
+        },
+      },
+      error: null,
+    });
+    expect((await resetPasswordAction({ error: null }, form())).error).toBeTruthy();
+    expect(mocks.updateAdminUser).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    'pendente',
+    'sem confirmação',
+    'outra conta',
+    'sem marca',
+    'mudou',
+    'bloqueado',
+    'vazada',
+  ])('recusa a troca direta pelo parceiro se %s', async (caseName) => {
+    const marker = { password: caseName === 'pendente' ? 'pending' : 'set' };
+    const partner = { ...authUser, app_metadata: { qoro_partner: marker } };
+    mocks.getUser.mockResolvedValue({ data: { user: partner } });
+    mocks.readGrant.mockReturnValue({
+      kind: 'partner',
+      userId,
+      epoch: Date.parse(authUpdatedAt),
+      expiresAt: Date.now() + 60_000,
+    });
+    mocks.getAdminUser.mockResolvedValue({
+      data: {
+        user: {
+          ...partner,
+          email_confirmed_at: caseName === 'sem confirmação' ? null : authUser.email_confirmed_at,
+          app_metadata: caseName === 'sem marca' ? {} : partner.app_metadata,
+          email: caseName === 'outra conta' ? 'diferente@example.test' : email,
+          updated_at: caseName === 'mudou' ? '2026-12-01T12:00:00Z' : authUpdatedAt,
+          banned_until: caseName === 'bloqueado' ? '2999-01-01T00:00:00Z' : null,
+        },
+      },
+      error: null,
+    });
+    if (caseName === 'vazada') mocks.checkExposure.mockResolvedValue('pwned');
+    expect((await resetPasswordAction({ error: null }, form())).error).toBeTruthy();
+    expect(mocks.updateAdminUser).not.toHaveBeenCalled();
+    expect(mocks.updateUser).not.toHaveBeenCalled();
+    expect(mocks.advanceEpoch).not.toHaveBeenCalled();
+  });
+
+  it('avisa o parceiro se o encerramento global ficar sem confirmação depois da troca', async () => {
+    const partner = { ...authUser, app_metadata: { qoro_partner: { password: 'set' } } };
+    mocks.getUser.mockResolvedValue({ data: { user: partner } });
+    mocks.getAdminUser.mockResolvedValue({ data: { user: partner }, error: null });
+    mocks.readGrant.mockReturnValue({
+      kind: 'partner',
+      userId,
+      epoch: Date.parse(authUpdatedAt),
+      expiresAt: Date.now() + 60_000,
+    });
+    mocks.signOut.mockResolvedValueOnce({ error: new Error('unavailable') });
+    const result = await resetPasswordAction({ error: null }, form());
+    expect(result.error).toContain('Senha alterada');
+    expect(mocks.clearSelector).toHaveBeenCalledOnce();
+    expect(mocks.updateAdminUser).toHaveBeenCalledOnce();
+    expect(mocks.loggerError).toHaveBeenCalledWith('reset_password.session_revocation_failed', {
+      kind: 'partner',
+      errorName: 'Error',
+    });
+  });
+
+  it('mantém o destino anterior do pré-cadastro se o logout falhar depois da troca', async () => {
+    mocks.readGrant.mockReturnValue({
+      kind: 'pretenant_orphan',
+      userId,
+      epoch: Date.parse(authUpdatedAt),
+      signupRef,
+      expiresAt: Date.now() + 60_000,
+    });
+    mocks.readPasswordState.mockReturnValue('set');
+    mocks.signOut.mockRejectedValueOnce(new Error('unavailable'));
+    await expect(resetPasswordAction({ error: null }, form())).rejects.toThrow(
+      'REDIRECT:/login?reason=password_updated',
+    );
+    expect(mocks.clearSelector).toHaveBeenCalledOnce();
+    expect(mocks.loggerError).toHaveBeenCalledWith('reset_password.session_revocation_failed', {
+      kind: 'pretenant_orphan',
+      errorName: 'Error',
+    });
+  });
+
   it('redefine senha de pretenant pronto mesmo depois que o draft expirou', async () => {
     mocks.readGrant.mockReturnValue({
       kind: 'pretenant_orphan',

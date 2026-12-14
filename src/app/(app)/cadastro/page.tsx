@@ -7,6 +7,10 @@ import {
   signupFrame,
 } from '@/components/shared/signup-frame';
 import { buttonVariants } from '@/components/ui/button';
+import { isAuthServiceUnavailable } from '@/lib/auth/auth-availability';
+import { isPartnerAccount } from '@/lib/auth/partner-account';
+import { lookupPartnerResume } from '@/lib/auth/partner-resume';
+import { createServerClient } from '@/lib/auth/supabase-server';
 import { env } from '@/lib/env';
 
 import { SignupQuestions } from './signup-questions';
@@ -34,14 +38,37 @@ export const dynamic = 'force-dynamic';
  * A tela fechada NÃO monta `<SignupQuestions>`, então nada é criado no banco:
  * quem fecha o funil também fecha a escrita que ele provocaria.
  */
-export default function CadastroPage() {
-  const open = env.SIGNUP_ENABLED && env.SIGNUP_IDENTITY_ENABLED;
+export default async function CadastroPage() {
+  const open = env.SIGNUP_ENABLED && env.SIGNUP_IDENTITY_ENABLED && (await canStartSignup());
 
   return (
     <PublicPage>
       {open ? <SignupQuestions identityEnabled={env.SIGNUP_IDENTITY_ENABLED} /> : <SignupClosed />}
     </PublicPage>
   );
+}
+
+async function canStartSignup(): Promise<boolean> {
+  const supabase = await createServerClient();
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+  if (error) {
+    // O cadastro é público e pode receber um cookie antigo mesmo após o fim da sessão.
+    if (user || isAuthServiceUnavailable(error)) return false;
+    if (error.name === 'AuthSessionMissingError') return true;
+    return (
+      error.name === 'AuthApiError' &&
+      (error.code === 'session_not_found' ||
+        error.code === 'session_expired' ||
+        error.code === 'refresh_token_not_found' ||
+        error.code === 'refresh_token_already_used')
+    );
+  }
+  if (!user) return true;
+  if (isPartnerAccount(user) || !user.email) return false;
+  return (await lookupPartnerResume(user.id, user.email)) === 'none';
 }
 
 /**

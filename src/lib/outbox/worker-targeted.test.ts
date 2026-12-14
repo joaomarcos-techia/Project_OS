@@ -214,3 +214,37 @@ describe('runOutboxOnce (cron) continua global', () => {
     expect(state.circuit).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('aviso pessoal de recuperação sem clínica', () => {
+  const requestId = '11111111-1111-4111-8111-111111111111';
+  const eventType = 'identity.partner_mfa.recovered';
+  const payload = { requestId, recipient: 'partner' };
+  const notice = {
+    ...pendingRow('aviso'),
+    clinic_id: requestId,
+    clinic_exists: false,
+    event_type: eventType,
+    payload,
+  };
+
+  it('entrega o aviso reservado ao próprio pedido uma única vez', async () => {
+    state.available = [notice];
+    await runOutboxOnce({ batchSize: 1, parallelism: 1 });
+    expect(state.handler).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ clinicId: requestId, payload }),
+    );
+  });
+
+  it.each([
+    { event_type: 'messaging.inbound.received' },
+    { clinic_id: '22222222-2222-4222-8222-222222222222' },
+    { payload: { ...payload, recipient: 'clinic' } },
+    { payload: { ...payload, extra: true } },
+    { payload: null },
+  ])('preserva o descarte por clínica ausente %o', async (change) => {
+    state.available = [{ ...notice, ...change }];
+    await runOutboxOnce({ batchSize: 1, parallelism: 1 });
+    expect(state.handler).not.toHaveBeenCalled();
+    expect(state.emit).toHaveBeenCalledWith('outbox.skipped_missing_clinic', expect.anything());
+  });
+});

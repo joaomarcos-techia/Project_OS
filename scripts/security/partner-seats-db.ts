@@ -197,6 +197,19 @@ async function enterTrial(c: { id: string; owner: string; subscription: string }
 }
 
 try {
+  // T-ORI-15. Consulta o catálogo após a cadeia inteira, inclusive funções
+  // sem ACL explícita que herdam EXECUTE para PUBLIC por padrão.
+  const publicDefiners = await sql`
+    SELECT p.oid::regprocedure::text AS routine
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+       AND EXISTS (
+         SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+          WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'
+       )
+     ORDER BY 1`;
+  assert.deepEqual([...publicDefiners], [], 'T-ORI-15: SECURITY DEFINER com EXECUTE para PUBLIC');
+
   // ── 1. interruptor da plataforma: fechado por padrão, retirar acesso continua ──
   const seatsModule = await import('../../src/contexts/identity/internal/partner-seats');
   const { IDENTITY_EVENTS } = await import('../../src/contexts/identity/events');
@@ -375,10 +388,23 @@ try {
   await refused(() => invite(F.id, F.owner, 'contabil'), 'QS001', 'suspenso segura a vaga');
   await change(F.id, F.owner, first, 'reativar');
   assert.equal(await status(first), 'ativo');
+  const eventsOf = async (id: string) =>
+    (
+      await sql`select action, after->>'ator' as ator, user_id::text as actor_id
+      from public.audit_events where resource_type = 'clinic_partner_link' and resource_id = ${id}
+      order by (after->>'version')::int`
+    ).map((row) => [row.action, row.ator, row.actor_id]);
+  assert.deepEqual(await eventsOf(first), [
+    ['partner.invite.created', 'staff', F.owner],
+    ['partner.link.activated', 'partner', partner],
+    ['partner.link.suspended', 'staff', F.owner],
+    ['partner.link.resumed', 'staff', F.owner],
+  ]);
   pass('suspender mantém a vaga; cada ação só vale a partir do estado dela (QS004)');
 
   const second = await replace(F.id, F.owner, first);
   assert.deepEqual([await status(first), await status(second)], ['revogado', 'convidado']);
+  assert.deepEqual((await eventsOf(first)).at(-1), ['partner.link.revoked', 'staff', F.owner]);
   const [swap] =
     await sql`select substitui_link_id::text as old from public.clinic_partner_links where id = ${second}::uuid`;
   assert.equal(swap!.old, first);
@@ -402,6 +428,7 @@ try {
   );
 
   await change(F.id, F.owner, second, 'cancelar');
+  assert.deepEqual((await eventsOf(second)).at(-1), ['partner.invite.revoked', 'staff', F.owner]);
   assert.equal(
     (await seats(F.id, F.owner)).find((s) => s.kind === 'contabil')!.estado,
     'disponivel',
@@ -414,6 +441,16 @@ try {
   );
   const fourth = await invite(F.id, F.owner, 'contabil');
   assert.deepEqual([await status(third), await status(fourth)], ['expirado', 'convidado']);
+  assert.deepEqual((await eventsOf(third)).at(-1), ['partner.invite.expired', 'system', null]);
+  assert.deepEqual(await eventsOf(fourth), [['partner.invite.created', 'staff', F.owner]]);
+  const [paired] =
+    await sql`select count(*)::int as events, count(distinct request_id)::int as requests,
+      count(*) filter (where request_id = correlation_id::text)::int as correlated
+    from public.audit_events where resource_type='clinic_partner_link'
+      and resource_id in (${third}, ${fourth}) and after->>'origem'='convite_criar'
+      and ((resource_id=${third} and action='partner.invite.expired') or
+           (resource_id=${fourth} and action='partner.invite.created'))`;
+  assert.deepEqual([paired!.events, paired!.requests, paired!.correlated], [2, 1, 2]);
   await activate(fourth);
   await change(F.id, F.owner, fourth, 'revogar');
   await invite(F.id, F.owner, 'contabil');
@@ -690,7 +727,11 @@ try {
       where a.resource_type = 'clinic_partner_link' and a.resource_id = l.id::text)`;
   assert.equal(trail!.n, 0);
   const [leak] = await sql`select count(*)::int as n from public.audit_events
-    where resource_type = 'clinic_partner_link' and (coalesce(before::text, '') || coalesce(after::text, '')) like '%@%'`;
+    where resource_type = 'clinic_partner_link'
+      and ((coalesce(before::text, '') || coalesce(after::text, '')) ~ '(@|[0-9a-f]{64})'
+        or action not in ('partner.invite.created', 'partner.invite.resent', 'partner.invite.revoked',
+          'partner.invite.expired', 'partner.link.activated', 'partner.link.suspended',
+          'partner.link.resumed', 'partner.link.revoked') or after->>'ator' is null)`;
   assert.equal(leak!.n, 0);
   pass(
     '25 rodadas concorrentes só recusam com QS001/QS004/QS005; nunca duas na mesma vaga; um evento por versão, sem e-mail',
@@ -721,6 +762,7 @@ try {
 
   // ── 9. envio e aceite pelo código real (T-PAR-02) ──
   const accept = await import('../../src/contexts/identity/internal/partner-accept');
+  const { lookupPartnerResume } = await import('../../src/lib/auth/partner-resume');
   const hashOf = (address: string) => accept.inviteTokenHashHex(tokenSentTo(address));
   // C9: a leitura do portal agora é pelo login de banco da própria conta (partner_api.acessos(), provada em
   // partner-api-db.ts). Aqui só conferimos o estado do vínculo que a vaga produz, pela mesma regra de filtro.
@@ -818,11 +860,8 @@ try {
     ['convidado', 'contabil', lost, false, null, true],
   );
   assert.equal(await accept.readInviteRow('00'.repeat(32)), null);
-  assert.equal(
-    await accept.lookupPartnerResume(randomUUID(), `  ${lost.toUpperCase()} `),
-    'pending',
-  );
-  assert.equal(await accept.lookupPartnerResume(randomUUID(), email('ninguem')), 'none');
+  assert.equal(await lookupPartnerResume(randomUUID(), `  ${lost.toUpperCase()} `), 'pending');
+  assert.equal(await lookupPartnerResume(randomUUID(), email('ninguem')), 'none');
 
   const stranger = await confirmedUser(email('outra-pessoa'));
   assert.equal(await accept.acceptInviteLink(hashOf(lost), stranger), 'invalid');
@@ -842,12 +881,18 @@ try {
     from public.clinic_partner_links where id = ${reserved.link_id}::uuid`;
   assert.deepEqual([bound!.status, bound!.user_id, bound!.dated], ['ativo', invitee, true]);
   const afterAccept = await versionOf(reserved.link_id!);
+  const accepted = await eventsOf(reserved.link_id!);
+  assert.deepEqual(
+    accepted.filter(([action]) => action === 'partner.link.activated'),
+    [['partner.link.activated', 'partner', invitee]],
+  );
   assert.equal(await accept.acceptInviteLink(hashOf(lost), invitee), 'accepted');
+  assert.deepEqual(await eventsOf(reserved.link_id!), accepted);
   assert.equal(await versionOf(reserved.link_id!), afterAccept);
   assert.equal(await accept.acceptInviteLink(hashOf(lost), stranger), 'invalid');
-  assert.equal(await accept.lookupPartnerResume(stranger, lost), 'none');
+  assert.equal(await lookupPartnerResume(stranger, lost), 'none');
   // Retomada no login: o vínculo ativo é achado pela conta que aceitou, e só por ela.
-  assert.equal(await accept.lookupPartnerResume(invitee, email('ninguem')), 'pending');
+  assert.equal(await lookupPartnerResume(invitee, email('ninguem')), 'pending');
   const [actor] = await sql`select count(*)::int as n from public.audit_events
     where resource_type = 'clinic_partner_link' and resource_id = ${reserved.link_id!}`;
   assert.equal(actor!.n, afterAccept);
@@ -860,9 +905,9 @@ try {
   assert.equal((await listPartnerAccess(stranger)).length, 0);
   await change(L.id, L.owner, reserved.link_id!, 'suspender');
   assert.equal(
-    await accept.lookupPartnerResume(invitee, email('ninguem')),
-    'none',
-    'suspenso não retoma',
+    await lookupPartnerResume(invitee, email('ninguem')),
+    'blocked',
+    'suspenso não retoma nem abre cadastro',
   );
   assert.deepEqual(
     (await listPartnerAccess(invitee)).map((a) => a.status),
@@ -874,6 +919,7 @@ try {
     'suspenso não se reativa pelo link',
   );
   await change(L.id, L.owner, reserved.link_id!, 'revogar');
+  assert.equal(await lookupPartnerResume(invitee, lost), 'none');
   assert.equal((await listPartnerAccess(invitee)).length, 0);
   assert.equal(
     await accept.acceptInviteLink(hashOf(lost), invitee),
@@ -886,6 +932,7 @@ try {
   const stale = await send(M, 'contabil');
   const staleUser = await confirmedUser(stale.address);
   await expireInvite(stale.link);
+  assert.equal(await lookupPartnerResume(staleUser, stale.address), 'none');
   assert.equal(await accept.acceptInviteLink(stale.hash, staleUser), 'expired');
   assert.equal(await status(stale.link), 'expirado');
   assert.equal(await accept.acceptInviteLink(stale.hash, staleUser), 'invalid');
@@ -1171,12 +1218,10 @@ try {
     await mod.resendPartnerInvite(again);
     assert.equal(mailTo(to).length, delivered, 'mesmo pedido já enviado não envia de novo');
     assert.equal(tokenSentTo(to), newToken);
-    const audit = await sql`select action from public.audit_events
-        where resource_id = ${linkId} order by created_at`;
-    assert.deepEqual(
-      audit.map((a) => a.action),
-      ['parceiro.vaga.convidado', 'parceiro.vaga.reenviado'],
-    );
+    assert.deepEqual(await eventsOf(linkId), [
+      ['partner.invite.created', 'staff', R.owner],
+      ['partner.invite.resent', 'staff', R.owner],
+    ]);
     pass(
       'reenvio troca o link no mesmo convite: o antigo morre, o prazo fica e a trilha registra uma vez',
     );
@@ -1233,6 +1278,48 @@ try {
   const [who] = await limited.sql`select current_user as name,
     (select rolsuper from pg_roles where rolname = current_user) as super`;
   assert.deepEqual([who!.name, who!.super], ['qoro_migrator', false]);
+  // S2-12. O banco hospedado pode apenas emitir um aviso ao recusar o GRANT.
+  // A prova usa a mesma sessão do aplicador e confere o privilégio efetivo antes do recuo.
+  const rollback = new Error('recuar prova de USAGE');
+  await assert.rejects(
+    limited.sql.begin(async (tx) => {
+      const [applicator] = await tx`select session_user as login, current_user as role,
+      (select rolsuper from pg_roles where rolname=current_user) as super,
+      has_schema_privilege(current_user, 'auth', 'USAGE') as allowed,
+      has_schema_privilege(current_user, 'auth', 'USAGE WITH GRANT OPTION') as delegable,
+      has_schema_privilege('qoro_partner_definer','auth','USAGE') as initial`;
+      assert.deepEqual(
+        [
+          applicator!.login,
+          applicator!.role,
+          applicator!.super,
+          applicator!.allowed,
+          applicator!.delegable,
+          applicator!.initial,
+        ],
+        ['qoro_migrator', 'qoro_migrator', false, true, false, false],
+      );
+      try {
+        await tx.savepoint(async (sp) => {
+          await sp`grant usage on schema auth to qoro_partner_definer`;
+        });
+      } catch (error) {
+        if (codeOf(error) !== '42501') throw error;
+      }
+      const [after] =
+        await tx`select has_schema_privilege('qoro_partner_definer','auth','USAGE') as allowed`;
+      assert.equal(after!.allowed, false);
+      throw rollback;
+    }),
+    (error: unknown) => error === rollback,
+  );
+  const [rolledBack] =
+    await limited.sql`select current_user as role, has_schema_privilege('qoro_partner_definer','auth','USAGE') as allowed`;
+  assert.deepEqual([rolledBack!.role, rolledBack!.allowed], ['qoro_migrator', false]);
+  pass(
+    'S2-12: qoro_migrator sem superusuário não delega USAGE em auth ao qoro_partner_definer, antes, depois do GRANT e após ROLLBACK',
+  );
+
   const [grants] = await limited.sql`select
       has_function_privilege('qoro_migrator', 'public.parceiro_convite_aceitar(bytea, uuid)', 'EXECUTE') as server,
       has_function_privilege('authenticated', 'public.parceiro_convite_aceitar(bytea, uuid)', 'EXECUTE') as tenant,

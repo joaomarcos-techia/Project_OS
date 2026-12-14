@@ -147,17 +147,22 @@ test.describe('produção: ciclo MFA autorizado na conta de teste', () => {
       if (remainingMs < 4_000) await page.waitForTimeout(remainingMs + 500);
       await verifyForm.getByLabel('Código de 6 dígitos').fill(totp(secret));
       await verifyForm.getByRole('button', { name: 'Confirmar e ativar' }).click();
-      await expect(page.getByText(/TOTP ativo \(1 factor\)/u)).toBeVisible({
-        timeout: 30_000,
-      });
+      const cadastrado = page.getByText(
+        'Autenticador cadastrado. A entrada continua só com a senha. O código é pedido para remover este autenticador.',
+        { exact: true },
+      );
+      const remover = page.getByRole('button', { name: 'Remover', exact: true });
+      await expect(cadastrado).toBeVisible({ timeout: 30_000 });
+      await expect(remover).toHaveCount(1);
       expect(await profileState()).toBe(true);
 
       const elevated = decodeSessionCookie((await authCookies()).map((c) => c.value).join(''));
       expect(jwtClaims(elevated.access_token).aal).toBe('aal2');
 
       await page.reload();
-      await expect(page.getByText(/TOTP ativo \(1 factor\)/u)).toBeVisible();
-      await page.getByRole('button', { name: 'Remover' }).click();
+      await expect(cadastrado).toBeVisible();
+      await expect(remover).toHaveCount(1);
+      await remover.click();
       await expect(page.getByRole('button', { name: 'Ativar TOTP' })).toBeVisible({
         timeout: 30_000,
       });

@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { LoginFrame, LoginIntro, loginFrame } from '@/components/shared/login-frame';
 import { Button } from '@/components/ui/button';
 import { PARTNER_KIND_LABEL } from '@/lib/auth/partner-account';
+import { runInPartnerScope } from '@/lib/db/partner-scope';
 
-import { accessLabel, requirePartnerAccess } from './_lib/access';
+import { accessLabel, requirePartnerPortal } from './_lib/access';
+import { PartnerAuthenticator } from './partner-authenticator';
 
 export const metadata: Metadata = {
   title: 'Área do parceiro',
@@ -19,20 +21,27 @@ export const dynamic = 'force-dynamic';
  * clínica é servido a parceiro antes da fronteira própria (01R-C).
  */
 export default async function PartnerHomePage() {
-  const links = await requirePartnerAccess();
+  return runInPartnerScope(renderPartnerHome);
+}
+
+async function renderPartnerHome() {
+  const { links, enroll } = await requirePartnerPortal();
 
   return (
     <LoginFrame>
       <div className={loginFrame.view}>
         <LoginIntro
-          title="Área do parceiro"
+          title={enroll ? 'Verificação em duas etapas' : 'Área do parceiro'}
           lead={
-            links.length > 0
-              ? 'Escolha a clínica. As ferramentas ainda estão em preparação.'
-              : 'Você não tem acesso a nenhuma clínica no momento.'
+            enroll
+              ? 'Cadastre um aplicativo autenticador para acessar a área do parceiro.'
+              : links.length > 0
+                ? 'Escolha a clínica. As ferramentas ainda estão em preparação.'
+                : 'Você não tem acesso a nenhuma clínica no momento.'
           }
         />
         <div className={loginFrame.form}>
+          {enroll ? <PartnerAuthenticator /> : null}
           {links.length > 0 ? (
             <ul className="flex flex-col gap-2">
               {links.map((link) => (

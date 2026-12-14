@@ -72,7 +72,9 @@ export default async function AccountSecurityPage({ searchParams }: PageProps) {
           <CardHeader>
             <CardTitle>Autenticação em duas etapas</CardTitle>
             <CardDescription>
-              Um código de 6 dígitos gerado no seu celular, além da senha.
+              {required
+                ? 'Um código de 6 dígitos gerado no seu celular, além da senha.'
+                : 'O aplicativo autenticador gera um código de 6 dígitos no celular.'}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -80,10 +82,12 @@ export default async function AccountSecurityPage({ searchParams }: PageProps) {
               <div className="flex flex-col gap-(--sp-4)">
                 <div className="flex flex-wrap items-center gap-(--sp-3)">
                   <Badge tone="green" dot>
-                    Ativo
+                    {required ? 'Ativo' : 'Cadastrado'}
                   </Badge>
                   <p className="text-(length:--fs-body-sm) text-fg-muted">
-                    TOTP ativo ({verified.length} factor). O código é pedido a cada login.
+                    {required
+                      ? `TOTP ativo (${verified.length} factor). O código é pedido a cada login.`
+                      : 'Autenticador cadastrado. A entrada continua só com a senha. O código é pedido para remover este autenticador.'}
                   </p>
                 </div>
                 {verified.map((f) => (

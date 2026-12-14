@@ -179,7 +179,7 @@ export function ConversationThread({
         )}
       </section>
       {canManage ? (
-        <aside aria-label="Atendimento humano" className={styles.actions}>
+        <aside data-reply-area="" aria-label="Atendimento humano" className={styles.actions}>
           <ConversaActions
             key={thread.id}
             conversationId={thread.id}

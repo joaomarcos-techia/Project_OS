@@ -1511,11 +1511,15 @@ export async function applyPaidUpgradeForPayment(
       and(
         eq(subscriptionChangeRequests.id, changeId),
         eq(subscriptionChangeRequests.kind, 'upgrade'),
-        eq(subscriptionChangeRequests.status, 'pending_payment'),
+        inArray(subscriptionChangeRequests.status, ['pending_payment', 'applied']),
       ),
     )
-    .limit(1);
+    .limit(1)
+    // Duas notificações do mesmo pagamento: a segunda espera e lê `applied`.
+    .for('no key update');
   if (!change) return false;
+  // Já aplicado por este pagamento: tratado, sem segundo efeito.
+  if (change.status === 'applied') return change.providerPaymentId === payment.paymentId;
   if (toCents(payment.value) !== toCents(change.prorationAmount ?? '0')) {
     throw new PlanChangeError('Pagamento de upgrade com valor inesperado.', 'proration_mismatch');
   }

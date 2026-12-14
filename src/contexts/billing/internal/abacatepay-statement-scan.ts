@@ -118,15 +118,27 @@ async function ensureMonths(
   id: string,
   keys: string[],
   purpose: Purpose,
+  observedAfter: string | null,
 ) {
+  // Em ajustes, started_at pertence à geração integral. Uma releitura do topo
+  // não comprova reversões antigas. Descarte também a marca de topos legados.
+  const adjustments = purpose === 'adjustments';
+  const legacyHead = sql`(${adjustments} AND statement_scans.refresh_kind='head'
+    AND (statement_scans.full_completed_at IS NULL OR statement_scans.started_at>statement_scans.full_completed_at))`;
+  const beforeNotice = sql`statement_scans.started_at<${observedAfter}::timestamptz`;
+  const full = sql`(${legacyHead} OR (${adjustments} AND ${beforeNotice})
+    OR statement_scans.full_completed_at IS NULL
+    OR statement_scans.full_completed_at<now()-make_interval(secs=>${FULL_SWEEP_SECONDS}))`;
   await database.execute(sql`INSERT INTO billing_gateway.statement_scans(account_id,month_start,purpose)
     SELECT ${id}::uuid,value::date,${purpose} FROM jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb)
     ON CONFLICT(account_id,month_start,purpose) DO UPDATE SET state='pending',
-      generation=CASE WHEN statement_scans.full_completed_at IS NULL OR statement_scans.full_completed_at<now()-make_interval(secs=>${FULL_SWEEP_SECONDS}) THEN gen_random_uuid() ELSE statement_scans.generation END,
-      refresh_kind=CASE WHEN statement_scans.full_completed_at IS NULL OR statement_scans.full_completed_at<now()-make_interval(secs=>${FULL_SWEEP_SECONDS}) THEN 'full' ELSE 'head' END,
+      generation=CASE WHEN ${full} THEN gen_random_uuid() ELSE statement_scans.generation END,
+      refresh_kind=CASE WHEN ${full} THEN 'full' ELSE 'head' END,
+      started_at=CASE WHEN ${!adjustments} OR ${full} THEN clock_timestamp() ELSE statement_scans.started_at END,
       after_cursor=NULL,seen_cursor_hashes='{}',pages_scanned=0,rows_scanned=0,completed_at=NULL,
-      next_attempt_at=clock_timestamp(),started_at=clock_timestamp(),updated_at=clock_timestamp(),last_error=NULL
-    WHERE statement_scans.state='complete' AND statement_scans.completed_at<now()-interval '60 seconds'
+      next_attempt_at=clock_timestamp(),updated_at=clock_timestamp(),last_error=NULL
+    WHERE statement_scans.state='complete' AND (statement_scans.completed_at<now()-interval '60 seconds'
+        OR ${beforeNotice} OR ${legacyHead})
       AND statement_scans.lease_token IS NULL`);
 }
 
@@ -385,60 +397,87 @@ export async function advanceAbacatePayStatementScans(
   return result;
 }
 
-/** All monthly pages must be complete; partial caches never prove a payment or adjustment. */
+/**
+ * All monthly pages must be complete; partial caches never prove a payment or adjustment.
+ * With `observedAfter` (when the notification arrived), a scan that started before it cannot
+ * answer either: it may predate the very receipt or debit being asked about.
+ */
 async function cachedStatementPayloads(
   database: BillingGatewaySql,
   account: BillingAccount,
   request: Request,
   input: { start: string; end: string; checkoutId: string; purpose: Purpose },
+  observedAfter: Date | undefined,
 ): Promise<unknown[] | null> {
   if (!(await abacatePayStatementScanReady(database))) return null;
   const id = await accountId(database, account);
   const keys = months(Date.parse(input.start), Date.parse(input.end));
-  await ensureMonths(database, id, keys, input.purpose);
+  // Date loses Postgres sub-millisecond precision. The same millisecond
+  // cannot prove that an adjustment scan began after the notification.
+  const after =
+    observedAfter && input.purpose === 'adjustments'
+      ? new Date(observedAfter.getTime() + 1).toISOString()
+      : (observedAfter?.toISOString() ?? null);
+  await ensureMonths(database, id, keys, input.purpose, after);
   await advanceAbacatePayStatementScans(database, account, request, {
     maxPages: INLINE_PAGES,
     deadlineMs: Date.now() + 6000,
     months: keys,
     purpose: input.purpose,
   });
-  const [coverage] = z.array(z.object({ complete: z.number().int() })).parse(
-    await database.execute(sql`
-      SELECT count(*)::int complete FROM billing_gateway.statement_scans WHERE account_id=${id}::uuid
+  // Read coverage and rows in one snapshot. A concurrent refresh must not
+  // hide a reversal in another month between checking and reading the cache.
+  const [coverage] = z
+    .array(
+      z.object({
+        complete: z.number().int(),
+        items: z.array(z.object({ payload: z.unknown(), conflict: z.boolean() })),
+      }),
+    )
+    .parse(
+      await database.execute(sql`
+      WITH covered AS (
+      SELECT id, generation, started_at FROM billing_gateway.statement_scans WHERE account_id=${id}::uuid
         AND month_start::text IN(SELECT jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb))
-        AND purpose=${input.purpose} AND state='complete' AND completed_at>=now()-make_interval(secs=>${FRESH_MS / 1000})`),
-  );
-  if (coverage?.complete !== keys.length) throw new AbacatePayStatementScanPending();
-  const rows = z.array(z.object({ payload: z.unknown(), conflict: z.boolean() })).parse(
-    await database.execute(sql`
-      SELECT i.payload,i.conflict FROM billing_gateway.statement_scan_items i
-      JOIN billing_gateway.statement_scans s ON s.id=i.scan_id AND s.account_id=i.account_id
-        AND s.generation=i.seen_generation AND s.state='complete' AND s.purpose=i.purpose
+        AND purpose=${input.purpose} AND state='complete' AND completed_at>=now()-make_interval(secs=>${FRESH_MS / 1000})
+        AND (purpose<>'adjustments' OR started_at<=full_completed_at)
+        AND (${after}::timestamptz IS NULL OR started_at>=${after}::timestamptz))
+      SELECT (SELECT count(*)::int FROM covered) complete,
+        coalesce(jsonb_agg(jsonb_build_object('payload',i.payload,'conflict',i.conflict)
+          ORDER BY i.statement_created_at,i.statement_id),'[]'::jsonb) items
+      FROM billing_gateway.statement_scan_items i
+      JOIN covered s ON s.id=i.scan_id AND s.generation=i.seen_generation
       WHERE i.account_id=${id}::uuid AND i.purpose=${input.purpose} AND i.checkout_id=${input.checkoutId}
-        AND s.month_start::text IN(SELECT jsonb_array_elements_text(${JSON.stringify(keys)}::jsonb))
         AND i.statement_created_at>=${input.start}::timestamptz-interval '60 seconds'
         AND i.statement_created_at<${input.end}::timestamptz
-        AND i.statement_created_at<=s.started_at
-      ORDER BY i.statement_created_at,i.statement_id`),
-  );
-  if (rows.some((row) => row.conflict)) throw new GatewayReadError('binding_mismatch');
-  return rows.map((row) => row.payload);
+        AND i.statement_created_at<=s.started_at`),
+    );
+  if (coverage?.complete !== keys.length) throw new AbacatePayStatementScanPending();
+  if (coverage.items.some((row) => row.conflict)) throw new GatewayReadError('binding_mismatch');
+  return coverage.items.map((row) => row.payload);
 }
 export function createPersistentAbacatePayStatementReader(
   database: BillingGatewaySql,
   account: BillingAccount,
+  observedAfter?: Date,
 ): CardStatementReader {
   return async (request, raw) => {
     const expected = validateCardStatementInput(raw);
     // The durable cache contains CARD_APPROVED only. Never let its empty CARD
     // partition hide a real PIX deposit, or treat a card receipt as Pix evidence.
     if (expected.paymentMethod === 'PIX') return readApprovedCardStatement(request, expected);
-    const payloads = await cachedStatementPayloads(database, account, request, {
-      start: expected.periodStart,
-      end: expected.periodEnd,
-      checkoutId: expected.checkoutId,
-      purpose: 'card_approved',
-    });
+    const payloads = await cachedStatementPayloads(
+      database,
+      account,
+      request,
+      {
+        start: expected.periodStart,
+        end: expected.periodEnd,
+        checkoutId: expected.checkoutId,
+        purpose: 'card_approved',
+      },
+      observedAfter,
+    );
     if (payloads === null) return readApprovedCardStatement(request, expected);
     return selectApprovedCardStatement(z.array(storedStatementSchema).parse(payloads), expected);
   };
@@ -446,15 +485,22 @@ export function createPersistentAbacatePayStatementReader(
 export function createPersistentAbacatePayRefundReader(
   database: BillingGatewaySql,
   account: BillingAccount,
+  observedAfter?: Date,
 ): RefundStatementReader {
   return async (request, raw) => {
     const expected = validateRefundStatementInput(raw);
-    const payloads = await cachedStatementPayloads(database, account, request, {
-      start: expected.windowStart,
-      end: expected.windowEnd,
-      checkoutId: expected.checkoutId,
-      purpose: 'adjustments',
-    });
+    const payloads = await cachedStatementPayloads(
+      database,
+      account,
+      request,
+      {
+        start: expected.windowStart,
+        end: expected.windowEnd,
+        checkoutId: expected.checkoutId,
+        purpose: 'adjustments',
+      },
+      observedAfter,
+    );
     if (payloads === null) return readRefundStatement(request, expected);
     return selectRefundStatements(z.array(refundStatementSchema).parse(payloads), expected);
   };

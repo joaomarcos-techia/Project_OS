@@ -11,6 +11,8 @@ import {
 
 import { env } from '@/lib/env';
 
+import { isPartnerAccount } from './partner-account';
+import { lookupPartnerResume } from './partner-resume';
 import { postLoginRedirect, type PostLoginRoute } from './policies';
 import { createServerClient } from './supabase-server';
 import { authenticate, readAuthoritativeProfile } from './tenant-context';
@@ -101,6 +103,11 @@ async function resolvePreTenantOnboardingWithOptions(
         if (binding.password_state !== 'set') {
           return { ok: false, reason: 'credentials_pending' };
         }
+        // Um rascunho anterior ao convite não libera a continuação por URL direta.
+        if (isPartnerAccount(user)) return { ok: false, reason: 'profile_denied' };
+        const resume = await lookupPartnerResume(userId.data, email.data);
+        if (resume === 'unavailable') return { ok: false, reason: 'unavailable' };
+        if (resume !== 'none') return { ok: false, reason: 'profile_denied' };
       }
       if (!options.requireReadyCredentials && binding?.initial_password_ref) {
         // A direct provider login can issue a verified session after someone

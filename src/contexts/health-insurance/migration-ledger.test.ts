@@ -102,6 +102,10 @@ const commercialTags = new Set([
   '0177_partner_links',
   // 0178 é da leitura do portal do parceiro por papel dedicado (C9/C10), fora da faixa TISS.
   '0178_partner_api',
+  // 0179 é da recuperação assistida do segundo fator do parceiro.
+  '0179_partner_mfa_recovery',
+  // 0180 retira o EXECUTE público da função de gatilho da 0055.
+  '0180_revoke_public_plan_claims',
 ]);
 const tiss = journal.filter((e) => e.idx >= 136 && !commercialTags.has(e.tag));
 

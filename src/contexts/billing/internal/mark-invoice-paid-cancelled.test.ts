@@ -6,6 +6,7 @@ vi.mock('@/lib/observability/metrics', () => ({ metrics: { emit } }));
 
 import type { Tx } from '@/lib/db';
 
+import { invoices, paymentAttempts } from '../schema';
 import { markInvoicePaid } from './subscriptions';
 import { releaseTrialAfterVerifiedPaymentTx } from '@/lib/trial-access';
 vi.mock('@/lib/trial-access', () => ({
@@ -20,12 +21,22 @@ vi.mock('@/lib/trial-access', () => ({
  * acesso — o cancelamento se desfazia sozinho. Esta suíte trava que pagamento
  * de assinatura CANCELADA registra o dinheiro e não reabre nada.
  */
-function scriptedTx(subscription: Record<string, unknown>) {
+function scriptedTx(
+  subscription: Record<string, unknown>,
+  /** Confirmações já gravadas para este pagamento e fatura. */
+  confirmed: Array<{ id: string }> = [],
+) {
   const ops: string[] = [];
   const inserts: Array<Record<string, unknown>> = [];
   const thenable = (result: unknown) => {
     const self: Record<string, unknown> = {};
-    for (const key of ['from', 'innerJoin', 'where', 'limit', 'returning']) self[key] = () => self;
+    for (const key of ['innerJoin', 'where', 'limit', 'returning', 'for']) self[key] = () => self;
+    // A quitação relê a fatura sob trava e procura a confirmação já gravada.
+    self.from = (table: unknown) => {
+      if (table === invoices) result = [invoice];
+      if (table === paymentAttempts) result = confirmed;
+      return self;
+    };
     self.set = (values: Record<string, unknown>) => {
       ops.push(`update:${Object.keys(values).join(',')}`);
       return self;
@@ -46,9 +57,9 @@ function scriptedTx(subscription: Record<string, unknown>) {
         return thenable([]);
       },
     }),
-    execute: async (query: unknown) => {
+    execute: async () => {
       ops.push('execute');
-      return query;
+      return [{ id: 'clinic_1' }]; // `UPDATE clinics ... RETURNING`: a clínica mudou
     },
   };
   return { tx: tx as unknown as Tx, ops, inserts };
@@ -146,6 +157,30 @@ describe('markInvoicePaid numa assinatura cancelada', () => {
       planCode: 'solo',
     });
     await markInvoicePaid(tx, 'clinic_1', invoice, { ...opts, providerPaymentId: null });
+    expect(releaseTrialAfterVerifiedPaymentTx).not.toHaveBeenCalled();
+  });
+});
+
+describe('markInvoicePaid de um pagamento já contabilizado', () => {
+  it('outro id de evento não grava tentativa, não anuncia nem reabre nada', async () => {
+    const { tx, ops, inserts } = scriptedTx(
+      {
+        billingStatus: 'active',
+        cancelAtPeriodEnd: false,
+        status: 'past_due',
+        currentPeriodEnd: null,
+      },
+      [{ id: 'attempt_1' }],
+    );
+
+    await markInvoicePaid(tx, 'clinic_1', invoice, { ...opts, idemSuffix: 'evt_2' });
+
+    expect(inserts).not.toContainEqual(expect.objectContaining({ status: 'confirmed' }));
+    expect(publishEvent).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ eventType: 'billing.subscription.activated' }),
+    );
+    expect(ops).not.toContain('execute');
     expect(releaseTrialAfterVerifiedPaymentTx).not.toHaveBeenCalled();
   });
 });

@@ -2,8 +2,11 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { execute } = vi.hoisted(() => ({ execute: vi.fn() }));
-vi.mock('@/lib/db', () => ({ dbAdmin: { execute } }));
+const { execute, announce } = vi.hoisted(() => ({ execute: vi.fn(), announce: vi.fn() }));
+vi.mock('@/lib/db', () => ({
+  dbAdmin: { transaction: (run: (tx: unknown) => unknown) => run({ execute }) },
+}));
+vi.mock('./subscriptions', () => ({ announceClinicReactivated: announce }));
 
 import { reopenClinicAfterReactivation, reopenReactivatedClinics } from './clinic-status';
 
@@ -14,7 +17,8 @@ function rendered(): string {
 
 beforeEach(() => {
   execute.mockReset();
-  execute.mockResolvedValue([{ id: 'clinic_1' }]);
+  announce.mockReset();
+  execute.mockResolvedValue([{ id: 'clinic_1', status: 'active', subscription_id: 'sub_1' }]);
 });
 
 /**
@@ -42,6 +46,25 @@ describe('reopenClinicAfterReactivation', () => {
     await reopenClinicAfterReactivation('clinic_1');
     const query = execute.mock.calls[0]?.[0] as SQL;
     expect(new PgDialect().sqlToQuery(query).params).toContain('clinic_1');
+  });
+
+  it('anuncia a abertura na mesma transação', async () => {
+    await reopenClinicAfterReactivation('clinic_1');
+    expect(announce).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ execute }),
+      'clinic_1',
+      'subscription reactivated',
+      'subscription-reactivated:sub_1',
+    );
+  });
+
+  it.each([
+    ['nenhuma linha afetada', []],
+    ['linha que continua suspensa', [{ id: 'clinic_1', status: 'suspended' }]],
+  ])('não anuncia: %s', async (_caso, rows) => {
+    execute.mockResolvedValue(rows);
+    await expect(reopenClinicAfterReactivation('clinic_1')).resolves.toBe(false);
+    expect(announce).not.toHaveBeenCalled();
   });
 
   it('diz se abriu', async () => {

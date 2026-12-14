@@ -27,6 +27,14 @@ const orphanPretenant = {
 };
 
 describe('recovery grant v2 (AUTH-006)', () => {
+  it('aceita a prova de parceiro sem referência de clínica e rejeita troca do tipo e prazo vencido', () => {
+    const value = { ...profile, kind: 'partner' as const };
+    const signed = signRecoveryGrant(value);
+    expect(readRecoveryGrant(signed, 1_000_000)).toEqual(value);
+    expect(readRecoveryGrant(signed.replace('partner', 'profile'), 1_000_000)).toBeNull();
+    expect(readRecoveryGrant(signed, value.expiresAt)).toBeNull();
+  });
+
   it.each([profile, pretenant, orphanPretenant])('faz round-trip do grant $kind', (value) => {
     expect(readRecoveryGrant(signRecoveryGrant(value), 1_000_000)).toEqual(value);
   });

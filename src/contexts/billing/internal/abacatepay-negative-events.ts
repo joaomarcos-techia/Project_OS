@@ -118,11 +118,15 @@ export async function readAbacatePayNegativeEvent(
                 amountMinor: context.amount_minor,
               }
             : undefined,
-          createPersistentAbacatePayRefundReader(database, {
-            provider: 'abacatepay',
-            environment: abacatePayEnvironment(),
-            accountId: env.ABACATEPAY_STORE_ID,
-          }),
+          createPersistentAbacatePayRefundReader(
+            database,
+            {
+              provider: 'abacatepay',
+              environment: abacatePayEnvironment(),
+              accountId: env.ABACATEPAY_STORE_ID,
+            },
+            event.received_at,
+          ),
         ).readRefund({
           checkoutId: context.external_checkout_id,
           customerId: context.external_customer_id,

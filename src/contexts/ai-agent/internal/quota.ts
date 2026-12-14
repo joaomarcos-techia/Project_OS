@@ -16,11 +16,9 @@
  * ===================================================================
  * O que passa a valer
  * ===================================================================
- * Janela deslizante de 60 minutos por clínica, somada de `ai_messages.cost_usd`
- * — a MESMA coluna que o turno grava, então o teto mede o gasto real, não uma
- * estimativa paralela que envelhece. Estourou: o turno responde o fallback
- * operacional SEM chamar o provider (custo zero) e o handler emite
- * `ai_agent.quota.blocked`.
+ * Janela deslizante de 60 minutos por clínica. A soma de `ai_messages.cost_usd`
+ * considera o custo já gravado. Ao atingir o teto, o turno responde o fallback
+ * operacional sem chamar o provedor e o handler emite `ai_agent.quota.blocked`.
  *
  * Três decisões que valem explicação:
  *
@@ -33,13 +31,13 @@
  *     derrubar o agente das outras; e um teto global esconderia justamente o
  *     tenant anômalo, que é o sinal que interessa.
  *
- *  3. CORRIDA ACEITA E LIMITADA. A verificação lê antes de o turno gravar seu
- *     custo, então N turnos paralelos podem passar juntos e ultrapassar o teto
- *     em até `OUTBOX_PARALLELISM × custo-de-um-turno` (ordem de centavos).
- *     Fechar essa janela exigiria reserva transacional antes da chamada ao
- *     LLM — que roda FORA de transação por decisão do R2/ADR-022. O
- *     ultrapasse é limitado e não recorrente: o próximo turno já lê o valor
- *     gravado e bloqueia.
+ *  3. A CONSULTA NÃO RESERVA SALDO. Turnos de contatos diferentes da mesma
+ *     clínica podem ler o mesmo gasto antes da primeira gravação. O excesso
+ *     pode chegar à soma dos custos desses turnos. A trava por contato impede
+ *     dois turnos simultâneos da mesma pessoa. Não há limite fixo por clínica
+ *     para essa concorrência, pois o webhook da Meta dispara o processamento
+ *     imediato sem o `OUTBOX_PARALLELISM` do cron. Uma resposta perdida ou uma
+ *     falha antes de gravar pode deixar gasto fora da soma.
  *
  * O que isto NÃO é: um teto de plano comercial (isso é do Billing, por
  * `usage_metrics`), nem proteção contra abuso de um contato específico

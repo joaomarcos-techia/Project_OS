@@ -69,15 +69,14 @@ vi.mock('@/lib/auth/mfa', () => ({
 vi.mock('@/lib/observability/logger', () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() },
 }));
-vi.mock('./partner-seats', () => ({ PARTNER_FLAG: 'parceiros' }));
 vi.mock('./partner-login', () => ({ provisionPartnerLogin: m.provision }));
 
+import { lookupPartnerResume } from '@/lib/auth/partner-resume';
 import {
   acceptInviteLink,
   confirmPartnerCode,
   confirmPartnerInvite,
   enrollPartnerMfa,
-  lookupPartnerResume,
   readPartnerInvite,
   sendPartnerCode,
   setPartnerPassword,
@@ -184,9 +183,11 @@ beforeEach(() => {
       const open = world.link.status === 'convidado' && !world.link.expired;
       return open && world.link.email === email ? [{ achou: 1 }] : [];
     }
-    if (text.includes('user_id =') && text.includes("status = 'ativo'")) {
+    if (text.includes('user_id =') && text.includes("status IN ('ativo', 'suspenso')")) {
       const [userId] = dialect.sqlToQuery(query).params;
-      return world.link.status === 'ativo' && world.link.userId === userId ? [{ achou: 1 }] : [];
+      return ['ativo', 'suspenso'].includes(world.link.status) && world.link.userId === userId
+        ? [{ status: world.link.status }]
+        : [];
     }
     if (text.includes('FROM public.clinic_partner_links WHERE user_id'))
       return world.hasLink ? [{ achou: 1 }] : [];
@@ -506,10 +507,12 @@ describe('sessão perdida entre o aceite no banco e o fim do aceite', () => {
     expect(await step()).toBe('accepted');
   });
 
-  it('só vínculo ativo conta pela conta; convite aberto conta pelo e-mail', async () => {
+  it('suspensão impede cadastro e só um convite aberto permite a retomada pelo e-mail', async () => {
     const userId = account().id;
     world.link.userId = userId;
-    for (const status of ['convidado', 'suspenso', 'revogado']) {
+    world.link.status = 'suspenso';
+    expect(await lookupPartnerResume(userId, OTHER_EMAIL)).toBe('blocked');
+    for (const status of ['convidado', 'revogado']) {
       world.link.status = status;
       expect(await lookupPartnerResume(userId, OTHER_EMAIL)).toBe('none');
     }
@@ -519,11 +522,22 @@ describe('sessão perdida entre o aceite no banco e o fim do aceite', () => {
     expect(await lookupPartnerResume(userId, EMAIL)).toBe('none');
   });
 
-  it('interruptor confirmado desligado fecha sem consultar o vínculo', async () => {
-    for (const value of [false, undefined, 'true']) {
-      m.readPlatformSetting.mockResolvedValueOnce(value);
-      expect(await lookupPartnerResume(account().id, EMAIL)).toBe('none');
-    }
+  it.each([false, undefined])(
+    'com parceiros desligado (%s), distingue bloqueio e ausência',
+    async (value) => {
+      m.readPlatformSetting.mockResolvedValue(value);
+      expect(await lookupPartnerResume(account().id, EMAIL)).toBe('blocked');
+      expect(await lookupPartnerResume(account().id, OTHER_EMAIL)).toBe('none');
+      m.execute.mockRejectedValueOnce(new Error('rede'));
+      expect(await lookupPartnerResume(account().id, EMAIL)).toBe('unavailable');
+      m.execute.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('rede'));
+      expect(await lookupPartnerResume(account().id, OTHER_EMAIL)).toBe('unavailable');
+    },
+  );
+
+  it('valor malformado também não autoriza o cadastro', async () => {
+    m.readPlatformSetting.mockResolvedValueOnce('true');
+    expect(await lookupPartnerResume(account().id, EMAIL)).toBe('unavailable');
     expect(m.execute).not.toHaveBeenCalled();
   });
 
@@ -555,7 +569,9 @@ describe('recusas', () => {
     world.open = false;
     expect(await readPartnerInvite(TOKEN)).toEqual({ step: 'closed' });
     expect(m.execute).not.toHaveBeenCalled();
-    expect(await lookupPartnerResume(account().id, EMAIL)).toBe('none');
+    // A consulta da conta autenticada continua protegendo o cadastro, sem abrir o convite.
+    expect(await lookupPartnerResume(account().id, EMAIL)).toBe('blocked');
+    expect(m.execute).toHaveBeenCalledOnce();
   });
 
   it('token desconhecido, cancelado ou revogado: inválido, sem dados do convite', async () => {

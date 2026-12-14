@@ -226,6 +226,10 @@ export function collectInventory(root: string): Inventory {
       guard: 'public-local-session-clear',
       call: 'supabase.auth.signOut',
     },
+    'src/app/(app)/parceiro/authenticator-actions.ts#partnerAuthenticatorAction': {
+      guard: 'partner-password-session-aal1-no-verified-factor-and-mfa-limit',
+      call: 'partnerMfa',
+    },
     // T-PAR-02: aceite do convite de parceiro. Quem chega não tem clínica; a prova é o token do convite, relido no
     // banco a cada passo (com a chave `partner_access` ligada), e depois a sessão do e-mail convidado.
     'src/app/(app)/parceiro/convite/actions.ts#readPartnerInviteAction': {

@@ -6,6 +6,7 @@
  */
 import type { PartnerKind } from './partner-capabilities';
 
+export const PARTNER_FLAG = 'parceiros';
 export const PARTNER_METADATA_KEY = 'qoro_partner';
 
 export const PARTNER_KIND_LABEL: Record<PartnerKind, string> = {
@@ -50,4 +51,30 @@ export function isPartnerAccount(
 ): boolean {
   const marker = user?.app_metadata?.[PARTNER_METADATA_KEY];
   return typeof marker === 'object' && marker !== null;
+}
+
+/** A recuperação não instala a primeira senha do convite nem confirma o e-mail pelo parceiro. */
+export function canRecoverPartnerPassword(
+  user:
+    | {
+        app_metadata?: Record<string, unknown> | null;
+        email?: string | null;
+        email_confirmed_at?: string | null;
+        banned_until?: string | null;
+      }
+    | null
+    | undefined,
+  email: string,
+): boolean {
+  const marker = user?.app_metadata?.[PARTNER_METADATA_KEY];
+  return Boolean(
+    marker &&
+    typeof marker === 'object' &&
+    !Array.isArray(marker) &&
+    Reflect.get(marker, 'password') === 'set' &&
+    user?.email &&
+    user.email.trim().toLowerCase() === email.trim().toLowerCase() &&
+    Number.isFinite(Date.parse(user.email_confirmed_at ?? '')) &&
+    (!user.banned_until || Date.parse(user.banned_until) <= Date.now()),
+  );
 }

@@ -8,12 +8,18 @@
 import { z } from 'zod';
 
 import { registerEventSchema } from '@/lib/outbox/catalog';
+import { PARTNER_MFA_RECOVERED, PartnerMfaRecoveredSchema } from '@/lib/outbox/partner-mfa';
 
 export const IDENTITY_EVENTS = {
   PARTNER_INVITE_REQUESTED: 'identity.partner_invite.requested',
+  PARTNER_MFA_RECOVERED,
 } as const;
 
 export const PartnerInviteRequestedSchema = z.object({ requestKey: z.string().uuid() }).strict();
 export type PartnerInviteRequestedPayload = z.infer<typeof PartnerInviteRequestedSchema>;
 
 registerEventSchema(IDENTITY_EVENTS.PARTNER_INVITE_REQUESTED, PartnerInviteRequestedSchema);
+
+export { PartnerMfaRecoveredSchema };
+export type PartnerMfaRecoveredPayload = z.infer<typeof PartnerMfaRecoveredSchema>;
+registerEventSchema(IDENTITY_EVENTS.PARTNER_MFA_RECOVERED, PartnerMfaRecoveredSchema);

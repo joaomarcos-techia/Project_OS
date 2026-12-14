@@ -12,6 +12,7 @@ import { getEventSchema, listEventTypes } from './catalog';
 import { applyCircuitBreaker } from './circuit';
 import { HandlerNotFoundError, PoisonPillError, serializeError } from './errors';
 import { reclaimStuckProcessing } from './janitor';
+import { PARTNER_MFA_RECOVERED, PartnerMfaRecoveredSchema } from './partner-mfa';
 import { getHandler } from './registry';
 import type { ProcessOneResult, WorkerTickSummary } from './types';
 
@@ -327,8 +328,20 @@ async function processOne(selection?: OutboxSelection): Promise<ProcessOneResult
   // event from a deleted clinic would otherwise burn every retry trying to
   // insert work that can never become valid. Preserve the row and terminate it
   // observably instead of converting expected lifecycle cleanup into an error.
+  const handler = getHandler(reserved.event_type);
   if (!reserved.clinic_exists) {
-    return finalizeSkipped(reserved, 'missing_clinic');
+    // Só o aviso pessoal de recuperação pode ter o próprio pedido como escopo.
+    // Não entra em withTenant e não entrega avisos clínicos sem clínica.
+    const notice =
+      reserved.event_type === PARTNER_MFA_RECOVERED && handler?.execution === 'detached'
+        ? PartnerMfaRecoveredSchema.safeParse(reserved.payload)
+        : null;
+    if (
+      !notice?.success ||
+      notice.data.recipient !== 'partner' ||
+      notice.data.requestId !== reserved.clinic_id
+    )
+      return finalizeSkipped(reserved, 'missing_clinic');
   }
 
   // F-03: an event that IS in the catalog (valid schema) but has NO registered
@@ -337,7 +350,6 @@ async function processOne(selection?: OutboxSelection): Promise<ProcessOneResult
   // contrast, means the catalog wasn't loaded (deploy/config bug) and stays a
   // retryable HandlerNotFoundError below.
   const schema = getEventSchema(reserved.event_type);
-  const handler = getHandler(reserved.event_type);
   if (schema && !handler) {
     return finalizeSkipped(reserved, 'no_handler');
   }

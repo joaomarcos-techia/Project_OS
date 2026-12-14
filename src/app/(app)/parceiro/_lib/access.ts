@@ -8,12 +8,15 @@ import {
   type PartnerAccess,
   type PartnerSession,
 } from '@/contexts/identity/internal/partner-portal';
-import { getAal } from '@/lib/auth/mfa';
 import { isPartnerAccount, partnerGrantOf, partnerLoginOf } from '@/lib/auth/partner-account';
 import { createServerClient } from '@/lib/auth/supabase-server';
 
+import { partnerMfa } from './authenticator';
+import { currentPartnerUser } from './session';
+
 export interface PartnerPortal {
   links: PartnerAccess[];
+  enroll?: boolean;
   /** Conexão da conta; `null` quando a conta não tem login de banco (nada é lido). */
   session: PartnerSession | null;
 }
@@ -29,33 +32,28 @@ export interface PartnerPortal {
  */
 export async function requirePartnerPortal(): Promise<PartnerPortal> {
   const supabase = await createServerClient();
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) redirect('/login');
-  const login = partnerLoginOf(data.user);
+  const user = await currentPartnerUser(supabase);
+  if (!user) redirect('/login');
+  const login = partnerLoginOf(user);
   // Conta sem login de parceiro: quem não é parceiro não tem o que fazer aqui (o painel decide o
   // destino); parceiro marcado sem login (provisionamento pendente) fica sem leitura.
   if (!login) {
-    if (!isPartnerAccount(data.user)) redirect('/dashboard');
+    if (!isPartnerAccount(user)) redirect('/dashboard');
     return { links: [], session: null };
   }
+  // A consulta de perfil também usa partner_api. Nenhuma leitura antes do segundo fator.
+  const mfa = await partnerMfa(supabase, user.id);
+  if (mfa.step === 'challenge') redirect('/login/mfa');
+  if (mfa.step !== 'ready') return { links: [], session: null, enroll: mfa.step === 'enroll' };
   const session: PartnerSession = {
     login,
-    userId: data.user.id,
-    grant: partnerGrantOf(data.user),
+    userId: user.id,
+    grant: partnerGrantOf(user),
   };
   const team = await isTeamProfile(session);
   if (team === null) return { links: [], session: null };
   if (team) redirect('/dashboard');
-
-  if ((await getAal(supabase)) === 'aal2')
-    return { links: await listPartnerAccess(session), session };
-  const factors = await supabase.auth.mfa.listFactors();
-  if (factors.data?.totp.some((factor) => factor.status === 'verified')) redirect('/login/mfa');
-  return { links: [], session };
-}
-
-export async function requirePartnerAccess(): Promise<PartnerAccess[]> {
-  return (await requirePartnerPortal()).links;
+  return { links: await listPartnerAccess(session), session };
 }
 
 export const accessLabel = (status: PartnerAccess['status']) =>

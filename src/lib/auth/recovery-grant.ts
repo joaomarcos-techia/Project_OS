@@ -50,6 +50,11 @@ export interface ProfileRecoveryGrant extends RecoveryGrantBase {
   kind: 'profile';
 }
 
+/** Identidade de parceiro confirmada. O epoch é o updated_at do Auth, sem cadastro de clínica. */
+export interface PartnerRecoveryGrant extends RecoveryGrantBase {
+  kind: 'partner';
+}
+
 export interface PreTenantRecoveryGrant extends RecoveryGrantBase {
   kind: 'pretenant';
   signupRef: string;
@@ -63,6 +68,7 @@ export interface OrphanPreTenantRecoveryGrant extends RecoveryGrantBase {
 
 export type RecoveryGrant =
   | ProfileRecoveryGrant
+  | PartnerRecoveryGrant
   | PreTenantRecoveryGrant
   | OrphanPreTenantRecoveryGrant;
 
@@ -76,12 +82,16 @@ export function signRecoveryGrant(grant: RecoveryGrant): string {
   ) {
     throw new Error('[auth/recovery-grant] invalid recovery grant');
   }
-  if (grant.kind !== 'profile' && !SIGNUP_REFERENCE_PATTERN.test(grant.signupRef)) {
+  if (
+    grant.kind !== 'profile' &&
+    grant.kind !== 'partner' &&
+    !SIGNUP_REFERENCE_PATTERN.test(grant.signupRef)
+  ) {
     throw new Error('[auth/recovery-grant] invalid signup reference');
   }
 
   const payload =
-    grant.kind === 'profile'
+    grant.kind === 'profile' || grant.kind === 'partner'
       ? [VERSION, grant.kind, grant.userId, String(grant.epoch), String(grant.expiresAt)].join(SEP)
       : [
           VERSION,
@@ -119,9 +129,10 @@ export function readRecoveryGrant(
   const [version, kind, userId, epochRaw] = parts;
   if (version !== VERSION || !userId || !epochRaw) return null;
 
-  const expiresRaw = kind === 'profile' ? parts[4] : parts[5];
+  const simple = kind === 'profile' || kind === 'partner';
+  const expiresRaw = simple ? parts[4] : parts[5];
   if (
-    (kind === 'profile' && parts.length !== 5) ||
+    (simple && parts.length !== 5) ||
     ((kind === 'pretenant' || kind === 'pretenant_orphan') && parts.length !== 6) ||
     !expiresRaw
   ) {
@@ -134,7 +145,7 @@ export function readRecoveryGrant(
     return null;
   }
 
-  if (kind === 'profile') return { kind, userId, epoch, expiresAt };
+  if (simple) return { kind, userId, epoch, expiresAt };
   if (kind !== 'pretenant' && kind !== 'pretenant_orphan') return null;
   const signupRef = parts[4];
   if (!signupRef || !SIGNUP_REFERENCE_PATTERN.test(signupRef)) return null;

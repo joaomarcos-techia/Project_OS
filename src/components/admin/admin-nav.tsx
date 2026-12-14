@@ -30,6 +30,7 @@ const GROUPS: readonly NavGroup[] = [
     group: 'Plataforma',
     items: [
       { href: '/admin/audit', label: 'Auditoria', icon: 'record' },
+      { href: '/admin/suporte', label: 'Suporte', icon: 'shield' },
       { href: '/admin/saude', label: 'Saúde', icon: 'monitor' },
       { href: '/admin/config', label: 'Configurações', icon: 'gear' },
     ],

@@ -155,7 +155,7 @@ describe('durable statement scan boundary (SQL doubles; PostgreSQL proof is sepa
       [{ id }],
       [],
       backlog,
-      [{ complete: 0 }],
+      [{ complete: 0, items: [{ payload, conflict: false }] }],
     ]);
     await expect(
       refundReader(db, account)(request(), {
@@ -178,14 +178,18 @@ describe('durable statement scan boundary (SQL doubles; PostgreSQL proof is sepa
         [{ id }],
         [],
         backlog,
-        [{ complete: 1 }],
         [
           {
-            payload: {
-              ...payload,
-              movements: [{ amount: 39700, category: 'refund', balanceEffect: 'debit' }],
-            },
-            conflict,
+            complete: 1,
+            items: [
+              {
+                payload: {
+                  ...payload,
+                  movements: [{ amount: 39700, category: 'refund', balanceEffect: 'debit' }],
+                },
+                conflict,
+              },
+            ],
           },
         ],
       ]);
@@ -407,8 +411,7 @@ describe('durable statement scan boundary (SQL doubles; PostgreSQL proof is sepa
           [{ id }],
           [],
           backlog,
-          [{ complete: 1 }],
-          [{ payload, conflict }],
+          [{ complete: 1, items: [{ payload, conflict }] }],
         ]),
         read = request();
       const result = reader(db, account)(read, expected);
@@ -425,7 +428,7 @@ describe('durable statement scan boundary (SQL doubles; PostgreSQL proof is sepa
       [{ id }],
       [],
       backlog,
-      [{ complete: 0 }],
+      [{ complete: 0, items: [] }],
     ]);
     await expect(reader(db, account)(request(), expected)).rejects.toBeInstanceOf(
       AbacatePayStatementScanPending,

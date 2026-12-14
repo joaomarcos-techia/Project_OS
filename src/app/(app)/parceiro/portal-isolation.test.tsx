@@ -7,10 +7,14 @@
  *   2. no código-fonte: o fecho de importações das telas não contém nenhum dos módulos proibidos.
  */
 import { readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
 
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  comparePartnerEntries,
+  inspectPartnerPortal,
+} from '../../../../scripts/security/partner-portal-graph';
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const LOGIN = 'qoro_p_0123456789abcdef0123456789abcdef';
@@ -28,6 +32,7 @@ const m = vi.hoisted(() => ({
   team: false,
   pool: true as boolean,
   partnerExecute: vi.fn(),
+  stage: vi.fn<(operation: string) => void>(),
   dbAdminExecute: vi.fn(),
   dbExecute: vi.fn(),
   dbTransaction: vi.fn(),
@@ -48,16 +53,22 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/lib/auth/mfa', () => ({ getAal: async () => m.aal }));
 vi.mock('@/lib/auth/supabase-server', () => ({
-  createServerClient: async () => ({
-    auth: {
-      getUser: async () => ({ data: { user: m.user } }),
-      mfa: {
-        listFactors: async () => ({
-          data: { totp: m.verifiedFactor ? [{ status: 'verified' }] : [] },
-        }),
+  createServerClient: async () => {
+    m.stage('auth');
+    return {
+      auth: {
+        getUser: async () => ({ data: { user: m.user } }),
+        mfa: {
+          listFactors: async () => ({
+            data: {
+              all: m.verifiedFactor ? [{ status: 'verified' }] : [],
+              totp: m.verifiedFactor ? [{ status: 'verified' }] : [],
+            },
+          }),
+        },
       },
-    },
-  }),
+    };
+  },
 }));
 vi.mock('@/lib/auth/tenant-context', () => ({
   readAuthoritativeProfile: m.readAuthoritativeProfile,
@@ -79,6 +90,8 @@ vi.mock('@/lib/db', () => ({
 }));
 
 import { PARTNER_READ_DEADLINE_MS } from '@/contexts/identity/internal/partner-portal';
+import { assertOutsidePartnerScope, PartnerScopeError } from '@/lib/db/partner-scope';
+import { getContext, runWithContext } from '@/lib/observability/context';
 
 import PartnerClinicPage from './[linkId]/page';
 import PartnerHomePage from './page';
@@ -108,6 +121,7 @@ beforeEach(() => {
     m.getDbPartner,
     m.refuseDbPartner,
     m.partnerExecute,
+    m.stage,
     m.dbAdminExecute,
     m.dbExecute,
     m.dbTransaction,
@@ -119,6 +133,7 @@ beforeEach(() => {
   }
   m.partnerExecute.mockImplementation(async (query: unknown) => {
     const text = queryText(query);
+    m.stage(text);
     if (text.includes('perfil_de_equipe')) return [{ equipe: m.team }];
     if (text.includes('partner_api.acessos')) return [LINK];
     if (text.includes('partner_api.financeiro_mes')) {
@@ -130,6 +145,35 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('rota do parceiro: só o pool dedicado, em execução', () => {
+  it('isola pedidos simultâneos desde o Auth até o financeiro, mesmo trocando o fluxo', async () => {
+    const trace: Record<string, string[]> = {};
+    m.stage.mockImplementation((step) => {
+      const id = getContext()?.requestId;
+      if (!id) throw new Error('sem correlação');
+      runWithContext({ flow: 'outro' }, () => {
+        expect(() => assertOutsidePartnerScope('dbWorker')).toThrow(PartnerScopeError);
+      });
+      (trace[id] ??= []).push(step);
+    });
+    await Promise.all([
+      runWithContext({ requestId: 'lista' }, () => PartnerHomePage()),
+      runWithContext({ requestId: 'detalhe' }, () =>
+        PartnerClinicPage({ params: Promise.resolve({ linkId: LINK.id }) }),
+      ),
+    ]);
+    const common = [
+      'auth',
+      expect.stringContaining('partner_api.perfil_de_equipe'),
+      expect.stringContaining('partner_api.acessos'),
+    ];
+    expect(trace).toEqual({
+      lista: common,
+      detalhe: [...common, expect.stringContaining('partner_api.financeiro_mes')],
+    });
+    untouched();
+    expect(() => assertOutsidePartnerScope('dbWorker')).not.toThrow();
+  });
+
   it('hub: equipe? e vínculos saem do pool do parceiro; dbAdmin, runtime, cache e perfil, zero', async () => {
     render(await PartnerHomePage());
     const sent = m.partnerExecute.mock.calls.map(([query]) => queryText(query));
@@ -183,10 +227,11 @@ describe('rota do parceiro: só o pool dedicado, em execução', () => {
     untouched();
   });
 
-  it('sem segundo fator: pergunta só "é equipe?" e não lista vínculos', async () => {
+  it('antes do segundo fator nem a leitura do perfil é permitida', async () => {
     m.aal = 'aal1';
     await expect(PartnerHomePage()).rejects.toThrow('REDIRECT:/login/mfa');
-    expect(m.partnerExecute).toHaveBeenCalledTimes(1);
+    expect(m.getDbPartner).not.toHaveBeenCalled();
+    expect(m.partnerExecute).not.toHaveBeenCalled();
     untouched();
   });
 
@@ -254,81 +299,88 @@ describe('rota do parceiro: login recusado pelo banco', () => {
 });
 
 describe('rota do parceiro: fecho de importações do código-fonte', () => {
-  const root = resolve(__dirname, '../../..');
-  const entries = [
-    join(__dirname, 'page.tsx'),
-    join(__dirname, '[linkId]', 'page.tsx'),
-    join(__dirname, '_lib', 'access.ts'),
-  ];
-  const importRe = /(?:from|import)\s+['"]([^'"]+)['"]/g;
-
-  const resolveLocal = (from: string, spec: string): string | null => {
-    const base = spec.startsWith('@/')
-      ? join(root, spec.slice(2))
-      : spec.startsWith('.')
-        ? resolve(dirname(from), spec)
-        : null;
-    if (!base) return null;
-    for (const candidate of [
-      base,
-      `${base}.ts`,
-      `${base}.tsx`,
-      join(base, 'index.ts'),
-      join(base, 'index.tsx'),
-    ]) {
-      try {
-        readFileSync(candidate);
-        return candidate;
-      } catch {
-        /* tenta o próximo */
-      }
-    }
-    return null;
-  };
-
-  const closure = (): Map<string, string[]> => {
-    const seen = new Map<string, string[]>();
-    const walk = (file: string) => {
-      if (seen.has(file)) return;
-      const source = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-      const specs = [...source.matchAll(importRe)].map((match) => match[1]!);
-      seen.set(file, specs);
-      for (const spec of specs) {
-        const next = resolveLocal(file, spec);
-        if (next && /\.(ts|tsx)$/.test(next)) walk(next);
-      }
-    };
-    entries.forEach(walk);
-    return seen;
-  };
-
-  const forbidden = [
-    '@/lib/auth/tenant-context',
-    '@/lib/platform-settings',
-    '@/contexts/identity/internal/partner-accept',
-    '@/contexts/identity/internal/partner-login',
-    '@/lib/auth/supabase-admin',
-  ];
+  const graph = inspectPartnerPortal();
+  const base = 'src/app/(app)/parceiro';
+  const invite = base + '/convite';
+  const home = base + '/page.tsx';
 
   it('nenhum arquivo alcançável pelas telas importa tenant-context, cache de flag, aceite ou admin do Auth', () => {
-    const offenders: string[] = [];
-    for (const [file, specs] of closure()) {
-      for (const spec of specs) if (forbidden.includes(spec)) offenders.push(`${file} -> ${spec}`);
-    }
-    expect(offenders).toEqual([]);
+    expect(graph.issues).toEqual([]);
+    expect(graph.exemptions).toHaveLength(1);
+    expect(graph.entries).toContain(invite + '/page.tsx');
+    expect(graph.actions).toContain(invite + '/actions.ts');
+    expect(graph.actionNames).toContain(
+      base + '/authenticator-actions.ts#partnerAuthenticatorAction',
+    );
+    expect(graph.actionNames).toHaveLength(9);
   });
 
   it('nenhum arquivo alcançável pelas telas importa `dbAdmin`, `db` ou `dbWorker` de @/lib/db', () => {
-    const offenders: string[] = [];
-    for (const file of closure().keys()) {
-      const source = readFileSync(file, 'utf8');
-      for (const match of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*'@\/lib\/db'/g)) {
-        const names = match[1]!.split(',').map((name) => name.trim().replace(/^type\s+/, ''));
-        for (const name of names) {
-          if (['dbAdmin', 'db', 'dbWorker'].includes(name)) offenders.push(`${file}: ${name}`);
-        }
-      }
-    }
-    expect(offenders).toEqual([]);
+    const shared = graph.edges.filter(
+      ({ to, names }) =>
+        to === 'src/lib/db/index.ts' &&
+        names.some((name) => ['db', 'dbAdmin', 'dbWorker', '*', 'default'].includes(name)),
+    );
+    expect(shared).toEqual([]);
+  });
+
+  it('recusa alias, barril, import dinâmico e código sem resolução mesmo em entradas públicas', () => {
+    const extra = new Map([
+      [home, "import { db as shared } from '@/lib/db'; import('@/lib/db');"],
+      [base + '/_lib/access.ts', "export { dbAdmin as admin } from '@/lib/db';"],
+      [
+        invite + '/page.tsx',
+        "import { dbWorker } from '@/lib/db'; import(arquivo); import './ausente';",
+      ],
+      [invite + '/actions.ts', "import { after as later } from 'next/server';"],
+      [
+        base + '/[linkId]/page.tsx',
+        "export const runtime='edge'; import {uploadStorageFile as send} from '@/lib/storage/clinical';",
+      ],
+      ['src/middleware.ts', "import { getDbPartner } from '@/lib/db';"],
+    ]);
+    const changed = inspectPartnerPortal(
+      (file) => readFileSync(file, 'utf8') + (extra.has(file) ? '\n' + extra.get(file) : ''),
+    );
+    const db = ' -> src/lib/db/index.ts';
+    expect(changed.issues).toEqual(
+      expect.arrayContaining([
+        home + db + ' db',
+        home + db + ' *',
+        base + '/_lib/access.ts' + db + ' dbAdmin',
+        invite + '/page.tsx' + db + ' dbWorker',
+        invite + '/page.tsx -> importação não literal',
+        invite + '/page.tsx -> sem resolução: ./ausente',
+        invite + '/actions.ts -> after',
+        'rever exceção da saga de convite',
+        'runtime: ' + base + '/[linkId]/page.tsx',
+        base + '/[linkId]/page.tsx -> uploadStorageFile',
+        'src/middleware.ts' + db,
+      ]),
+    );
+  });
+
+  it('a exceção do convite não permite importar ou reexportar a consulta de cadastro', () => {
+    const extra = new Map([
+      [home, "import { lookupPartnerResume as resume } from '@/lib/auth/partner-resume';"],
+      [invite + '/page.tsx', "export { lookupPartnerResume } from '@/lib/auth/partner-resume';"],
+    ]);
+    const changed = inspectPartnerPortal(
+      (file) => readFileSync(file, 'utf8') + (extra.has(file) ? '\n' + extra.get(file) : ''),
+    );
+    const denied = ' -> src/lib/auth/partner-resume.ts';
+    expect(changed.issues).toEqual(
+      expect.arrayContaining([home + denied, invite + '/page.tsx' + denied]),
+    );
+    expect(changed.exemptions).toHaveLength(1);
+  });
+
+  it('confronta as entradas nos dois sentidos e acusa uma página nova fora do manifesto', () => {
+    const omitted = base + '/nova/page.tsx';
+    const stale = base + '/antiga/page.tsx';
+    expect(comparePartnerEntries([...graph.routes, omitted], [...graph.routes, stale])).toEqual([
+      'ausente no build: ' + omitted,
+      'ausente no código: ' + stale,
+    ]);
   });
 });

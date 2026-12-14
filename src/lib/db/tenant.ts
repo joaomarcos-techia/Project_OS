@@ -51,6 +51,7 @@
 import { sql } from 'drizzle-orm';
 
 import { db, type Db } from './index';
+import { assertOutsidePartnerScope } from './partner-scope';
 
 type TxArg = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -76,6 +77,7 @@ export async function withTenant<T>(
   fn: (tx: TxArg) => Promise<T>,
   actorUserId?: string | null,
 ): Promise<T> {
+  assertOutsidePartnerScope('withTenant');
   return db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL ROLE authenticated`);
     // V1.4 (auditoria adversarial 2026-09-11, SEC-002) — VERIFICA o role-switch

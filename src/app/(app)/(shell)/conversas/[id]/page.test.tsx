@@ -100,6 +100,7 @@ describe('workspace da conversa', () => {
     expect(history.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText('+55 11 99999-1234')).toBeTruthy();
     expect(screen.getByRole('form', { name: 'Composer persistente' })).toBeTruthy();
+    expect(aside.hasAttribute('data-reply-area')).toBe(true);
     expect(container.textContent).toContain('Posso ajudar com o agendamento.');
   });
 

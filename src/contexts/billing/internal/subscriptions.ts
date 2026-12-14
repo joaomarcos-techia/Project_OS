@@ -54,6 +54,25 @@ export async function recordBillingEvent(
   await tx.insert(billingEvents).values({ clinicId, type, payload: payload as never });
 }
 
+/**
+ * Anuncia uma reativação. Chamar só na transação que de fato abriu a clínica:
+ * histórico e outbox vão junto com a mudança, e somem com ela se for abortada.
+ */
+export async function announceClinicReactivated(
+  tx: Tx,
+  clinicId: string,
+  reason: string,
+  idemSuffix: string,
+): Promise<void> {
+  await publishEvent(tx, {
+    clinicId,
+    eventType: BILLING_EVENTS.CLINIC_REACTIVATED,
+    payload: { clinicId },
+    idempotencyKey: `clinic-reactivated:${idemSuffix}`,
+  });
+  await recordBillingEvent(tx, clinicId, 'clinic.reactivated', { reason });
+}
+
 /** Decisão de acesso (ClinicaOS) → clinics.status + evento. Idempotente por suffix. */
 export async function setClinicAccess(
   tx: Tx,
@@ -63,18 +82,24 @@ export async function setClinicAccess(
   idemSuffix: string,
 ): Promise<void> {
   const status = accessModeToClinicStatus(mode);
-  await tx.execute(
-    sql`UPDATE clinics SET status = ${status}::clinic_status, updated_at = now() WHERE id = ${clinicId}::uuid`,
-  );
   if (mode === 'enabled') {
-    await publishEvent(tx, {
-      clinicId,
-      eventType: BILLING_EVENTS.CLINIC_REACTIVATED,
-      payload: { clinicId },
-      idempotencyKey: `clinic-reactivated:${idemSuffix}`,
-    });
-    await recordBillingEvent(tx, clinicId, 'clinic.reactivated', { reason });
+    // Reativação só se anuncia quando a clínica muda de fato. O predicado no
+    // UPDATE decide entre entregas concorrentes. Zero linhas também acontece sob
+    // RLS (tenant não escreve em `clinics`): aí quem abre, e anuncia, é
+    // clinic-status.ts.
+    const changed = await tx.execute(
+      sql`UPDATE clinics SET status = ${status}::clinic_status, updated_at = now() WHERE id = ${clinicId}::uuid AND status IS DISTINCT FROM ${status}::clinic_status RETURNING id`,
+    );
+    if (changed.length === 0) return;
+    const [clinic] = await tx.execute<{ status: string }>(
+      sql`SELECT status::text AS status FROM clinics WHERE id = ${clinicId}::uuid`,
+    );
+    if (clinic?.status !== status) return;
+    await announceClinicReactivated(tx, clinicId, reason, idemSuffix);
   } else {
+    await tx.execute(
+      sql`UPDATE clinics SET status = ${status}::clinic_status, updated_at = now() WHERE id = ${clinicId}::uuid`,
+    );
     await publishEvent(tx, {
       clinicId,
       eventType: BILLING_EVENTS.CLINIC_SUSPENDED,
@@ -97,7 +122,9 @@ export async function setBillingStatus(
     .select({ id: subscriptions.id, status: subscriptions.billingStatus })
     .from(subscriptions)
     .where(eq(subscriptions.clinicId, clinicId))
-    .limit(1);
+    .limit(1)
+    // Duas transações não registram a mesma transição: a segunda espera e relê.
+    .for('no key update');
   if (!sub) return false;
   const from = sub.status as BillingStatus;
   if (from === to) return false;
@@ -140,6 +167,8 @@ export async function activateSubscription(
   tx: Tx,
   clinicId: string,
   idemSuffix: string,
+  /** `activatedByCaller`: o status já mudou nesta mesma transação (recontratação). */
+  opts: { activatedByCaller?: boolean | undefined } = {},
 ): Promise<void> {
   const [sub] = await tx
     .select({
@@ -152,9 +181,11 @@ export async function activateSubscription(
     .where(eq(subscriptions.clinicId, clinicId))
     .limit(1);
   if (!sub) return;
-  await setBillingStatus(tx, clinicId, 'active', 'payment received', idemSuffix);
+  const changed = await setBillingStatus(tx, clinicId, 'active', 'payment received', idemSuffix);
   // Reseta dunning ao regularizar.
   await tx.update(subscriptions).set({ dunningStage: 0 }).where(eq(subscriptions.id, sub.id));
+  // Sem mudança de estado não há ativação a anunciar.
+  if (!changed && !opts.activatedByCaller) return;
   await publishEvent(tx, {
     clinicId,
     eventType: BILLING_EVENTS.SUBSCRIPTION_ACTIVATED,
@@ -383,11 +414,50 @@ export async function findInvoiceByProviderPayment(
   return row ?? null;
 }
 
+/**
+ * Os efeitos de um pagamento valem uma vez por provedor, pagamento e fatura, e
+ * não por id de evento: RECEIVED e CONFIRMED do mesmo pagamento chegam com ids
+ * diferentes, e a reconciliação não tem id nenhum. A trava na fatura serializa
+ * esses caminhos até o fim da transação; quem chega depois lê o que o primeiro
+ * gravou. Devolve a fatura relida sob a trava.
+ */
+async function lockPayment(
+  tx: Tx,
+  read: InvoiceRow,
+  fact: {
+    provider: 'asaas' | 'abacatepay';
+    providerPaymentId: string | null;
+    status: 'confirmed' | 'declined' | 'refunded';
+  },
+): Promise<{ invoice: InvoiceRow; recorded: boolean }> {
+  const [locked] = await tx
+    .select()
+    .from(invoices)
+    .where(eq(invoices.id, read.id))
+    .limit(1)
+    .for('no key update');
+  const [attempt] = await tx
+    .select({ id: paymentAttempts.id })
+    .from(paymentAttempts)
+    .where(
+      and(
+        eq(paymentAttempts.invoiceId, read.id),
+        eq(paymentAttempts.provider, fact.provider),
+        fact.providerPaymentId === null
+          ? isNull(paymentAttempts.providerPaymentId)
+          : eq(paymentAttempts.providerPaymentId, fact.providerPaymentId),
+        eq(paymentAttempts.status, fact.status),
+      ),
+    )
+    .limit(1);
+  return { invoice: locked ?? read, recorded: Boolean(attempt) };
+}
+
 /** PAYMENT_RECEIVED: invoice → paid (monotônico) + attempt + reativa acesso. */
 export async function markInvoicePaid(
   tx: Tx,
   clinicId: string,
-  invoice: InvoiceRow,
+  read: InvoiceRow,
   opts: {
     paymentMethod: string | null;
     providerPaymentId: string | null;
@@ -395,15 +465,25 @@ export async function markInvoicePaid(
     deferPeriodAdvance?: boolean;
     /** Defaults preserve the existing Asaas callers; new origin stays explicit. */
     provider?: 'asaas' | 'abacatepay';
+    /** O chamador já pôs a assinatura em `active` nesta transação. */
+    activatedByCaller?: boolean;
   },
 ): Promise<void> {
-  await tx.insert(paymentAttempts).values({
-    clinicId,
-    invoiceId: invoice.id,
+  const provider = opts.provider ?? 'asaas';
+  const { invoice, recorded } = await lockPayment(tx, read, {
+    provider,
     providerPaymentId: opts.providerPaymentId,
-    provider: opts.provider ?? 'asaas',
     status: 'confirmed',
   });
+  if (!recorded) {
+    await tx.insert(paymentAttempts).values({
+      clinicId,
+      invoiceId: invoice.id,
+      providerPaymentId: opts.providerPaymentId,
+      provider,
+      status: 'confirmed',
+    });
+  }
   if (canTransitionInvoice(invoice.status, 'paid') && invoice.status !== 'paid') {
     await tx
       .update(invoices)
@@ -439,6 +519,7 @@ export async function markInvoicePaid(
     .where(eq(subscriptions.clinicId, clinicId))
     .limit(1);
   if (sub?.billingStatus === 'cancelled') {
+    if (recorded) return;
     await recordBillingEvent(tx, clinicId, 'invoice.paid_after_cancellation', {
       invoiceId: invoice.id,
       providerPaymentId: opts.providerPaymentId,
@@ -450,7 +531,7 @@ export async function markInvoicePaid(
   // devia ter apagado tudo em aberto, então isto é um cartão processado no
   // mesmo instante. Segue o caminho normal (a clínica ainda está ativa), mas
   // sinaliza — ela pagou por um ciclo que o cancelamento não vai entregar.
-  if (sub?.cancelAtPeriodEnd) {
+  if (sub?.cancelAtPeriodEnd && !recorded) {
     await recordBillingEvent(tx, clinicId, 'invoice.paid_during_scheduled_cancellation', {
       invoiceId: invoice.id,
       providerPaymentId: opts.providerPaymentId,
@@ -466,8 +547,14 @@ export async function markInvoicePaid(
   // trial encerrado.
   if (!opts.deferPeriodAdvance) await advanceBillingPeriod(tx, clinicId, invoice);
 
+  // Pagamento já contabilizado: ativação, acesso e trial foram aplicados na
+  // mesma transação que gravou a confirmação. Só o período, acima, se repara.
+  if (recorded) return;
+
   // Pagamento recebido reativa acesso + billing_status (decisão de ClinicaOS).
-  await activateSubscription(tx, clinicId, opts.idemSuffix);
+  await activateSubscription(tx, clinicId, opts.idemSuffix, {
+    activatedByCaller: opts.activatedByCaller,
+  });
   await setClinicAccess(tx, clinicId, 'enabled', 'payment received', opts.idemSuffix);
   if (opts.providerPaymentId) {
     await releaseTrialAfterVerifiedPaymentTx(tx, clinicId, invoice.id);
@@ -563,21 +650,20 @@ async function advanceBillingPeriod(tx: Tx, clinicId: string, invoice: InvoiceRo
 export async function markInvoiceOverdue(
   tx: Tx,
   clinicId: string,
-  invoice: InvoiceRow,
+  read: InvoiceRow,
   opts: { providerPaymentId: string | null; idemSuffix: string; daysOverdue: number },
 ): Promise<void> {
-  const [attempt] = await tx
-    .insert(paymentAttempts)
-    .values({
-      clinicId,
-      invoiceId: invoice.id,
-      providerPaymentId: opts.providerPaymentId,
-      status: 'declined',
-      failureReason: 'overdue',
-    })
-    .returning({ id: paymentAttempts.id });
+  const { invoice, recorded } = await lockPayment(tx, read, {
+    provider: 'asaas',
+    providerPaymentId: opts.providerPaymentId,
+    status: 'declined',
+  });
 
-  if (canTransitionInvoice(invoice.status, 'overdue') && invoice.status !== 'overdue') {
+  // Quem decide é a fatura relida sob a trava, não a consulta feita antes: um
+  // aviso de atraso antigo sobre fatura já quitada (ou cancelada) não registra
+  // falha nem põe a assinatura em atraso.
+  if (!canTransitionInvoice(invoice.status, 'overdue')) return;
+  if (invoice.status !== 'overdue') {
     await tx.update(invoices).set({ status: 'overdue' }).where(eq(invoices.id, invoice.id));
     await publishEvent(tx, {
       clinicId,
@@ -586,23 +672,41 @@ export async function markInvoiceOverdue(
       idempotencyKey: `invoice-overdue:${opts.idemSuffix}`,
     });
   }
-  await publishEvent(tx, {
-    clinicId,
-    eventType: BILLING_EVENTS.PAYMENT_FAILED,
-    payload: { clinicId, invoiceId: invoice.id, attemptId: attempt!.id, reason: 'overdue' },
-    idempotencyKey: `payment-failed:${opts.idemSuffix}`,
-  });
+  if (!recorded) {
+    const [attempt] = await tx
+      .insert(paymentAttempts)
+      .values({
+        clinicId,
+        invoiceId: invoice.id,
+        providerPaymentId: opts.providerPaymentId,
+        status: 'declined',
+        failureReason: 'overdue',
+      })
+      .returning({ id: paymentAttempts.id });
+    await publishEvent(tx, {
+      clinicId,
+      eventType: BILLING_EVENTS.PAYMENT_FAILED,
+      payload: { clinicId, invoiceId: invoice.id, attemptId: attempt!.id, reason: 'overdue' },
+      idempotencyKey: `payment-failed:${opts.idemSuffix}`,
+    });
+    await recordBillingEvent(tx, clinicId, 'invoice.overdue', { invoiceId: invoice.id });
+  }
   await setBillingStatus(tx, clinicId, 'past_due', 'payment overdue', opts.idemSuffix);
-  await recordBillingEvent(tx, clinicId, 'invoice.overdue', { invoiceId: invoice.id });
 }
 
 /** PAYMENT_REFUNDED: attempt refunded + evento (invoice permanece 'paid'). */
 export async function markInvoiceRefunded(
   tx: Tx,
   clinicId: string,
-  invoice: InvoiceRow,
+  read: InvoiceRow,
   opts: { providerPaymentId: string | null; idemSuffix: string },
 ): Promise<void> {
+  const { invoice, recorded } = await lockPayment(tx, read, {
+    provider: 'asaas',
+    providerPaymentId: opts.providerPaymentId,
+    status: 'refunded',
+  });
+  if (recorded) return;
   await tx.insert(paymentAttempts).values({
     clinicId,
     invoiceId: invoice.id,

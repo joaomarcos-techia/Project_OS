@@ -824,6 +824,51 @@ try {
   await cluster.stop();
 }
 
+// A-01. O dono das consultas avalia as políticas da 0006 sem permissão no esquema auth.
+// Cada transação começa sem os valores do caso anterior. O primeiro caso não define nenhum.
+async function checkClaims(db: Sql) {
+  const [rights] =
+    await db`select has_schema_privilege('qoro_partner_definer', 'auth', 'USAGE') as allowed`;
+  assert.equal(rights!.allowed, false);
+  const cases = [
+    [null, null, ['', '']],
+    ['', '', ['', '']],
+    ['', '{"app_role":"super_admin","clinic_id":"a"}', ['super_admin', 'a']],
+    [
+      '{"app_role":"clinic_admin","clinic_id":"b"}',
+      '{"app_role":"super_admin","clinic_id":"c"}',
+      ['clinic_admin', 'b'],
+    ],
+    ['{"app_role":"super_admin"}', '', ['super_admin', '']],
+    ['', '{}', ['', '']],
+    ['', '{"app_role":null,"clinic_id":null}', ['', '']],
+    ['', '{"app_role":123,"clinic_id":true}', ['123', 'true']],
+    ['', '{"app_role":{"x":1},"clinic_id":[1]}', ['{"x": 1}', '[1]']],
+    ['', '{"app_role":"SUPER_ADMIN"}', ['SUPER_ADMIN', '']],
+    ['"texto"', '', ['', '']],
+    ['', '[1,2]', ['', '']],
+    ['', 'nao-e-json', null],
+    ['   ', '{"app_role":"super_admin"}', null],
+  ] as const;
+  for (const [claim, claims, expected] of cases) {
+    const read = () =>
+      db.begin(async (tx) => {
+        await tx`set local role qoro_partner_definer`;
+        if (claim !== null) await tx`select set_config('request.jwt.claim', ${claim}, true)`;
+        if (claims !== null) await tx`select set_config('request.jwt.claims', ${claims}, true)`;
+        const [row] = await tx`select public.current_platform_role() as role,
+        public.current_clinic_id() as clinic, public.is_super_admin() as admin`;
+        return [row!.role, row!.clinic, row!.admin];
+      });
+    if (expected === null) {
+      await assert.rejects(read, (error: unknown) => codeOf(error) === '22P02');
+    } else {
+      assert.deepEqual(await read(), [...expected, expected[0] === 'super_admin']);
+    }
+  }
+  console.log(`A-01: ${cases.length} casos dos auxiliares sem USAGE em auth`);
+}
+
 // ── 17. a 0178 aplicada por um migrador sem superusuário (como o `postgres` do Supabase) ──
 const limited = await startScratchSchema({
   port: PORT + 1,
@@ -877,6 +922,7 @@ try {
   const cl = randomUUID();
   // Semeadura como o superusuário do harness (o migrador não escreve em auth.users); a saga volta ao migrador.
   await limited.sql`reset session authorization`;
+  await checkClaims(limited.sql);
   await limited.sql`insert into auth.users (id, email) values (${owner}::uuid, 'sintetico@example.invalid')`;
   await limited.sql`insert into public.clinics (id, slug, nome, status) values (${cl}::uuid, ${`lim-${cl.slice(0, 8)}`}, 'Limitada', 'active')`;
   await limited.sql.begin(async (tx) => {

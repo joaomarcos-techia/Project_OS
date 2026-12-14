@@ -611,6 +611,8 @@ export async function applyAbacatePayRecontractPaymentTx(
     providerPaymentId: billingResourceKey(evidence.account, 'checkout', evidence.checkoutId),
     idemSuffix: `abacatepay-recontract:${row.id}`,
     deferPeriodAdvance: true,
+    // O UPDATE acima já reativou a assinatura: o contrato novo ainda é anunciado.
+    activatedByCaller: true,
   });
   await recordBillingEvent(tx, row.clinic_id, 'subscription.recontract_paid', {
     provider: 'abacatepay',

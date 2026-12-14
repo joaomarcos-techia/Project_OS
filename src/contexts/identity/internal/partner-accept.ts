@@ -21,6 +21,7 @@ import { sql } from 'drizzle-orm';
 import { challengeAndVerify, enrollTotp, getAal, verifyTotpEnroll } from '@/lib/auth/mfa';
 import {
   isPartnerInviteToken,
+  PARTNER_FLAG,
   PARTNER_METADATA_KEY,
   partnerGrantOf,
   partnerLoginOf,
@@ -29,16 +30,14 @@ import type { PartnerKind } from '@/lib/auth/partner-capabilities';
 import { createAdminClient, findAdminUserByEmail } from '@/lib/auth/supabase-admin';
 import { clearSupabaseSessionSelector, createServerClient } from '@/lib/auth/supabase-server';
 import { readAuthoritativeProfile } from '@/lib/auth/tenant-context';
-import { normalizeEmail } from '@/lib/crypto/encryption';
 import { allowDbPartner, dbAdmin } from '@/lib/db';
 import { sendTransactionalEmail } from '@/lib/email/resend';
 import { renderPartnerCodeEmail } from '@/lib/email/templates/partner-invite';
 import { logger } from '@/lib/observability/logger';
-import { getPlatformSetting, readPlatformSetting } from '@/lib/platform-settings';
+import { getPlatformSetting } from '@/lib/platform-settings';
 import { trialAccessErrorFrom } from '@/lib/trial-access/policy';
 
 import { provisionPartnerLogin } from './partner-login';
-import { PARTNER_FLAG } from './partner-seats';
 
 export type PartnerInviteStep =
   | 'closed'
@@ -492,35 +491,4 @@ export async function confirmPartnerInvite(token: unknown): Promise<PartnerAccep
     return failure(FAILED);
   }
   return (await markPartner(user, 'set', { login, tokenHashHex })) ? { ok: true } : failure(FAILED);
-}
-
-export type PartnerResume = 'pending' | 'none' | 'unavailable';
-
-/**
- * Usado pelo login de conta sem profile e sem marca de parceiro, para não mandar quem tem convite a
- * "criar clínica" (DT-24). `pending`: há convite aberto para o e-mail, ou um vínculo já ativo desta conta
- * (aceite confirmado no banco que parou antes do fim). `none`: flag desligada ou ausência confirmada.
- * `unavailable`: a flag ou a consulta não puderam ser lidas, e o login não pode escolher o destino.
- * `userId` e `email` são os do login recém-provado no servidor. Quem ainda não tem login de banco segue
- * pelo `dbAdmin`, fora da rota do portal.
- */
-export async function lookupPartnerResume(userId: string, email: string): Promise<PartnerResume> {
-  try {
-    // Só `true` literal abre. Sem valor padrão: erro ao ler a flag não é flag desligada.
-    if ((await readPlatformSetting(PARTNER_FLAG)) !== true) return 'none';
-    const open = (await dbAdmin.execute(sql`
-      SELECT 1 FROM public.clinic_partner_links
-       WHERE convidado_email = ${normalizeEmail(email)} AND status = 'convidado'
-         AND convite_expira_em > now()
-       LIMIT 1`)) as unknown as unknown[];
-    if (open.length > 0) return 'pending';
-    const active = (await dbAdmin.execute(sql`
-      SELECT 1 FROM public.clinic_partner_links
-       WHERE user_id = ${userId}::uuid AND status = 'ativo'
-       LIMIT 1`)) as unknown as unknown[];
-    return active.length > 0 ? 'pending' : 'none';
-  } catch (error) {
-    logFailure('resume_lookup_failed', error);
-    return 'unavailable';
-  }
 }

@@ -18,6 +18,7 @@ import {
   readSignupPasswordState,
 } from '@/contexts/onboarding';
 import { hashEmail } from '@/lib/auth/email-hash';
+import { canRecoverPartnerPassword, isPartnerAccount } from '@/lib/auth/partner-account';
 import { assertPasswordResetCompletionAllowed, getClientIp } from '@/lib/auth/rate-limit';
 import {
   isOrphanRecoveryEpochConsumed,
@@ -89,7 +90,8 @@ export async function resetPasswordAction(
   const profile = await readAuthoritativeProfile(userId);
   if (
     (grant.kind === 'profile' && (!profile || profile.claimsVersion !== grant.epoch)) ||
-    (grant.kind !== 'profile' && profile !== null)
+    (grant.kind !== 'profile' && profile !== null) ||
+    (grant.kind === 'partner' ? !canRecoverPartnerPassword(user, email) : isPartnerAccount(user))
   ) {
     logger.warn('reset_password.grant_stale', { kind: grant.kind });
     return { error: INVALID_GRANT };
@@ -195,7 +197,7 @@ export async function resetPasswordAction(
     redirect('/login?reason=password_updated');
   }
 
-  if (grant.kind === 'pretenant_orphan') {
+  if (grant.kind === 'partner' || grant.kind === 'pretenant_orphan') {
     const exposure = await checkSignupPasswordExposure(parsed.data.password);
     if (exposure === 'pwned') {
       return { error: PWNED_PASSWORD };
@@ -219,16 +221,18 @@ export async function resetPasswordAction(
         !Number.isFinite(authEpoch) ||
         authEpoch !== grant.epoch ||
         isOrphanRecoveryEpochConsumed(authUser.app_metadata, grant.epoch) ||
-        // P-29: `pending` = conta confirmada que nunca concluiu a senha do cadastro; a prova do
-        // link de recovery deixa o dono do e-mail instalar a primeira. Sem marker desta
-        // referência, a troca continua recusada.
-        readSignupPasswordState(authUser, grant.signupRef) === null
+        (grant.kind === 'partner'
+          ? !canRecoverPartnerPassword(authUser, email)
+          : isPartnerAccount(authUser) ||
+            readSignupPasswordState(authUser, grant.signupRef) === null)
       ) {
         return { ok: false as const, reason: 'stale' as const };
       }
 
       const appMetadata = markOrphanRecoveryEpochConsumed(
-        markSignupPasswordSet(authUser, grant.signupRef),
+        grant.kind === 'partner'
+          ? authUser.app_metadata
+          : markSignupPasswordSet(authUser, grant.signupRef),
         grant.epoch,
       );
       const { data: updated, error } = await admin.auth.admin.updateUserById(userId, {
@@ -237,7 +241,9 @@ export async function resetPasswordAction(
       });
       if (
         error ||
-        readSignupPasswordState(updated.user, grant.signupRef) !== 'set' ||
+        (grant.kind === 'partner'
+          ? !canRecoverPartnerPassword(updated.user, email)
+          : readSignupPasswordState(updated.user, grant.signupRef) !== 'set') ||
         !isOrphanRecoveryEpochConsumed(updated.user?.app_metadata, grant.epoch)
       ) {
         return { ok: false as const, reason: 'update_failed' as const };
@@ -254,7 +260,22 @@ export async function resetPasswordAction(
       return { error: 'Não foi possível redefinir a senha. Solicite um novo link.' };
     }
 
-    await supabase.auth.signOut({ scope: 'global' }).catch(() => undefined);
+    try {
+      const { error } = await supabase.auth.signOut({ scope: 'global' });
+      if (error) throw error;
+    } catch (error) {
+      logger.error('reset_password.session_revocation_failed', {
+        kind: grant.kind,
+        errorName: error instanceof Error ? error.name : 'unknown',
+      });
+      if (grant.kind === 'partner') {
+        await clearSupabaseSessionSelector();
+        return {
+          error:
+            'Senha alterada. Não foi possível confirmar o encerramento das sessões. Contate o suporte.',
+        };
+      }
+    }
     await clearSupabaseSessionSelector();
     redirect('/login?reason=password_updated');
   }

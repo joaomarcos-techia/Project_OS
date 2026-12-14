@@ -18,7 +18,9 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 
 import { sql } from 'drizzle-orm';
+import { z } from 'zod';
 
+import { PARTNER_FLAG } from '@/lib/auth/partner-account';
 import type { PartnerKind } from '@/lib/auth/partner-capabilities';
 import { hashForLookup, normalizeEmail } from '@/lib/crypto/encryption';
 import { dbAdmin } from '@/lib/db';
@@ -33,10 +35,10 @@ import { getPlatformSetting } from '@/lib/platform-settings';
 import { assertTrialPaidFeature } from '@/lib/trial-access';
 import { trialAccessErrorFrom } from '@/lib/trial-access/policy';
 
-import { IDENTITY_EVENTS } from '../events';
+import { IDENTITY_EVENTS, type PartnerMfaRecoveredPayload } from '../events';
 import { retirePartnerLogins } from './partner-reconcile';
 
-export const PARTNER_FLAG = 'parceiros';
+export { PARTNER_FLAG };
 export const PARTNER_MANAGEMENT_FLAG = 'parceiros_gestao';
 
 export interface PartnerSeatRow {
@@ -336,4 +338,45 @@ export async function changePartnerSeat(
     command.actorUserId,
   ).catch(translate);
   if (command.change === 'revogar') await retireLogins();
+}
+
+/** Aviso sem dado de outra clínica, sem endereço na fila. Reconfere o vínculo na entrega. */
+export async function deliverPartnerRecoveryNotice(
+  clinicId: string,
+  { requestId, recipient }: PartnerMfaRecoveredPayload,
+): Promise<void> {
+  const partner = recipient === 'partner';
+  const [account] =
+    await dbAdmin.execute(sql`SELECT partner_id FROM partner_internal.mfa_recovery_requests
+   WHERE id=${requestId}::uuid AND status='executado'`);
+  if (!account) throw new Error('partner_mfa.request_not_completed');
+  const target = z.string().uuid().parse(account.partner_id);
+  if (!partner) {
+    const active = await dbAdmin.execute(sql`SELECT 1 FROM public.clinic_partner_links
+     WHERE clinic_id=${clinicId}::uuid AND user_id=${target}::uuid AND status='ativo' LIMIT 1`);
+    if (!active.length) return;
+  }
+  const recipients = await dbAdmin.execute(
+    partner
+      ? sql`SELECT id,email FROM auth.users WHERE id=${target}::uuid AND deleted_at IS NULL`
+      : sql`SELECT u.id,u.email FROM public.profiles p JOIN auth.users u ON u.id=p.id
+      WHERE p.clinic_id=${clinicId}::uuid AND p.role='owner' AND p.ativo
+        AND p.deleted_at IS NULL AND p.invite_accepted_at IS NOT NULL AND u.deleted_at IS NULL`,
+  );
+  if (!recipients.length) throw new Error('partner_mfa.recipient_unavailable');
+  const text = partner
+    ? 'O suporte removeu o autenticador da sua conta de parceiro e encerrou as sessões anteriores. Entre no Qoro e cadastre um novo autenticador. Se não reconhece o pedido, contate o suporte imediatamente.'
+    : 'O suporte redefiniu o segundo fator de uma conta de parceiro vinculada à sua clínica. Confira a atividade no Qoro. Se não reconhecer a alteração, revogue o acesso e contate o suporte.';
+  for (const user of recipients) {
+    const id = z.string().uuid().parse(user.id);
+    const email = z.string().email().safeParse(user.email);
+    if (!email.success) throw new Error('partner_mfa.invalid_recipient');
+    await sendTransactionalEmail({
+      to: email.data,
+      subject: 'Qoro | Recuperação do segundo fator de parceiro',
+      text,
+      html: `<p>${text}</p>`,
+      idempotencyKey: `partner-mfa/${requestId}/${recipient}/${clinicId}/${id}`,
+    });
+  }
 }

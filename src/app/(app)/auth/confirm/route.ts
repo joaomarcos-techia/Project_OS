@@ -20,6 +20,7 @@ import {
   SIGNUP_CONFIRMATION_GRANT_TTL_SECONDS,
   signSignupConfirmationGrant,
 } from '@/lib/auth/signup-confirmation-grant';
+import { canRecoverPartnerPassword, isPartnerAccount } from '@/lib/auth/partner-account';
 import { resolvePreTenantOnboarding } from '@/lib/auth/pretenant-onboarding';
 import { clearSupabaseSessionSelector, createServerClient } from '@/lib/auth/supabase-server';
 import { readAuthoritativeProfile } from '@/lib/auth/tenant-context';
@@ -227,7 +228,19 @@ async function confirmOtp(publicOrigin: string, input: ConfirmationInput): Promi
     const expiresAt = Date.now() + RECOVERY_GRANT_TTL_SECONDS * 1000;
     const profile = await readAuthoritativeProfile(user.id);
     let signedGrant: string;
-    if (profile) {
+    if (isPartnerAccount(user)) {
+      const epoch = Date.parse(user.updated_at ?? '');
+      if (
+        profile ||
+        !user.email ||
+        !canRecoverPartnerPassword(user, user.email) ||
+        !Number.isFinite(epoch) ||
+        epoch < 0
+      ) {
+        return rejectVerifiedSession();
+      }
+      signedGrant = signRecoveryGrant({ kind: 'partner', userId: user.id, epoch, expiresAt });
+    } else if (profile) {
       signedGrant = signRecoveryGrant({
         kind: 'profile',
         userId: user.id,

@@ -27,6 +27,7 @@ import { derivePartnerPassword, partnerLoginUrl } from './partner-credentials';
 import { PartnerIdentityError, verifyPartnerConnectionIdentity } from './partner-identity';
 import { partnerConnectionRefused, partnerLoginRefused } from './partner-refusal';
 import { isPartnerLoginRole } from './partner-role';
+import { guardSharedPool } from './partner-scope';
 import * as schema from './schema';
 
 if (!env.DATABASE_URL) {
@@ -163,9 +164,13 @@ if (env.NODE_ENV !== 'production') {
 // Tune up only with hard observability data (C16), not on speculation.
 // NOTA HMR: o pool é cacheado em globalThis (singleton anti-HMR). Mudar `max`
 // aqui NÃO pega em hot-reload — exige restart completo do `pnpm dev`.
-export const db = drizzle(runtimeClient, { schema });
-export const dbAdmin = drizzle(adminClient, { schema });
-export const dbWorker = drizzle(workerClient, { schema });
+function sharedDatabase(client: typeof runtimeClient, pool: 'db' | 'dbAdmin' | 'dbWorker') {
+  return guardSharedPool(drizzle(guardSharedPool(client, pool), { schema }), pool);
+}
+
+export const db = sharedDatabase(runtimeClient, 'db');
+export const dbAdmin = sharedDatabase(adminClient, 'dbAdmin');
+export const dbWorker = sharedDatabase(workerClient, 'dbWorker');
 
 /**
  * Conexão do PORTAL DO PARCEIRO (C9): UM LOGIN DE BANCO POR CONTA (migration 0178). Cada conta conecta

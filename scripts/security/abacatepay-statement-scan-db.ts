@@ -1,6 +1,6 @@
 /** Real PostgreSQL, application scanner and transport. Synthetic HTTP only; no credentials. */
 import assert from 'node:assert/strict';
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { startScratchSchema } from './scratch-schema';
 
@@ -48,7 +48,8 @@ const checks: string[] = [],
   latencies: number[] = [];
 let failure: unknown;
 let mode: 'ok' | 'unavailable' | 'rate_limit' | 'loop' | 'fence' = 'ok';
-let adjustmentReversed = false;
+let reversedStatementId: string | null = null;
+const adjustmentPages: Record<string, number> = {};
 let adjustmentForeignCustomer = false;
 let records: Statement[] = Array.from({ length: 10_000 }, (_, i) => ({
   id: `tran_${String(i).padStart(6, '0')}`,
@@ -92,7 +93,7 @@ const fetcher: typeof fetch = async (input, init) => {
             : r.customer,
         movements: [
           { amount: 39700, category: 'refund', balanceEffect: 'debit' },
-          ...(adjustmentReversed && r.id === 'tran_009999'
+          ...(r.id === reversedStatementId
             ? [{ amount: 39700, category: 'reversal', balanceEffect: 'credit' }]
             : []),
         ],
@@ -157,15 +158,187 @@ async function check(name: string, fn: () => Promise<void>) {
   await fn();
   checks.push(name);
 }
-try {
-  await pg.begin(async (tx) => {
-    await tx.unsafe(
-      await readFile(
-        'docs/decoupling/asaas-to-abacatepay/migrations/saas_period_snapshot.candidate.sql',
-        'utf8',
-      ),
+
+async function checkInterleavedAdjustments() {
+  const original = records;
+  const lastIndex = 200;
+  const transaction = (index: number) => `tran_feb${index}`;
+  // A separate month avoids reusing the card and conflict fixtures from January.
+  records = original.slice(0, lastIndex + 1).map((row, i) => ({
+    ...row,
+    id: transaction(i),
+    createdAt: new Date(Date.UTC(2026, 1, 20, 12) - i * 1000).toISOString(),
+    checkoutId: criteria(i).checkoutId,
+    customer: { publicId: criteria(i).customerId },
+  }));
+  let pages = 0;
+  const counted: typeof request = async (args) => {
+    if (args.path === '/bank-statement/list') pages++;
+    return request(args);
+  };
+  const read = (notice: Date, index = lastIndex) => {
+    const { checkoutId, customerId, expectedAmountMinor } = criteria(index);
+    return refundReader(
+      dbAdmin,
+      account,
+      notice,
+    )(counted, {
+      checkoutId,
+      customerId,
+      expectedAmountMinor,
+      windowStart: '2026-02-02T00:00:00.000Z',
+      windowEnd: '2026-02-27T00:00:00.000Z',
+      requireCustomer: true,
+    });
+  };
+  const old = new Date(Date.now() - 120_000);
+  try {
+    await check(
+      'a head refresh for another checkout cannot attest row 201 after a new notice',
+      async () => {
+        reversedStatementId = null;
+        await assert.rejects(read(old), Pending);
+        assert.equal((await read(old))?.evidenceLevel, 'refund_debit_verified');
+        assert.equal(pages, 3);
+        adjustmentPages.initial = pages;
+        await pg`UPDATE billing_gateway.statement_scans SET started_at=clock_timestamp()-interval '65 seconds',
+        completed_at=clock_timestamp()-interval '61 seconds',full_completed_at=clock_timestamp()-interval '61 seconds'
+        WHERE purpose='adjustments' AND month_start='2026-02-01'`;
+        reversedStatementId = transaction(lastIndex);
+        const notice = new Date();
+        pages = 0;
+        assert.equal((await read(old, 0))?.evidenceLevel, 'refund_debit_verified');
+        adjustmentPages.otherCheckout = pages;
+        assert.equal(pages, 1);
+        pages = 0;
+        await assert.rejects(
+          read(notice).then((answer) => {
+            assert.fail(`row 201 not reread: ${answer?.evidenceLevel}, pages=${pages}`);
+          }),
+          Pending,
+        );
+        assert.equal(pages, 2);
+        // The older event may finish the newer sweep. Neither may renew its start time.
+        await read(old, 0);
+        const result = await read(notice);
+        assert.equal(result?.reversalObserved, true);
+        assert.equal(result.evidenceLevel, 'status_only');
+        adjustmentPages.newNotice = pages;
+        assert.equal(pages, 3);
+        assert.deepEqual(await read(notice), result);
+        assert.equal(pages, 3);
+      },
     );
-  });
+    await check(
+      'a notice during a sweep requires another full read, even if the last page just completed',
+      async () => {
+        const earlier = new Date();
+        pages = 0;
+        await assert.rejects(read(earlier, 0), Pending);
+        assert.equal(pages, 2);
+        reversedStatementId = transaction(0);
+        const during = new Date();
+        await assert.rejects(read(during, 0), Pending);
+        assert.equal(pages, 3);
+        pages = 0;
+        await assert.rejects(read(during, 0), Pending);
+        const next = await read(during, 0);
+        assert.equal(next?.evidenceLevel, 'status_only');
+        assert.equal(next.reversalObserved, true);
+        adjustmentPages.duringSweep = pages;
+        assert.equal(pages, 3);
+      },
+    );
+    await check(
+      'legacy head timestamps newer than the last full completion cannot prove an adjustment',
+      async () => {
+        await pg`UPDATE billing_gateway.statement_scans SET refresh_kind='head',started_at=clock_timestamp(),
+        full_completed_at=clock_timestamp()-interval '2 minutes'
+        WHERE purpose='adjustments' AND month_start='2026-02-01'`;
+        reversedStatementId = transaction(lastIndex);
+        const notice = new Date(Date.now() - 60_000);
+        pages = 0;
+        await assert.rejects(read(notice), Pending);
+        assert.equal((await read(notice))?.evidenceLevel, 'status_only');
+        adjustmentPages.legacyHead = pages;
+        assert.equal(pages, 3);
+      },
+    );
+    await check('a notice in the same millisecond as the scan cannot prove a debit', async () => {
+      const notice = new Date(Date.now() - 1000);
+      await pg`UPDATE billing_gateway.statement_scans
+        SET started_at=${notice.toISOString()}::timestamptz + interval '999 microseconds',
+            full_completed_at=clock_timestamp(), completed_at=clock_timestamp()
+        WHERE purpose='adjustments' AND month_start='2026-02-01'`;
+      pages = 0;
+      reversedStatementId = transaction(0);
+      assert.equal(
+        (await read(new Date(notice.getTime() - 1), 0))?.evidenceLevel,
+        'refund_debit_verified',
+      );
+      assert.equal(pages, 0);
+      await assert.rejects(read(notice, 0), Pending);
+      assert.equal(pages, 2);
+      const current = await read(notice, 0);
+      assert.equal(current?.reversalObserved, true);
+      assert.equal(current.evidenceLevel, 'status_only');
+      assert.equal(pages, 3);
+      adjustmentPages.sameMillisecond = pages;
+    });
+    await check(
+      'refreshing a second month after the coverage query cannot hide its reversal',
+      async () => {
+        const item = records[0];
+        assert.ok(item);
+        records = [
+          { ...item, id: 'tran_apr', createdAt: '2026-04-01T03:00:00.000Z' },
+          { ...item, id: 'tran_mar', createdAt: '2026-04-01T02:59:59.999Z' },
+        ];
+        reversedStatementId = 'tran_apr';
+        let refreshed = 0;
+        const concurrent: Database = {
+          execute: async (query) => {
+            const rows = await dbAdmin.execute(query);
+            // A separate connection starts the April refresh before the caller sees coverage.
+            if (rows[0]?.complete === 2) {
+              const updated = await pg`UPDATE billing_gateway.statement_scans
+              SET state='pending', generation=gen_random_uuid(), completed_at=NULL,
+                  started_at=clock_timestamp(), refresh_kind='full', rows_scanned=0, pages_scanned=0
+              WHERE month_start='2026-04-01' AND purpose='adjustments' AND state='complete'`;
+              refreshed += updated.count;
+            }
+            return rows;
+          },
+        };
+        pages = 0;
+        const { checkoutId, customerId, expectedAmountMinor } = criteria(0);
+        const result = await refundReader(
+          concurrent,
+          account,
+          old,
+        )(counted, {
+          checkoutId,
+          customerId,
+          expectedAmountMinor: 2 * expectedAmountMinor,
+          requireCustomer: true,
+          windowStart: '2026-03-31T03:00:00.000Z',
+          windowEnd: '2026-04-02T03:00:00.000Z',
+        });
+        assert.equal(refreshed, 1);
+        assert.equal(pages, 2);
+        assert.equal(result?.refundDebitMinor, 2 * expectedAmountMinor);
+        assert.equal(result.reversalObserved, true);
+        assert.equal(result.evidenceLevel, 'status_only');
+        adjustmentPages.twoMonths = pages;
+      },
+    );
+    assert.equal(externalCalls, 0);
+  } finally {
+    records = original;
+    reversedStatementId = null;
+  }
+}
+try {
   await pg`INSERT INTO billing_gateway.accounts(provider,environment,external_account_id) VALUES('abacatepay','sandbox',${account.accountId})`;
   await check('partial cache cannot prove payment beyond the first 500', async () => {
     await assert.rejects(reader(dbAdmin, account)(request, criteria(9999)), Pending);
@@ -318,6 +491,18 @@ try {
     );
     assert.ok(httpCalls - beforeCalls <= 3, 'Head refresh must not repeat all 100 pages');
   });
+  await check('a scan completed before the notification cannot answer for it', async () => {
+    const base = records[0];
+    assert.ok(base);
+    records = [{ ...base, id: 'tran_late', checkoutId: 'bill_late' }, ...records];
+    const late = { ...criteria(0), checkoutId: 'bill_late' };
+    assert.equal(await reader(dbAdmin, account)(request, late), null);
+    const received = new Date();
+    assert.equal(
+      (await reader(dbAdmin, account, received)(request, late))?.paymentId,
+      base.paymentIntentId,
+    );
+  });
   await check(
     'periodic full sweep reaches a backfilled old record beyond the head frontier',
     async () => {
@@ -388,6 +573,33 @@ try {
       assert.equal((await reader(dbAdmin, account)(request, c))?.amountMinor, 39700);
     },
   );
+  await check('a notification rereads old adjustment rows once, then only the head', async () => {
+    const c = criteria(9999),
+      input = {
+        checkoutId: c.checkoutId,
+        customerId: c.customerId,
+        expectedAmountMinor: c.expectedAmountMinor,
+        windowStart: c.periodStart,
+        windowEnd: c.periodEnd,
+        requireCustomer: true,
+      };
+    reversedStatementId = 'tran_009999';
+    assert.equal((await refundReader(dbAdmin, account)(request, input))?.reversalObserved, false);
+    const received = new Date();
+    await assert.rejects(refundReader(dbAdmin, account, received)(request, input), Pending);
+    await drain();
+    const observed = () => refundReader(dbAdmin, account, received)(request, input);
+    assert.equal((await observed())?.reversalObserved, true);
+    await pg`UPDATE billing_gateway.statement_scans SET completed_at=now()-interval '61 seconds' WHERE purpose='adjustments'`;
+    const beforeCalls = httpCalls;
+    assert.equal((await observed())?.reversalObserved, true);
+    assert.ok(httpCalls - beforeCalls <= 3, 'A pending notification must not restart full sweeps');
+    reversedStatementId = null;
+    await pg`UPDATE billing_gateway.statement_scans SET completed_at=now()-interval '61 seconds',
+      full_completed_at=now()-interval '16 minutes' WHERE purpose='adjustments'`;
+    await assert.rejects(refundReader(dbAdmin, account)(request, input), Pending);
+    await drain();
+  });
   await check(
     'card and adjustment partitions both progress under the shared worker budget',
     async () => {
@@ -420,7 +632,7 @@ try {
   await check(
     'fresh adjustment observations can record a reversal without mutating card receipt evidence',
     async () => {
-      adjustmentReversed = true;
+      reversedStatementId = 'tran_009999';
       await pg`UPDATE billing_gateway.statement_scans SET completed_at=now()-interval '61 seconds',
       full_completed_at=now()-interval '16 minutes' WHERE purpose='adjustments'`;
       const c = criteria(9999),
@@ -532,6 +744,7 @@ try {
       assert.equal(externalCalls, 0);
     },
   );
+  await checkInterleavedAdjustments();
 } catch (error) {
   failure = error;
 } finally {
@@ -546,6 +759,7 @@ try {
         environment: 'loopback_synthetic',
         checks,
         records: records.length,
+        adjustmentPages,
         httpCalls,
         externalCalls,
         providerMs,

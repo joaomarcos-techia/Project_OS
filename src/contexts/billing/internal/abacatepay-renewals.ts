@@ -187,7 +187,7 @@ export async function readAbacatePayRenewalForEvent(
       customerId: context.external_customer_id,
       checkoutId: context.origin_checkout_id,
     },
-    createPersistentAbacatePayStatementReader(database, account),
+    createPersistentAbacatePayStatementReader(database, account, context.received_at),
   ).readRenewalPayment({
     subscriptionId: context.external_subscription_id,
     customerId: context.external_customer_id,

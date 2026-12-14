@@ -21,7 +21,7 @@
  *                                               scripts/reset-prod-data.ts,
  *                                               scripts/load-test.ts + seed runner
  *   - `drizzle` from drizzle-orm/postgres-js  → src/lib/db/index.ts
- *   - `db`      (named export of @/lib/db)    → src/lib/db/tenant.ts (withTenant)
+ *   - `db`      (named export of @/lib/db)    → ALLOWED_DB_VALUE_IMPORTS.db
  *   - `dbAdmin` (named export of @/lib/db)    → ALLOWED_DB_VALUE_IMPORTS.dbAdmin
  *   - `dbWorker`(named export of @/lib/db)    → ALLOWED_DB_VALUE_IMPORTS.dbWorker
  *   - namespace import / dynamic / require of an origin → only src/lib/db/index.ts
@@ -100,15 +100,20 @@ const ALLOWED_DRIZZLE_PG_IMPORTS = new Set([
   // conectado como o migrador sintético sem superusuário.
   'scripts/security/feedback-migrator-role-db.ts',
 ]);
+// N-03(b): só este teste importa os três pools para comprovar a recusa antes do transporte.
+const PARTNER_SCOPE_TEST = 'src/lib/db/partner-scope.test.ts';
 const ALLOWED_DB_VALUE_IMPORTS: Record<string, Set<string>> = {
-  db: new Set(['src/lib/db/tenant.ts']),
+  db: new Set(['src/lib/db/tenant.ts', PARTNER_SCOPE_TEST]),
   dbAdmin: new Set([
+    PARTNER_SCOPE_TEST,
     'src/lib/audit/super-admin.ts',
     // C15: auditoria extra do impersonate grava em super_admin_actions via
     // service_role (a tx do tenant roda como authenticated e não passa na RLS
     // is_super_admin()). Escrita pós-commit, best-effort.
     'src/lib/audit/impersonation-extra.ts',
     'src/lib/auth/tenant-context.ts',
+    // S2-20: leitura pré-tenant extraída de partner-accept. Somente e-mail e ID da sessão.
+    'src/lib/auth/partner-resume.ts',
     // AUTH-005/006/007: o bump autoritativo do epoch de sessão (logout global e
     // troca de senha). `profiles` não tem UPDATE para `authenticated` (D31) —
     // via RLS o UPDATE casaria zero linhas e falharia ABERTO, que é o modo de
@@ -281,6 +286,7 @@ const ALLOWED_DB_VALUE_IMPORTS: Record<string, Set<string>> = {
     'src/contexts/ai-agent/proactive-jobs/infra/repository.ts',
   ]),
   dbWorker: new Set([
+    PARTNER_SCOPE_TEST,
     'src/lib/outbox/worker.ts',
     'src/lib/outbox/janitor.ts',
     'src/lib/outbox/circuit.ts',

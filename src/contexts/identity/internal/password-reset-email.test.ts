@@ -36,6 +36,31 @@ beforeEach(() => {
 });
 
 describe('sendPasswordResetEmail', () => {
+  it.each([
+    ['confirmado', email, 'set', true, 'sent'],
+    ['não confirmado', email, 'set', false, 'no_account'],
+    ['senha pendente', email, 'pending', true, 'no_account'],
+    ['endereço divergente', 'outro@example.test', 'set', true, 'no_account'],
+  ] as const)('recuperação de parceiro, %s', async (_, address, password, confirmed, result) => {
+    generateLink.mockResolvedValue({
+      data: {
+        properties: { hashed_token: 'hash-recovery' },
+        user: {
+          email: address,
+          email_confirmed_at: confirmed ? '2026-12-01T00:00:00Z' : null,
+          app_metadata: { qoro_partner: { password } },
+        },
+      },
+      error: null,
+    });
+    expect(await sendPasswordResetEmail(email)).toBe(result);
+    if (result === 'sent') {
+      expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: email }));
+    } else {
+      expect(sendEmail).not.toHaveBeenCalled();
+    }
+  });
+
   // Ciclo 9: no Preview o link sai no alias da branch, e a trava de origem do template aceita.
   it('no Preview, entrega o link no alias da branch, não no APP_BASE_URL geral', async () => {
     mockEnv.VERCEL_ENV = 'preview';

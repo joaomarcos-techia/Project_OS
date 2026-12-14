@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   withTenant: vi.fn(),
   dbAdminExecute: vi.fn(),
   error: vi.fn(),
+  send: vi.fn(),
 }));
 
 vi.mock('server-only', () => ({}));
@@ -17,11 +18,11 @@ vi.mock('@/lib/db/tenant', () => ({ withTenant: m.withTenant }));
 vi.mock('@/lib/observability/logger', () => ({
   logger: { error: m.error, warn: vi.fn(), info: vi.fn() },
 }));
-vi.mock('@/lib/email/resend', () => ({ sendTransactionalEmail: vi.fn() }));
+vi.mock('@/lib/email/resend', () => ({ sendTransactionalEmail: m.send }));
 vi.mock('@/lib/platform-settings', () => ({ getPlatformSetting: async () => true }));
 vi.mock('@/lib/trial-access', () => ({ assertTrialPaidFeature: vi.fn() }));
 
-const { changePartnerSeat } = await import('./partner-seats');
+const { changePartnerSeat, deliverPartnerRecoveryNotice } = await import('./partner-seats');
 
 const command = {
   clinicId: 'clinica',
@@ -67,5 +68,41 @@ describe('recolhimento do login ao retirar acesso', () => {
     expect(m.error).toHaveBeenCalledWith('identity.partner_seats.login_retire_failed', {
       errorName: 'Error',
     });
+  });
+});
+
+describe('avisos da recuperação assistida', () => {
+  const requestId = '33333333-3333-4333-8333-333333333333';
+  const partner_id = '44444444-4444-4444-8444-444444444444';
+  const clinicId = '55555555-5555-4555-8555-555555555555';
+  const contact = { id: partner_id, email: 'sintetico@example.invalid' };
+  it('não envia se a clínica perdeu o vínculo após o enfileiramento', async () => {
+    m.dbAdminExecute.mockResolvedValueOnce([{ partner_id }]).mockResolvedValueOnce([]);
+    await deliverPartnerRecoveryNotice(clinicId, { requestId, recipient: 'clinic' });
+    expect(m.send).not.toHaveBeenCalled();
+  });
+  it('não envia antes da conclusão', async () => {
+    await expect(
+      deliverPartnerRecoveryNotice(clinicId, { requestId, recipient: 'partner' }),
+    ).rejects.toThrow('not_completed');
+    expect(m.send).not.toHaveBeenCalled();
+  });
+  it('propaga indisponibilidade para a fila e repete a mesma chave, sem endereço no conteúdo', async () => {
+    m.send.mockRejectedValueOnce(new Error('fila indisponível'));
+    const send = () => {
+      m.dbAdminExecute.mockResolvedValueOnce([{ partner_id }]).mockResolvedValueOnce([contact]);
+      return deliverPartnerRecoveryNotice(clinicId, { requestId, recipient: 'partner' });
+    };
+    await expect(send()).rejects.toThrow('fila indisponível');
+    await send();
+    expect(m.send).toHaveBeenCalledTimes(2);
+    expect(m.send.mock.calls[1]).toEqual(m.send.mock.calls[0]);
+    expect(m.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: contact.email,
+        text: expect.not.stringContaining(contact.email),
+        idempotencyKey: expect.stringContaining(requestId),
+      }),
+    );
   });
 });

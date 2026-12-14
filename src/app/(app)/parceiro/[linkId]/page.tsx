@@ -6,6 +6,7 @@ import { LoginFrame, LoginIntro, loginFrame } from '@/components/shared/login-fr
 import { Button } from '@/components/ui/button';
 import { readMonthFinance } from '@/contexts/identity/internal/partner-portal';
 import { PARTNER_KIND_LABEL } from '@/lib/auth/partner-account';
+import { runInPartnerScope } from '@/lib/db/partner-scope';
 
 import { accessLabel, requirePartnerPortal } from '../_lib/access';
 
@@ -25,6 +26,10 @@ export default async function PartnerClinicPage({
 }: {
   params: Promise<{ linkId: string }>;
 }) {
+  return runInPartnerScope(() => renderPartnerClinic(params));
+}
+
+async function renderPartnerClinic(params: Promise<{ linkId: string }>) {
   const [{ linkId }, portal] = await Promise.all([params, requirePartnerPortal()]);
   const { links, session } = portal;
   const current = links.find((link) => link.id === linkId);

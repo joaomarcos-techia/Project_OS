@@ -110,6 +110,25 @@ CREATE TABLE partner_internal.seat_ops (
 );
 --> statement-breakpoint
 
+-- V9. Uma pendência por conta entre a revogação local e a confirmação no Auth.
+-- Motivo, operador e resultado permanecem na trilha administrativa.
+CREATE TABLE partner_internal.partner_block_requests (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  partner_id uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  completed_at timestamptz
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX partner_block_one_pending ON partner_internal.partner_block_requests (partner_id)
+  WHERE completed_at IS NULL;
+--> statement-breakpoint
+REVOKE ALL ON partner_internal.partner_block_requests FROM PUBLIC, anon, authenticated, service_role, qoro_runtime;
+ALTER TABLE partner_internal.partner_block_requests ENABLE ROW LEVEL SECURITY;
+GRANT SELECT (partner_id) ON partner_internal.partner_block_requests TO qoro_seats_owner;
+CREATE POLICY partner_block_pending ON partner_internal.partner_block_requests FOR SELECT TO qoro_seats_owner
+  USING (completed_at IS NULL);
+--> statement-breakpoint
+
 -- ── Regras canônicas ────────────────────────────────────────────────────────
 CREATE FUNCTION partner_internal.vagas_prazo_convite() RETURNS interval
   LANGUAGE sql IMMUTABLE AS $$ SELECT interval '7 days' $$;
@@ -191,21 +210,53 @@ CREATE TRIGGER clinic_partner_links_guarda BEFORE INSERT OR UPDATE OR DELETE ON 
 -- Auditoria na mesma transação, em todo INSERT e toda troca de estado. Sem e-mail no evento.
 CREATE FUNCTION partner_internal.vagas_audita() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  v_action text;
+  v_actor text := 'staff';
+  v_user uuid := nullif(current_setting('partner_internal.ator', true), '')::uuid;
 BEGIN
-  IF TG_OP = 'INSERT' OR NEW.status IS DISTINCT FROM OLD.status
-     OR NEW.convite_token_sha256 IS DISTINCT FROM OLD.convite_token_sha256 THEN
-    INSERT INTO public.audit_events (clinic_id, user_id, action, resource_type, resource_id, before, after)
-    VALUES (
-      NEW.clinic_id,
-      current_setting('partner_internal.ator', true)::uuid,
-      'parceiro.vaga.' || CASE WHEN TG_OP = 'UPDATE' AND NEW.status = OLD.status THEN 'reenviado' ELSE NEW.status END,
-      'clinic_partner_link',
-      NEW.id::text,
-      CASE WHEN TG_OP = 'UPDATE' THEN jsonb_build_object('status', OLD.status) END,
-      jsonb_build_object('kind', NEW.kind, 'status', NEW.status, 'motivo', NEW.encerrado_motivo,
-                         'substitui', NEW.substitui_link_id, 'acesso_desde', NEW.acesso_desde,
-                         'version', NEW.version));
+  IF TG_OP = 'INSERT' THEN
+    v_action := 'partner.invite.created';
+  ELSIF NEW.status = OLD.status THEN
+    IF NEW.convite_token_sha256 IS NOT DISTINCT FROM OLD.convite_token_sha256 THEN RETURN NULL; END IF;
+    v_action := 'partner.invite.resent';
+  ELSIF NEW.status = 'expirado' THEN
+    v_action := 'partner.invite.expired';
+    v_actor := 'system';
+    v_user := NULL;
+  ELSIF NEW.status = 'cancelado' THEN
+    v_action := 'partner.invite.revoked';
+  ELSIF NEW.status = 'ativo' AND OLD.status = 'convidado' THEN
+    v_action := 'partner.link.activated';
+    v_actor := 'partner';
+  ELSIF NEW.status = 'ativo' AND OLD.status = 'suspenso' THEN
+    v_action := 'partner.link.resumed';
+  ELSIF NEW.status = 'suspenso' THEN
+    v_action := 'partner.link.suspended';
+  ELSIF NEW.status = 'revogado' THEN
+    v_action := 'partner.link.revoked';
+    IF NEW.encerrado_motivo = 'conta_bloqueada' AND current_setting('partner_internal.origem', true) = 'suporte' THEN
+      v_actor := 'platform_admin';
+      -- O UPDATE do suporte encerra todos os papéis de uma vez. O AFTER vê o lote inteiro.
+      IF EXISTS (SELECT 1 FROM public.clinic_partner_links l
+                  WHERE l.clinic_id = NEW.clinic_id AND l.user_id = NEW.user_id AND l.id < NEW.id
+                    AND l.encerrado_em = NEW.encerrado_em AND l.encerrado_motivo = 'conta_bloqueada') THEN
+        RETURN NULL;
+      END IF;
+    END IF;
+  ELSE
+    RAISE EXCEPTION 'vaga: transição sem evento de auditoria' USING ERRCODE = '23514';
   END IF;
+  INSERT INTO public.audit_events (clinic_id, user_id, action, resource_type, resource_id, request_id, correlation_id, before, after)
+  VALUES (
+    NEW.clinic_id, v_user, v_action, 'clinic_partner_link', NEW.id::text,
+    nullif(current_setting('partner_internal.pedido', true), ''),
+    nullif(current_setting('partner_internal.pedido', true), '')::uuid,
+    CASE WHEN TG_OP = 'UPDATE' THEN jsonb_build_object('status', OLD.status) END,
+    jsonb_build_object('ator', v_actor, 'origem', nullif(current_setting('partner_internal.origem', true), ''),
+                       'kind', NEW.kind, 'status', NEW.status, 'motivo', NEW.encerrado_motivo,
+                       'substitui', NEW.substitui_link_id, 'acesso_desde', NEW.acesso_desde,
+                       'version', NEW.version));
   RETURN NULL;
 END $$;
 --> statement-breakpoint
@@ -265,6 +316,8 @@ BEGIN
   IF p_chave IS NULL THEN
     RAISE EXCEPTION 'vaga: chave de idempotência obrigatória' USING ERRCODE = '22023';
   END IF;
+  PERFORM set_config('partner_internal.pedido', p_chave::text, true);
+  PERFORM set_config('partner_internal.origem', p_op, true);
   INSERT INTO partner_internal.seat_ops (clinic_id, chave, op, pedido_sha256)
   VALUES (p_clinic, p_chave, p_op, v_hash) ON CONFLICT DO NOTHING;
   IF FOUND THEN
@@ -446,6 +499,9 @@ CREATE FUNCTION partner_internal.vagas_checa_identidade(p_user uuid, p_email tex
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('qoro.identidade:' || p_user::text, 0));
+  IF EXISTS (SELECT 1 FROM partner_internal.partner_block_requests WHERE partner_id = p_user) THEN
+    RAISE EXCEPTION 'vaga: convite inválido' USING ERRCODE = 'QS005';
+  END IF;
   -- Só o endereço convidado, já confirmado no Auth, aceita. A recusa é a mesma do token errado.
   IF NOT EXISTS (SELECT 1 FROM auth.users u
                   WHERE u.id = p_user AND u.email_confirmed_at IS NOT NULL AND lower(u.email) = p_email) THEN
@@ -460,8 +516,9 @@ CREATE FUNCTION partner_internal.vagas_barra_equipe() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('qoro.identidade:' || NEW.id::text, 0));
-  IF EXISTS (SELECT 1 FROM public.clinic_partner_links l
-              WHERE l.user_id = NEW.id AND l.status IN ('ativo', 'suspenso')) THEN
+  IF EXISTS (SELECT 1 FROM partner_internal.partner_block_requests WHERE partner_id = NEW.id)
+     OR EXISTS (SELECT 1 FROM public.clinic_partner_links l
+                 WHERE l.user_id = NEW.id AND l.status IN ('ativo', 'suspenso')) THEN
     RAISE EXCEPTION 'vaga: identidade parceira não pode entrar na equipe (DJ-06)' USING ERRCODE = 'QS007';
   END IF;
   RETURN NEW;
@@ -487,6 +544,8 @@ BEGIN
     RAISE EXCEPTION 'vaga: convite inválido' USING ERRCODE = 'QS005';
   END IF;
   PERFORM set_config('partner_internal.ator', p_user::text, true);
+  PERFORM set_config('partner_internal.pedido', v_l.id::text, true);
+  PERFORM set_config('partner_internal.origem', 'aceitar', true);
   IF v_l.convite_expira_em <= now() THEN
     UPDATE public.clinic_partner_links SET status = 'expirado', encerrado_em = now(), encerrado_motivo = 'prazo'
      WHERE id = v_l.id;

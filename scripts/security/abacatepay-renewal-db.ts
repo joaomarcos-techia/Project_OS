@@ -7,7 +7,29 @@ import { readMigrations, startScratchSchema } from './scratch-schema';
 import { loadTissProofInputs } from './abacatepay-tiss-input';
 
 const tissProof = process.env.QORO_TISS_REF ? await loadTissProofInputs() : null;
-const cluster = await startScratchSchema({ port: 55492 });
+// A 0159 é o candidato de período já promovido ao journal. O esquema anterior (N-1) destas provas é
+// a cadeia sem ela; o candidato é aplicado adiante, e os dois textos precisam ser o mesmo DDL.
+const PERIOD_CANDIDATE =
+  'docs/decoupling/asaas-to-abacatepay/migrations/saas_period_snapshot.candidate.sql';
+const PERIOD_MIGRATION = '0159_saas_period_snapshot.sql';
+const allMigrations = await readMigrations();
+const periodMigration = allMigrations.find((m) => m.file === PERIOD_MIGRATION);
+assert.ok(periodMigration);
+const candidateSql = await readFile(PERIOD_CANDIDATE, 'utf8');
+const ddl = (body: string) => body.replace(/--.*$/gmu, '').replace(/\s+/gu, ' ').trim();
+assert.equal(ddl(periodMigration.body), ddl(candidateSql));
+const previousSchema = allMigrations.filter((m) => m !== periodMigration);
+const sha256 = (body: string) =>
+  createHash('sha256').update(body.replace(/\r\n/gu, '\n')).digest('hex');
+console.log(
+  JSON.stringify({
+    previousSchema: previousSchema.length,
+    excluded: PERIOD_MIGRATION,
+    migrationSha256: sha256(periodMigration.body),
+    candidateSha256: sha256(candidateSql),
+  }),
+);
+const cluster = await startScratchSchema({ port: 55492, migrations: previousSchema });
 assert.equal(new URL(cluster.url).hostname, '127.0.0.1');
 const sql = cluster.sql;
 const operational = process.env.QORO_ABACATEPAY_OPERATIONAL === '1';
@@ -572,11 +594,7 @@ if (operational) {
   assert.ok(operationalRedis && operationalDatabase);
   try {
     await sql`UPDATE public.plans SET ativo=true WHERE code IN ('clinica_2026_2','clinica_2026_3','clinica_2026_4','clinica_2026_5','consultorio_2026')`;
-    const candidate = await readFile(
-      'docs/decoupling/asaas-to-abacatepay/migrations/saas_period_snapshot.candidate.sql',
-      'utf8',
-    );
-    await sql.begin((tx) => tx.unsafe(candidate));
+    await sql.begin((tx) => tx.unsafe(candidateSql));
     const { runAbacatePayOperationalProof } = await import('./abacatepay-operational-proof');
     await runAbacatePayOperationalProof({
       sql,
@@ -621,11 +639,7 @@ if (operational) {
 if (process.env.QORO_ABACATEPAY_SCALE === '1') {
   try {
     await sql`UPDATE public.plans SET ativo=true WHERE code IN ('clinica_2026_2','clinica_2026_3','clinica_2026_4','clinica_2026_5','consultorio_2026')`;
-    const candidate = await readFile(
-      'docs/decoupling/asaas-to-abacatepay/migrations/saas_period_snapshot.candidate.sql',
-      'utf8',
-    );
-    await sql.begin((tx) => tx.unsafe(candidate));
+    await sql.begin((tx) => tx.unsafe(candidateSql));
     const { runAbacatePayScaleProof } = await import('./abacatepay-scale-proof');
     await runAbacatePayScaleProof({
       sql,
@@ -2518,13 +2532,6 @@ try {
       assert.deepEqual(await state(f), before);
     },
   );
-  const candidateSql = await readFile(
-    new URL(
-      '../../docs/decoupling/asaas-to-abacatepay/migrations/saas_period_snapshot.candidate.sql',
-      import.meta.url,
-    ),
-    'utf8',
-  );
   await check(
     'PERIOD candidate DDL preserves all existing subscriptions and invoices and private RLS',
     async () => {
@@ -2533,11 +2540,30 @@ try {
       (SELECT md5(coalesce(jsonb_agg(to_jsonb(i) ORDER BY i.id)::text,'')) FROM public.invoices i) invoices,
       (SELECT md5(coalesce(jsonb_agg(to_jsonb(p) ORDER BY p.id)::text,'')) FROM public.prices p) prices`;
       const before = await snapshot();
+      const added =
+        async () => sql`SELECT to_regclass('billing_gateway.renewal_api_readbacks')::text readbacks,
+        (SELECT count(*)::int FROM information_schema.columns WHERE table_schema='billing_gateway'
+          AND table_name='recurring_payment_observations' AND column_name LIKE 'provider_period_%') cols`;
+      // Caminho de volta: o DDL desfeito antes do commit não deixa nada para trás.
+      await assert.rejects(
+        sql.begin(async (tx) => {
+          await tx.unsafe(candidateSql);
+          throw new Error('synthetic rollback');
+        }),
+        /synthetic rollback/u,
+      );
+      assert.deepEqual([...(await added())], [{ readbacks: null, cols: 0 }]);
+      assert.deepEqual(await snapshot(), before);
       await sql.begin((tx) => tx.unsafe(candidateSql));
       assert.deepEqual(await snapshot(), before);
       const [rls] = await sql`SELECT relrowsecurity,relforcerowsecurity FROM pg_class
       WHERE oid='billing_gateway.recurring_payment_observations'::regclass`;
       assert.deepEqual(rls, { relrowsecurity: true, relforcerowsecurity: true });
+      const [grants] = await sql`SELECT
+        has_table_privilege('anon','billing_gateway.renewal_api_readbacks','SELECT,INSERT,UPDATE,DELETE') anon,
+        has_table_privilege('authenticated','billing_gateway.renewal_api_readbacks','SELECT,INSERT,UPDATE,DELETE') tenant,
+        has_table_privilege('service_role','billing_gateway.renewal_api_readbacks','SELECT') service`;
+      assert.deepEqual(grants, { anon: false, tenant: false, service: true });
     },
   );
   await check(

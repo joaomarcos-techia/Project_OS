@@ -74,15 +74,32 @@ GRANT USAGE ON SCHEMA partner_internal TO qoro_partner_definer, qoro_partner_gua
 --> statement-breakpoint
 GRANT USAGE ON SCHEMA public TO qoro_partner_definer, qoro_partner_provisioner;
 --> statement-breakpoint
--- As políticas existentes de clinics, lancamentos e payment_transactions chamam estas funções
--- (leem só `auth.jwt()`, que aqui vem sem claims). Sem EXECUTE o dono falha com 42501 ao avaliar
--- a política, mesmo lendo uma linha permitida. Nenhuma delas acessa tabela.
+-- A-01. As políticas existentes chamam estes auxiliares da 0006. O migrador não pode
+-- conceder USAGE em auth. Ler os mesmos campos de sessão que auth.jwt() preserva
+-- a precedência do singular e o erro para JSON inválido sem dar acesso ao esquema.
+-- CREATE OR REPLACE conserva identidade, dono e permissões anteriores, inclusive
+-- quando os três auxiliares já usam essa definição.
+CREATE OR REPLACE FUNCTION public.current_platform_role() RETURNS text
+  LANGUAGE sql STABLE
+  SET search_path = public, pg_temp
+  RETURN coalesce(coalesce(nullif(pg_catalog.current_setting('request.jwt.claim', true), ''),
+                           nullif(pg_catalog.current_setting('request.jwt.claims', true), ''))::pg_catalog.jsonb
+                  OPERATOR(pg_catalog.->>) 'app_role', '');
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION public.is_super_admin() RETURNS boolean
+  LANGUAGE sql STABLE
+  SET search_path = public, pg_temp
+  RETURN public.current_platform_role() = 'super_admin';
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION public.current_clinic_id() RETURNS text
+  LANGUAGE sql STABLE
+  SET search_path = public, pg_temp
+  RETURN coalesce(coalesce(nullif(pg_catalog.current_setting('request.jwt.claim', true), ''),
+                           nullif(pg_catalog.current_setting('request.jwt.claims', true), ''))::pg_catalog.jsonb
+                  OPERATOR(pg_catalog.->>) 'clinic_id', '');
+--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.current_clinic_id(), public.current_platform_role(), public.is_super_admin()
   TO qoro_partner_definer;
---> statement-breakpoint
-GRANT USAGE ON SCHEMA auth TO qoro_partner_definer;
---> statement-breakpoint
-GRANT EXECUTE ON FUNCTION auth.jwt() TO qoro_partner_definer;
 --> statement-breakpoint
 
 -- ── Mapa login ↔ conta de parceiro ──────────────────────────────────────────

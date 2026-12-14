@@ -26,9 +26,11 @@
  *     pelo fluxo auditado. Uma clínica cancelada por outro motivo (suspensão
  *     administrativa, por exemplo) não é reaberta por acidente.
  */
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 
-import { dbAdmin } from '@/lib/db';
+import { dbAdmin, type Tx } from '@/lib/db';
+
+import { announceClinicReactivated } from './subscriptions';
 
 const REABRIR_CONDICAO = sql`
        c.status = 'cancelled'::clinic_status
@@ -46,16 +48,37 @@ const REABRIR_CONDICAO = sql`
        ) = 'subscription_reactivated'
 `;
 
-/** Reabre UMA clínica logo depois da reativação. `true` = estava fechada e abriu. */
-export async function reopenClinicAfterReactivation(clinicId: string): Promise<boolean> {
-  const rows = (await dbAdmin.execute(sql`
+/**
+ * Abre o que casar com o filtro e anuncia cada clínica que o UPDATE abriu, na
+ * mesma transação. Clínica que continua fechada não gera histórico nem outbox.
+ */
+async function reabrir(tx: Tx, alvo: SQL): Promise<number> {
+  const rows = (await tx.execute(sql`
     UPDATE public.clinics c
        SET status = 'active'::clinic_status, updated_at = now()
-     WHERE c.id = ${clinicId}::uuid
-       AND ${REABRIR_CONDICAO}
-    RETURNING c.id
-  `)) as unknown as Array<{ id: string }>;
-  return rows.length > 0;
+     WHERE ${alvo}
+    RETURNING c.id,
+      c.status::text AS status,
+      (SELECT s.id FROM public.subscriptions s WHERE s.clinic_id = c.id LIMIT 1) AS subscription_id
+  `)) as unknown as Array<{ id: string; status: string; subscription_id: string }>;
+  const abertas = rows.filter((row) => row.status === 'active');
+  for (const row of abertas) {
+    await announceClinicReactivated(
+      tx,
+      row.id,
+      'subscription reactivated',
+      `subscription-reactivated:${row.subscription_id}`,
+    );
+  }
+  return abertas.length;
+}
+
+/** Reabre UMA clínica logo depois da reativação. `true` = estava fechada e abriu. */
+export async function reopenClinicAfterReactivation(clinicId: string): Promise<boolean> {
+  const opened = await dbAdmin.transaction((tx) =>
+    reabrir(tx, sql`c.id = ${clinicId}::uuid AND ${REABRIR_CONDICAO}`),
+  );
+  return opened > 0;
 }
 
 /**
@@ -66,15 +89,16 @@ export async function reopenClinicAfterReactivation(clinicId: string): Promise<b
  * em até um dia sem depender de a pessoa tentar de novo.
  */
 export async function reopenReactivatedClinics(limit = 50): Promise<number> {
-  const rows = (await dbAdmin.execute(sql`
-    UPDATE public.clinics c
-       SET status = 'active'::clinic_status, updated_at = now()
-     WHERE c.id IN (
+  return dbAdmin.transaction((tx) =>
+    reabrir(
+      tx,
+      // A condição se repete fora do subselect: quem espera a linha travada por
+      // outra reabertura relê a clínica já aberta e não anuncia de novo.
+      sql`${REABRIR_CONDICAO} AND c.id IN (
              SELECT c.id FROM public.clinics c
               WHERE ${REABRIR_CONDICAO}
               LIMIT ${limit}
-           )
-    RETURNING c.id
-  `)) as unknown as Array<{ id: string }>;
-  return rows.length;
+           )`,
+    ),
+  );
 }

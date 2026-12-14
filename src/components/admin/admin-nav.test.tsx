@@ -17,11 +17,14 @@ import { AdminNav } from './admin-nav';
 afterEach(cleanup);
 
 describe('AdminNav', () => {
-  it('does not prefetch the nine server-rendered console pages', () => {
+  it('does not prefetch the ten server-rendered console pages', () => {
     render(<AdminNav />);
 
     const links = screen.getAllByRole('link');
-    expect(links).toHaveLength(9);
+    expect(links).toHaveLength(10);
+    expect(screen.getByRole('link', { name: 'Suporte' }).getAttribute('href')).toBe(
+      '/admin/suporte',
+    );
     for (const link of links) expect(link.getAttribute('data-prefetch')).toBe('false');
   });
 

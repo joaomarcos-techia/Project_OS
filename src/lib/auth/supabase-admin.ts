@@ -18,6 +18,7 @@
  */
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 
+import { assertOutsidePartnerScope } from '@/lib/db/partner-scope';
 import { env } from '@/lib/env';
 
 let cached: SupabaseClient | null = null;
@@ -43,6 +44,7 @@ function adminConfiguration(): { url: string; secret: string } {
 
 /** A Admin API também é I/O remoto e não pode prender uma rota indefinidamente. */
 function fetchAdminWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  assertOutsidePartnerScope('createAdminClient');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SUPABASE_ADMIN_FETCH_TIMEOUT_MS);
   const callerSignal = init?.signal;
@@ -54,6 +56,7 @@ function fetchAdminWithTimeout(input: RequestInfo | URL, init?: RequestInit): Pr
 }
 
 export function createAdminClient(): SupabaseClient {
+  assertOutsidePartnerScope('createAdminClient');
   if (cached) return cached;
 
   const { url, secret } = adminConfiguration();
@@ -77,6 +80,7 @@ export function createAdminClient(): SupabaseClient {
  * e ainda exige igualdade exata antes de devolver o usuário.
  */
 export async function findAdminUserByEmail(email: string): Promise<AdminUserByEmailLookup> {
+  assertOutsidePartnerScope('createAdminClient');
   const normalized = email.trim().toLowerCase();
   if (!normalized || normalized.length > 160) return { kind: 'unavailable' };
 

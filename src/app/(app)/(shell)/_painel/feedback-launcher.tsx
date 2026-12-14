@@ -21,11 +21,8 @@ import {
   type FeedbackDraft,
 } from '../configuracoes/sugestoes/feedback-form';
 
-/**
- * Onde o botão não aparece: em Conversas ele cobriria o envio de mensagem; em Sugestões o mesmo
- * formulário já está na tela (e os identificadores dos campos se repetiriam).
- */
-const HIDDEN_ROUTES = ['/conversas', '/configuracoes/sugestoes'];
+/** Em Sugestões o mesmo formulário já está na tela (os identificadores dos campos se repetiriam). */
+const HIDDEN_ROUTES = ['/configuracoes/sugestoes'];
 
 /** Feedback flutuante: relatar de qualquer tela, sem perder o lugar. */
 export function FeedbackLauncher() {

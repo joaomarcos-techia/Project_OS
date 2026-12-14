@@ -3168,3 +3168,9 @@ svg:is(
 body:has([data-feedback-launcher]) #qoro-main {
   padding-bottom: 80px;
 }
+
+/* Com campo de resposta na tela (Conversas), o botão ganha uma faixa própria à direita: assim ele
+   não passa por cima de "Enviar resposta" em nenhuma posição de rolagem. */
+body:has([data-feedback-launcher]) #qoro-main:has([data-reply-area]) {
+  padding-right: 72px;
+}

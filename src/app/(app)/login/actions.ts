@@ -4,11 +4,11 @@ import { redirect } from 'next/navigation';
 import { cookies, headers } from 'next/headers';
 import { z } from 'zod';
 
-import { lookupPartnerResume } from '@/contexts/identity/internal/partner-accept';
 import { sendPasswordResetEmail } from '@/contexts/identity/internal/password-reset-email';
 import {
   ensurePasswordAuthenticatedSignupAuthBinding,
   readSignupAuthBinding,
+  readOwnedSignupReference,
 } from '@/contexts/onboarding';
 import {
   CAPTCHA_ERROR_MESSAGE,
@@ -21,6 +21,7 @@ import { createServerClient } from '@/lib/auth/supabase-server';
 import { readAuthoritativeProfile } from '@/lib/auth/tenant-context';
 import { hashEmail } from '@/lib/auth/email-hash';
 import { isPartnerAccount } from '@/lib/auth/partner-account';
+import { lookupPartnerResume } from '@/lib/auth/partner-resume';
 import { readTissFootprintLazy } from '@/app/(app)/_lib/tiss-footprint';
 import { checkLoginByAuditTrail } from '@/lib/auth/login-attempts-fallback';
 import { tissPasswordAge } from '@/lib/auth/security-profile/password-lifecycle';
@@ -45,6 +46,7 @@ import { postLoginRedirect } from '@/lib/auth/policies';
 import { resolvePreTenantOnboarding } from '@/lib/auth/pretenant-onboarding';
 import { getAal } from '@/lib/auth/mfa';
 import { isRole } from '@/lib/auth/roles';
+import { env } from '@/lib/env';
 import { logger } from '@/lib/observability/logger';
 import { metrics } from '@/lib/observability/metrics';
 
@@ -189,39 +191,38 @@ export async function loginAction(
   if (!profile) {
     // DT-24: parceiro não tem profile e nunca vai para "crie sua clínica".
     if (isPartnerAccount(data.user)) redirect('/parceiro');
-    // Vale também para o aceite que parou depois do banco: conta ainda sem marca, vínculo já ativo.
     const resume = await lookupPartnerResume(data.user.id, email);
     if (resume === 'pending') redirect('/parceiro/convite');
+    if (resume === 'blocked') redirect('/sem-acesso');
     // Sem leitura não há destino seguro: a sessão fica, nada de cadastro, e a pessoa tenta de novo.
     if (resume === 'unavailable') {
       return { error: 'Não foi possível verificar seu acesso agora. Tente entrar novamente.' };
     }
+    // S2-20: a ausência de vínculo não autoriza inventar um cadastro de clínica.
+    if (!env.SIGNUP_AUTH_ENABLED || !env.SIGNUP_IDENTITY_ENABLED) redirect('/sem-acesso');
+    const retry = { error: 'Não foi possível consultar seu cadastro agora. Tente novamente.' };
     const onboarding = await resolvePreTenantOnboarding(supabase);
+    if (!onboarding.ok && onboarding.reason === 'unavailable') return retry;
     if (onboarding.ok) {
       if (onboarding.kind === 'redirect') redirect(onboarding.route);
       const currentBinding = readSignupAuthBinding(data.user);
-      if (currentBinding?.passwordState === 'set') {
-        const binding = await ensurePasswordAuthenticatedSignupAuthBinding({
-          userId: onboarding.userId,
-          email: onboarding.email,
-        });
-        if (binding.ok) redirect('/cadastro/continuar');
-        await supabase.auth.signOut({ scope: 'local' });
-        return {
-          error:
-            binding.reason === 'unavailable'
-              ? 'Não foi possível consultar seu cadastro agora. Tente novamente.'
-              : 'Não foi possível vincular seu cadastro. Contate o suporte.',
-        };
+      if (!currentBinding) {
+        const owned = await readOwnedSignupReference(onboarding.userId, onboarding.email);
+        if (!owned.ok) {
+          if (owned.reason === 'gone') redirect('/sem-acesso');
+          return retry;
+        }
       }
-      // Contas pré-tenant criadas antes do marker em app_metadata já têm senha.
-      // O login acabou de prová-la; reata o marker apenas à linha verificada que
-      // o mesmo user/e-mail possui, sem aceitar referência vinda do formulário.
       const binding = await ensurePasswordAuthenticatedSignupAuthBinding({
         userId: onboarding.userId,
         email: onboarding.email,
       });
       if (binding.ok) redirect('/cadastro/continuar');
+      if (binding.reason === 'unavailable') return retry;
+      if (currentBinding?.passwordState === 'set') {
+        await supabase.auth.signOut({ scope: 'local' });
+        return { error: 'Não foi possível vincular seu cadastro. Contate o suporte.' };
+      }
     }
     await supabase.auth.signOut({ scope: 'local' });
     return { error: 'Profile inválido. Contate o administrador.' };

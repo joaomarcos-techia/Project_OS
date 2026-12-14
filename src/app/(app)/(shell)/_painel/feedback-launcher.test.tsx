@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type * as Navigation from 'next/navigation';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -49,14 +50,26 @@ describe('FeedbackLauncher', () => {
     ).toBe('/configuracoes/sugestoes');
   });
 
-  it.each(['/conversas', '/conversas/abc', '/configuracoes/sugestoes'])(
-    'não aparece em %s',
-    (pathname) => {
-      m.pathname = pathname;
-      render(<FeedbackLauncher />);
-      expect(screen.queryByRole('button', { name: 'Enviar feedback' })).toBeNull();
-    },
-  );
+  it('não aparece em Sugestões, onde o formulário já está na tela', () => {
+    m.pathname = '/configuracoes/sugestoes';
+    render(<FeedbackLauncher />);
+    expect(screen.queryByRole('button', { name: 'Enviar feedback' })).toBeNull();
+  });
+
+  it.each(['/conversas', '/conversas/abc'])('flutua também em %s', (pathname) => {
+    m.pathname = pathname;
+    render(<FeedbackLauncher />);
+    expect(document.querySelector('[data-feedback-launcher]')).toBe(trigger());
+    fireEvent.click(trigger());
+    expect(screen.getByRole('dialog', { name: 'Enviar feedback' })).toBeTruthy();
+  });
+
+  it('reserva a faixa do botão onde há campo de resposta', () => {
+    const css = readFileSync('src/app/globals.css', 'utf8').replace(/\r\n/g, '\n');
+    expect(css).toContain(
+      'body:has([data-feedback-launcher]) #qoro-main:has([data-reply-area]) {\n  padding-right: 72px;\n}',
+    );
+  });
 
   it('fecha o painel quando a pessoa muda de tela', () => {
     const view = render(<FeedbackLauncher />);

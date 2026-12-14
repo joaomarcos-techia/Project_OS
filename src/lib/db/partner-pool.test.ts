@@ -12,7 +12,7 @@ const m = vi.hoisted(() => ({
     DATABASE_URL_PARTNER: 'postgres://qoro_partner@db.local:5432/postgres' as string | undefined,
     PARTNER_LOGIN_SECRET: 'z'.repeat(40) as string | undefined,
   },
-  postgres: vi.fn(),
+  postgres: vi.fn().mockReturnValue({}),
   verify: vi.fn(),
   ends: [] as string[],
 }));
@@ -64,6 +64,17 @@ beforeEach(async () => {
 });
 
 describe('getDbPartner', () => {
+  it.each(['', 'postgres://qoro_runtime@db.local:5432/postgres'])(
+    'N-47 recusa modelo vazio ou de outro papel (%s) antes de criar o cliente',
+    async (template) => {
+      m.env.DATABASE_URL_PARTNER = template;
+      await expect(getDbPartner(roleOf(1), USER)).rejects.toBeInstanceOf(
+        PartnerPoolUnavailableError,
+      );
+      expect(m.postgres).not.toHaveBeenCalled();
+      expect(m.verify).not.toHaveBeenCalled();
+    },
+  );
   it('sem DATABASE_URL_PARTNER ou sem PARTNER_LOGIN_SECRET não abre conexão alguma', async () => {
     m.env.DATABASE_URL_PARTNER = undefined;
     await expect(getDbPartner(roleOf(1), USER)).rejects.toBeInstanceOf(PartnerPoolUnavailableError);

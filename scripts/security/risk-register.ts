@@ -50,8 +50,8 @@ export interface ClosedRiskEntry {
   evidencia: string[];
 }
 
-/** Revisão técnica que reabriu os itens vencidos em 2026-12-09. */
-const REVISADO_EM = '2026-12-10';
+/** Data da última revisão técnica dos itens pendentes. */
+const REVISADO_EM = '2026-12-13';
 const REGISTRADO_EM = '2026-09-10';
 const DETALHE_PRIVADO = 'Em acompanhamento. Detalhe no acervo privado da equipe.';
 const PROVA_PRIVADA = 'Critério e prova no acervo privado da equipe.';
@@ -66,8 +66,8 @@ export const RISK_REGISTER: RiskEntry[] = [
     status: 'pendente',
     dono: 'Engenharia e QA',
     registradoEm: REGISTRADO_EM,
-    revisadoEm: '2026-12-12',
-    revisarEm: '2026-12-13',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-15',
     evidencia: PROVA_PRIVADA,
   },
   {
@@ -77,8 +77,8 @@ export const RISK_REGISTER: RiskEntry[] = [
     status: 'pendente',
     dono: 'QA',
     registradoEm: REGISTRADO_EM,
-    revisadoEm: '2026-12-12',
-    revisarEm: '2026-12-13',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-15',
     evidencia: PROVA_PRIVADA,
   },
   {
@@ -89,7 +89,7 @@ export const RISK_REGISTER: RiskEntry[] = [
     dono: 'QA e coordenação',
     registradoEm: REGISTRADO_EM,
     revisadoEm: REVISADO_EM,
-    revisarEm: '2026-12-14',
+    revisarEm: '2026-12-18',
     evidencia: PROVA_PRIVADA,
   },
   {
@@ -99,8 +99,8 @@ export const RISK_REGISTER: RiskEntry[] = [
     status: 'pendente',
     dono: 'QA',
     registradoEm: REGISTRADO_EM,
-    revisadoEm: '2026-12-12',
-    revisarEm: '2026-12-13',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-15',
     evidencia: PROVA_PRIVADA,
   },
   {
@@ -111,7 +111,7 @@ export const RISK_REGISTER: RiskEntry[] = [
     dono: 'Coordenação',
     registradoEm: REGISTRADO_EM,
     revisadoEm: REVISADO_EM,
-    revisarEm: '2026-12-14',
+    revisarEm: '2026-12-16',
     evidencia: PROVA_PRIVADA,
   },
   {
@@ -122,7 +122,7 @@ export const RISK_REGISTER: RiskEntry[] = [
     dono: 'Administração',
     registradoEm: REGISTRADO_EM,
     revisadoEm: REVISADO_EM,
-    revisarEm: '2026-12-14',
+    revisarEm: '2026-12-17',
     evidencia: PROVA_PRIVADA,
   },
   {
@@ -133,7 +133,7 @@ export const RISK_REGISTER: RiskEntry[] = [
     dono: 'Coordenação e arquitetura',
     registradoEm: REGISTRADO_EM,
     revisadoEm: REVISADO_EM,
-    revisarEm: '2026-12-14',
+    revisarEm: '2026-12-17',
     evidencia: PROVA_PRIVADA,
   },
   {
@@ -144,7 +144,7 @@ export const RISK_REGISTER: RiskEntry[] = [
     dono: 'Engenharia e QA',
     registradoEm: REGISTRADO_EM,
     revisadoEm: REVISADO_EM,
-    revisarEm: '2026-12-14',
+    revisarEm: '2026-12-16',
     evidencia: PROVA_PRIVADA,
   },
   {
@@ -155,7 +155,7 @@ export const RISK_REGISTER: RiskEntry[] = [
     dono: 'Engenharia e produto',
     registradoEm: REGISTRADO_EM,
     revisadoEm: REVISADO_EM,
-    revisarEm: '2026-12-14',
+    revisarEm: '2026-12-18',
     evidencia: PROVA_PRIVADA,
   },
   {
@@ -165,8 +165,8 @@ export const RISK_REGISTER: RiskEntry[] = [
     status: 'pendente',
     dono: 'Arquitetura',
     registradoEm: '2026-09-11',
-    revisadoEm: '2026-12-12',
-    revisarEm: '2026-12-13',
+    revisadoEm: REVISADO_EM,
+    revisarEm: '2026-12-15',
     evidencia: PROVA_PRIVADA,
   },
   {
@@ -177,7 +177,7 @@ export const RISK_REGISTER: RiskEntry[] = [
     dono: 'Arquitetura e coordenação',
     registradoEm: '2026-09-11',
     revisadoEm: REVISADO_EM,
-    revisarEm: '2026-12-14',
+    revisarEm: '2026-12-18',
     evidencia: PROVA_PRIVADA,
   },
   {
@@ -188,7 +188,7 @@ export const RISK_REGISTER: RiskEntry[] = [
     dono: 'Engenharia e arquitetura',
     registradoEm: '2026-09-11',
     revisadoEm: REVISADO_EM,
-    revisarEm: '2026-12-14',
+    revisarEm: '2026-12-16',
     evidencia: PROVA_PRIVADA,
   },
   {
@@ -199,7 +199,7 @@ export const RISK_REGISTER: RiskEntry[] = [
     dono: 'Administração e arquitetura',
     registradoEm: '2026-09-11',
     revisadoEm: REVISADO_EM,
-    revisarEm: '2026-12-14',
+    revisarEm: '2026-12-16',
     evidencia: PROVA_PRIVADA,
   },
   {
@@ -210,7 +210,7 @@ export const RISK_REGISTER: RiskEntry[] = [
     dono: 'Administração e produto',
     registradoEm: '2026-09-11',
     revisadoEm: REVISADO_EM,
-    revisarEm: '2026-12-14',
+    revisarEm: '2026-12-17',
     evidencia: PROVA_PRIVADA,
   },
   {
@@ -221,7 +221,7 @@ export const RISK_REGISTER: RiskEntry[] = [
     dono: 'Administração',
     registradoEm: '2026-09-11',
     revisadoEm: REVISADO_EM,
-    revisarEm: '2026-12-14',
+    revisarEm: '2026-12-17',
     evidencia: PROVA_PRIVADA,
   },
   {
@@ -232,7 +232,7 @@ export const RISK_REGISTER: RiskEntry[] = [
     dono: 'Coordenação',
     registradoEm: '2026-09-11',
     revisadoEm: REVISADO_EM,
-    revisarEm: '2026-12-14',
+    revisarEm: '2026-12-17',
     evidencia: PROVA_PRIVADA,
   },
 ];
