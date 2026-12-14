@@ -1,0 +1,68 @@
+{
+  "produto": "18af7e4ee8c1a8f44f0a09ffb9e4745c6b222d61",
+  "arvore": "4de2fbbb1a4d5c92ecd008f808628555ae4938cc",
+  "grupos": {
+    "novas": [
+      "S2-06.mantida",
+      "S2-08",
+      "S2-08.vencido"
+    ],
+    "limpeza": [
+      "S2-07",
+      "S2-05.nascimento",
+      "S2-07.prazo",
+      "S2-05.limpeza",
+      "S2-07.validade",
+      "S2-07.protegidas"
+    ],
+    "livres": [
+      "S2-20.neutro",
+      "S2-20.pendente.sim"
+    ],
+    "ligada": [
+      "S2-20.ativo.sim"
+    ],
+    "vinculos": [
+      "S2-14.reemissao",
+      "S2-14.outro",
+      "S2-17.detalhes",
+      "S2-20.marca",
+      "S2-18.revogado"
+    ]
+  },
+  "transporte": {
+    "origem": "http://127.0.0.1:3100",
+    "tls": false,
+    "fora": [
+      "S2-20.escrita-plano",
+      "S2-20.escrita-rascunho",
+      "recusa-origem-http",
+      "S2-09.link-redefinicao",
+      "S2-09.confirmacao",
+      "S2-05.convite-por-email",
+      "envio-e-reenvio-de-link-pela-operacao",
+      "checkout-e-cobranca"
+    ],
+    "aceiteDoProduto": false
+  },
+  "esperados": {
+    "P01": "Produto e build servidos, PG17, efeitos de 0176 a 0180, papéis e contas descartáveis.",
+    "S2-06.mantida": "Conta mantida, credencial antiga e sessão anterior recusadas, uma ativação.",
+    "S2-08": "Retomar uma recarga válida e recusar um convite cancelado após a confirmação.",
+    "S2-08.vencido": "Convite expirado depois de confirmar a caixa não ativa.",
+    "S2-07": "Recuperar a mesma conta após criação interrompida, com uma entrega e sem ativação antecipada.",
+    "S2-05.nascimento": "Conta criada com marca e sem vínculo. Após o cancelamento, resposta neutra ao reabrir o convite.",
+    "S2-07.prazo": "O reconciliador remove apenas a conta elegível, com auditoria.",
+    "S2-05.limpeza": "Conferir a limpeza da conta elegível depois do cancelamento.",
+    "S2-07.validade": "Conta recente ou com convite válido",
+    "S2-07.protegidas": "Sem marca, com perfil, login ou vínculo",
+    "S2-20.neutro": "Sem marca, perfil ou vínculo, login neutro e saída disponível. Cadastro legítimo continua.",
+    "S2-20.pendente.sim": "Bloquear cadastro e continuação, preservando a sessão. Somente páginas. Gravação não testada aqui.",
+    "S2-20.ativo.sim": "Bloquear cadastro e continuação, preservando a sessão. Somente páginas. Gravação não testada aqui.",
+    "S2-14.reemissao": "Reemitir preserva o fator verificado e o desafio.",
+    "S2-14.outro": "Segundo autenticador de uma conta com dois fatores eleva a sessão sem suporte.",
+    "S2-17.detalhes": "Os detalhes das duas clínicas não entregam dados sem vínculo ativo.",
+    "S2-20.marca": "A conta marcada fica fora da criação de clínica.",
+    "S2-18.revogado": "Novo convite após revogação tem outra linha e torna a referência anterior inútil."
+  }
+}
