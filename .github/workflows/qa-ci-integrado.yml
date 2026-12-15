@@ -1,0 +1,623 @@
+name: CI integrado em ambiente descartável
+on:
+  push:
+    branches: ['qoro-qa/e0-05-20dc1ea7-g']
+
+permissions: {}
+concurrency:
+  group: ci-integrado-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NEXT_PUBLIC_SENTRY_DSN: ''
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  ci:
+    if: github.repository == 'joaomarcos-techia/Project_OS' && github.event_name == 'push' && github.ref == 'refs/heads/qoro-qa/e0-05-20dc1ea7-g'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        id: checkout
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Conferir a origem e reconstruir a árvore integrada
+        id: preparo
+        env:
+          DEPOIS: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REPOSITORY" = joaomarcos-techia/Project_OS
+          test "$GITHUB_REF" = refs/heads/qoro-qa/e0-05-20dc1ea7-g
+          test "$DEPOIS" = "$GITHUB_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "${NEXT_PUBLIC_SENTRY_DSN+x}" = x
+          test -z "$NEXT_PUBLIC_SENTRY_DSN"
+          base=18af7e4ee8c1a8f44f0a09ffb9e4745c6b222d61
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -1 HEAD)" = "$GITHUB_SHA $base"
+          test "$(git rev-parse "$base^{tree}")" = 4de2fbbb1a4d5c92ecd008f808628555ae4938cc
+          test "$(git rev-parse HEAD:vercel.json)" = bccc82878d18c15c2965718ebf9167390b570a1b
+          arquivos=$(git diff --name-only --no-renames "$base" HEAD)
+          test "$arquivos" = $'.github/qa/integrado.diff\n.github/workflows/qa-ci-integrado.yml\nvercel.json'
+          estado=$(git status --porcelain)
+          test -z "$estado"
+
+          # Apenas os bytes do objeto Git conferido entram na área descartável.
+          patch="$RUNNER_TEMP/integrado.diff"
+          git cat-file blob "HEAD:.github/qa/integrado.diff" > "$patch"
+          printf '%s  %s\n' '88dc9714a878fd7e43674c0e637f6d5fce654736532f865f9997c393c7c7c9f4' "$patch" | sha256sum --check --status
+          produto="$RUNNER_TEMP/integrado"
+          test ! -e "$produto"
+          git worktree add --quiet --no-checkout --detach "$produto" "$base"
+          cd "$produto"
+          test "$(git rev-parse HEAD)" = "$base"
+          git read-tree "$base"
+          git apply --cached --check --whitespace=error "$patch"
+          git apply --cached --whitespace=error "$patch"
+          test "$(git write-tree)" = b57333b31333e7594592166e67a19441c5b48513
+          git diff --cached --check "$base"
+          git checkout-index --all --index
+          extras=$(git ls-files --others)
+          test -z "$extras"
+          test "$(git rev-parse HEAD)" = 18af7e4ee8c1a8f44f0a09ffb9e4745c6b222d61
+          test "$(git write-tree)" = b57333b31333e7594592166e67a19441c5b48513
+          test ! -e '.github/workflows/qa-ci-integrado.yml'
+          test ! -e .github/qa
+          test "$(git hash-object --no-filters vercel.json)" = 0bd5959793a7608d7856d9a37462f1e9dd017b6d
+          git diff-files --quiet
+          # Recalcula os blobs a partir dos bytes em disco, mesmo com data e tamanho iguais.
+          git ls-files --format='%(objectname)' > "$RUNNER_TEMP/indice.sha1"
+          git ls-files | git hash-object --no-filters --stdin-paths > "$RUNNER_TEMP/disco.sha1"
+          cmp "$RUNNER_TEMP/indice.sha1" "$RUNNER_TEMP/disco.sha1"
+
+      - name: Disponibilizar as quatro referências públicas de cobertura
+        id: referencias
+        working-directory: ${{ runner.temp }}/integrado
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -euo pipefail
+          refs=(
+            8c591c8f3d89b459a80c30bb36541eae1123861f
+            97e2c3067ad35ce487a426d966949f7391c37870
+            74823d649d8a9aa6f8842bf6cbfb9f953d0470f2
+            c6e91bf1991fcabe2f30aa67b20914e0ab625a64
+          )
+          git -c credential.helper= fetch --no-tags --no-write-fetch-head --depth=1 origin "${refs[@]}"
+          for ref in "${refs[@]}"; do
+            test "$(git cat-file -t "$ref")" = commit
+          done
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        id: pnpm
+        with:
+          version: 11.17.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        id: node
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        id: instalar
+        working-directory: ${{ runner.temp }}/integrado
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/instalar.log" 2>&1
+          pnpm install --frozen-lockfile
+
+      - name: Prod dependency audit gate (high+)
+        id: auditoria
+        working-directory: ${{ runner.temp }}/integrado
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/auditoria.log" 2>&1
+          pnpm audit --prod --audit-level high
+
+      - name: Typecheck
+        id: tipos
+        working-directory: ${{ runner.temp }}/integrado
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/tipos.log" 2>&1
+          pnpm typecheck
+
+      - name: Lint
+        id: lint
+        working-directory: ${{ runner.temp }}/integrado
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/lint.log" 2>&1
+          pnpm lint
+
+      - name: Arch check (madge — circular deps)
+        id: arquitetura
+        working-directory: ${{ runner.temp }}/integrado
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/arquitetura.log" 2>&1
+          pnpm arch:check
+
+      - name: Arch DB check (AST connection-origin guard)
+        id: acessos
+        working-directory: ${{ runner.temp }}/integrado
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/acessos.log" 2>&1
+          pnpm arch:db-check
+
+      - name: Migration safety gate (anti-destructive)
+        id: migracoes
+        working-directory: ${{ runner.temp }}/integrado
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/migracoes.log" 2>&1
+          pnpm check:migrations
+
+      - name: Observability drift gate (docs ⇔ vercel.json ⇔ eventos)
+        id: observabilidade
+        working-directory: ${{ runner.temp }}/integrado
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/observabilidade.log" 2>&1
+          pnpm check:observability
+
+      - name: Handler registry gate (catalog ⇔ registry)
+        id: registro
+        working-directory: ${{ runner.temp }}/integrado
+        env:
+          DATABASE_URL: 'postgres://ci:ci@localhost:5432/ci?sslmode=require'
+          NEXT_PUBLIC_SUPABASE_URL: 'https://ci.supabase.co'
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_ci'
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/registro.log" 2>&1
+          pnpm check:registry:strict
+
+      - name: Test + coverage gate (unitários + harnesses de banco)
+        id: cobertura
+        working-directory: ${{ runner.temp }}/integrado
+        run: |
+          set -euo pipefail
+          exec 3>&1 > "$RUNNER_TEMP/cobertura.log" 2>&1
+          unset GITHUB_STEP_SUMMARY
+          relatorio=$(mktemp "$RUNNER_TEMP/vitest.XXXXXXXXXX")
+          trap 'rm -f -- "$relatorio"' EXIT
+          amostra=evidence/tiss-ciclo-infra-0153-2026-11-12/recurso-glosa-sintetico.xml
+          data_antes=$(stat -c %y -- "$amostra")
+          pg_bin=$(pg_config --bindir)
+          test -n "$pg_bin"
+          codigo=0
+          SECURITY_PG_BIN="$pg_bin" pnpm vitest run --coverage -c vitest.coverage-db.config.ts \
+            --reporter=default --reporter=json --outputFile="$relatorio" 3>&- || codigo=$?
+
+          # Só o resumo de contagens alcança o registro público. Preservar a saída do Vitest.
+          preservado=0
+          if [ "$(stat -c %y -- "$amostra")" = "$data_antes" ] &&
+             [ "$(git hash-object --no-filters -- "$amostra")" = 2f07c0adf2ead29fc101ed1da30d55f5ac23218a ]; then
+            preservado=1
+          fi
+          prova=0
+          python3 -I -S - "$relatorio" "$preservado" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" \
+            "$RUNNER_TEMP/banco-nominal.json" "$GITHUB_OUTPUT" >&3 3>&- <<'PY' || prova=$?
+          from collections import Counter
+          import hashlib
+          import json
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+
+          def unicos(pares):
+              objeto = dict(pares)
+              if len(objeto) != len(pares):
+                  raise ValueError("chave duplicada")
+              return objeto
+
+          run_id, tentativa, sha, recibo, resultado = sys.argv[3:]
+          if (not re.fullmatch("[1-9][0-9]*", run_id) or not re.fullmatch("[1-9][0-9]*", tentativa)
+                  or not re.fullmatch("[0-9a-f]{40}", sha)):
+              raise SystemExit(24)
+          pasta = Path.cwd() / "scripts/security/db-coverage"
+          arvore = "b57333b31333e7594592166e67a19441c5b48513"
+          lista = subprocess.check_output(["git", "--no-replace-objects", "ls-tree", "-rz", "--name-only",
+                                          arvore, "--", "scripts/security/db-coverage/"]).decode().split("\0")
+          # Só a árvore fixada fornece os caminhos e títulos públicos. ASCII, em ordem de caminho.
+          pares = sorted((nome, Path(nome).name.removesuffix(".db.test.ts"))
+                         for nome in lista if nome.endswith(".db.test.ts"))
+          canonica = "".join(f"{nome}\t{titulo}\n" for nome, titulo in pares).encode("ascii")
+          lista_sha256 = hashlib.sha256(canonica).hexdigest()
+          previstos = {(Path.cwd() / nome).as_posix(): titulo for nome, titulo in pares}
+          alvo = (pasta / "health-insurance-appeal-xml-db.db.test.ts").as_posix()
+          if (len(previstos) != 48 or alvo not in previstos
+                  or lista_sha256 != "49f7d70ceb28d7f5f49c6682b6dbeed363da085ea080aff20c8ef48f96250629"):
+              raise SystemExit(24)
+
+          def contador(dados, chave):
+              valor = dados[chave]
+              if type(valor) is not int or valor < 0:
+                  raise ValueError("contador")
+              return valor
+
+          def constante_invalida(_):
+              raise ValueError("constante JSON")
+
+          estados = {}
+          vistos = set()
+          valido = False
+          try:
+              dados = json.loads(Path(sys.argv[1]).read_bytes(), object_pairs_hook=unicos,
+                                 parse_constant=constante_invalida)
+              arquivos = dados["testResults"]
+              if not isinstance(arquivos, list):
+                  raise ValueError("lista")
+              contagem = Counter()
+              arquivos_falhos = 0
+              for arquivo in arquivos:
+                  nome = arquivo["name"]
+                  if not isinstance(nome, str) or not nome or nome in vistos:
+                      raise ValueError("nome ausente ou repetido")
+                  vistos.add(nome)
+                  if arquivo["status"] not in ("passed", "failed"):
+                      raise ValueError("arquivo")
+                  arquivos_falhos += arquivo["status"] == "failed"
+                  testes = arquivo["assertionResults"]
+                  if not isinstance(testes, list):
+                      raise ValueError("testes")
+                  for teste in testes:
+                      estado = teste["status"]
+                      if estado not in ("passed", "failed", "skipped", "pending", "todo"):
+                          raise ValueError("estado")
+                      contagem[estado] += 1
+
+                  # A contagem global inclui os unitários. A prova nominal é só de banco.
+                  if not nome.startswith(pasta.as_posix() + "/") and not nome.endswith(".db.test.ts"):
+                      continue
+                  if nome not in previstos:
+                      raise ValueError("arquivo inesperado")
+                  if not testes:
+                      continue
+                  [teste] = testes
+                  if teste["fullName"] != previstos[nome] or teste["title"] != previstos[nome]:
+                      raise ValueError("identidade")
+                  estado = teste["status"]
+                  if arquivo["status"] != ("failed" if estado == "failed" else "passed"):
+                      raise ValueError("arquivo")
+                  estados[nome] = estado
+
+              totais = {
+                  "numTotalTests": sum(contagem.values()),
+                  "numPassedTests": contagem["passed"],
+                  "numFailedTests": contagem["failed"],
+                  "numPendingTests": contagem["skipped"] + contagem["pending"],
+                  "numTodoTests": contagem["todo"],
+              }
+              if any(contador(dados, chave) != total for chave, total in totais.items()):
+                  raise ValueError("totais dos testes")
+              # Cada arquivo é uma suíte. Grupos aninhados também contam no Vitest.
+              suites = contador(dados, "numTotalTestSuites")
+              aprovadas = contador(dados, "numPassedTestSuites")
+              falhas_suite = contador(dados, "numFailedTestSuites")
+              pendentes = contador(dados, "numPendingTestSuites")
+              if suites < len(arquivos) or suites != aprovadas + falhas_suite + pendentes:
+                  raise ValueError("totais das suítes")
+              # Cada arquivo obrigatório aprovado conta como uma suíte.
+              obrigatorias_aprovadas = sum(e == "passed" for e in estados.values())
+              if aprovadas < obrigatorias_aprovadas or type(dados.get("success")) is not bool:
+                  raise ValueError("resultado incompatível")
+              if dados["success"] and (contagem["failed"] or arquivos_falhos or falhas_suite):
+                  raise ValueError("sucesso com falhas")
+              # Um resultado de falha coerente preserva os estados observados.
+              valido = dados["success"]
+          except (OSError, ValueError, KeyError, TypeError, RecursionError):
+              estados.clear()
+
+          executados = sum(e in ("passed", "failed") for e in estados.values())
+          falhas = sum(e == "failed" for e in estados.values())
+          pulados = len(estados) - executados
+          ausentes = len(previstos) - len(estados)
+          xml = int(estados.get(alvo) == "passed")
+          intacto = int(sys.argv[2] == "1")
+          contagens = dict(previstos=len(previstos), executados=executados, pulados=pulados, ausentes=ausentes,
+                           falhas=falhas, xml_aprovado=xml, xml_intacto=intacto, relatorio_ok=int(valido))
+          nominal = [{"caminho": nome, "titulo": titulo,
+                      "estado": estados.get((Path.cwd() / nome).as_posix(), "ausente")} for nome, titulo in pares]
+          with open(recibo, "x", encoding="ascii", newline="\n") as saida:
+              json.dump({"run_id": run_id, "tentativa": tentativa, "sha": sha, "arvore": arvore,
+                         "lista_sha256": lista_sha256, "testes": nominal, **contagens}, saida, sort_keys=True)
+              saida.write("\n")
+          # Só selecionar o arquivo no upload se esta etapa o criou e fechou.
+          with open(resultado, "a", encoding="ascii") as saida:
+              print("nominal=sim", file=saida)
+          print("banco", *(f"{chave}={valor}" for chave, valor in contagens.items()))
+          if not valido or falhas or pulados or ausentes or not xml or not intacto:
+              raise SystemExit(24)
+          PY
+          if (( codigo != 0 )); then exit "$codigo"; fi
+          exit "$prova"
+
+      - name: Testes gerados dos harnesses em dia com os workflows de provas de banco
+        id: gerados
+        working-directory: ${{ runner.temp }}/integrado
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/gerados.log" 2>&1
+          pnpm exec tsx scripts/security/db-coverage/gerar.ts --check
+
+      - name: Security inventory (AST and explicit guard review)
+        id: inventario
+        working-directory: ${{ runner.temp }}/integrado
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/inventario.log" 2>&1
+          pnpm security:inventory
+
+      - name: Two-tenant isolation (temporary local Postgres)
+        id: isolamento
+        working-directory: ${{ runner.temp }}/integrado
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/isolamento.log" 2>&1
+          SECURITY_PG_BIN="$(pg_config --bindir)" pnpm security:tenant
+
+      - name: Convênios — isolamento de todas as tabelas do módulo (temporary local Postgres, P12.1)
+        id: convenios
+        working-directory: ${{ runner.temp }}/integrado
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/convenios.log" 2>&1
+          SECURITY_PG_BIN="$(pg_config --bindir)" TENANT_ISOLATION_CHAIN=local pnpm security:tenant:convenios
+
+      - name: Build
+        id: build
+        working-directory: ${{ runner.temp }}/integrado
+        env:
+          NODE_ENV: production
+          DATABASE_URL: 'postgres://ci:ci@localhost:5432/ci?sslmode=require'
+          NEXT_PUBLIC_SUPABASE_URL: 'https://ci.supabase.co'
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_ci'
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/build.log" 2>&1
+          pnpm security:build
+
+      - name: Client bundle secrets and local HTTP boundaries
+        id: fronteiras
+        working-directory: ${{ runner.temp }}/integrado
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/fronteiras.log" 2>&1
+          pnpm security:bundle && pnpm security:http
+
+      - name: Install Playwright browser (chromium)
+        id: navegador
+        timeout-minutes: 10
+        working-directory: ${{ runner.temp }}/integrado
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/navegador.log" 2>&1
+          pnpm exec playwright install --with-deps chromium
+
+      - name: E2E gate (superfície pública, sem credencial)
+        id: e2e
+        timeout-minutes: 5
+        working-directory: ${{ runner.temp }}/integrado
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/e2e.log" 2>&1
+          pnpm test:e2e:ci
+
+      - name: Revalidar a árvore e os arquivos rastreados após os testes
+        id: integridade
+        if: always() && !cancelled() && steps.preparo.outcome == 'success'
+        working-directory: ${{ runner.temp }}/integrado
+        run: |
+          # Todas as checagens rodam e qualquer falha reprova o passo. Cada falha imprime um
+          # rótulo de lista fechada; nomes aparecem só para caminhos rastreados, sem conteúdo.
+          set +e -u -o pipefail
+          base=18af7e4ee8c1a8f44f0a09ffb9e4745c6b222d61
+          arvore=b57333b31333e7594592166e67a19441c5b48513
+          falhas=0
+          falhou() {
+            falhas=$((falhas + 1))
+            printf '::error title=integridade::%s\n' "$1"
+          }
+          # A intenção de adicionar um caminho pode deixar write-tree inalterado.
+          # Só a árvore fixa define quais nomes já são públicos.
+          declare -A publicos=()
+          carregar_nomes() {
+            local nome arquivo="$RUNNER_TEMP/arvore-publica.z"
+            git --no-replace-objects ls-tree -r -z --name-only "$arvore" 2>/dev/null > "$arquivo" || return 1
+            [ -s "$arquivo" ] || return 1
+            while IFS= read -r -d '' nome; do
+              [ -n "$nome" ] || return 1
+              publicos["$nome"]=1
+            done < "$arquivo" || return 1
+            [ -z "$nome" ] && [ "${#publicos[@]}" -gt 0 ]
+          }
+          if ! carregar_nomes; then
+            publicos=()
+            falhou lista-publica-indisponivel
+          fi
+          listar() {
+            local nome n=0 ocultos=0
+            while IFS= read -r -d '' nome; do
+              if [ -z "$nome" ] || [ "${publicos["$nome"]-}" != 1 ]; then
+                ocultos=$((ocultos + 1))
+                continue
+              fi
+              n=$((n + 1))
+              if [ "$n" -gt 200 ]; then continue; fi
+              case "$nome" in
+                *[[:cntrl:]]*) printf '  %s <nome-com-controle>\n' "$1" ;;
+                *::*|*'##'*) printf '  %s <nome-reservado>\n' "$1" ;;
+                *) printf '  %s %s\n' "$1" "$nome" ;;
+              esac
+            done
+            if [ "$n" -gt 200 ]; then printf '  %s omitidos=%d\n' "$1" $((n - 200)); fi
+            if [ "$ocultos" -gt 0 ]; then printf '  %s ocultos=%d\n' "$1" "$ocultos"; fi
+          }
+          classificar() {
+            local meta nome campos classe
+            while IFS= read -r -d '' meta && IFS= read -r -d '' nome; do
+              read -r -a campos <<< "${meta#:}"
+              case "${campos[4]:-?}" in
+                D) classe=ausente ;;
+                T) classe=modo ;;
+                M)
+                  if [ "${campos[0]}" != "${campos[1]}" ]; then
+                    classe=modo
+                  elif [ "$(git hash-object --no-filters -- "$nome" 2>/dev/null)" != "${campos[2]}" ]; then
+                    classe=conteudo
+                  else
+                    classe=metadados
+                  fi
+                  ;;
+                *) classe=outro ;;
+              esac
+              printf '%s\0' "$classe" "$nome"
+            done
+          }
+
+          cabeca=$(git rev-parse --verify -q HEAD 2>/dev/null) || cabeca=
+          [ "$cabeca" = "$base" ] || falhou head-divergente
+
+          atual=$(git write-tree 2>/dev/null) || atual=
+          if [ -z "$atual" ]; then
+            falhou indice-ilegivel
+          elif [ "$atual" != "$arvore" ]; then
+            falhou arvore-divergente
+            git diff-index --cached --no-renames --name-only -z --diff-filter=MDT "$arvore" 2>/dev/null | listar indice-alterado
+            novos=$(git diff-index --cached --no-renames --name-only -z --diff-filter=A "$arvore" 2>/dev/null | tr -cd '\0' | wc -c)
+            printf '  indice-novos %d\n' "$novos"
+          fi
+
+          [ ! -e '.github/workflows/qa-ci-integrado.yml' ] || falhou fluxo-presente
+          [ ! -e .github/qa ] || falhou qa-presente
+
+          vercel=$(git hash-object --no-filters vercel.json 2>/dev/null) || vercel=
+          [ "$vercel" = 0bd5959793a7608d7856d9a37462f1e9dd017b6d ] || falhou vercel-divergente
+
+          git diff-files --quiet 2>/dev/null
+          case $? in
+            0) ;;
+            1)
+              falhou rastreados-alterados
+              lista="$RUNNER_TEMP/rastreados.z"
+              git diff-files --raw --no-renames -z 2>/dev/null | classificar > "$lista"
+              for classe in conteudo modo ausente metadados outro; do
+                while IFS= read -r -d '' c && IFS= read -r -d '' nome; do
+                  if [ "$c" = "$classe" ]; then printf '%s\0' "$nome"; fi
+                done < "$lista" | listar "$classe"
+              done
+              ;;
+            *) falhou diff-files-erro ;;
+          esac
+
+          # Recalcula os blobs a partir dos bytes em disco, mesmo com data e tamanho iguais.
+          if ! git ls-files --format='%(objectname)' > "$RUNNER_TEMP/indice.sha1" 2>/dev/null; then
+            falhou leitura-indice
+          elif ! git ls-files 2>/dev/null | git hash-object --no-filters --stdin-paths > "$RUNNER_TEMP/disco.sha1" 2>/dev/null; then
+            falhou leitura-disco
+          elif ! cmp -s "$RUNNER_TEMP/indice.sha1" "$RUNNER_TEMP/disco.sha1"; then
+            falhou conteudo-divergente
+            exec 3< "$RUNNER_TEMP/indice.sha1" 4< "$RUNNER_TEMP/disco.sha1"
+            git ls-files -z 2>/dev/null | while IFS= read -r -d '' nome; do
+              IFS= read -r a <&3
+              IFS= read -r b <&4
+              if [ "$a" != "$b" ]; then printf '%s\0' "$nome"; fi
+            done | listar blob-divergente
+            exec 3<&- 4<&-
+          fi
+
+          if [ "$falhas" -ne 0 ]; then
+            printf 'integridade: falhas=%d\n' "$falhas"
+            exit 1
+          fi
+
+      - name: Gravar somente resultados fechados e somas
+        id: resumo
+        if: always() && !cancelled()
+        env:
+          RESULTADOS: |-
+            ${{ steps.checkout.outcome }}
+            ${{ steps.preparo.outcome }}
+            ${{ steps.referencias.outcome }}
+            ${{ steps.pnpm.outcome }}
+            ${{ steps.node.outcome }}
+            ${{ steps.instalar.outcome }}
+            ${{ steps.auditoria.outcome }}
+            ${{ steps.tipos.outcome }}
+            ${{ steps.lint.outcome }}
+            ${{ steps.arquitetura.outcome }}
+            ${{ steps.acessos.outcome }}
+            ${{ steps.migracoes.outcome }}
+            ${{ steps.observabilidade.outcome }}
+            ${{ steps.registro.outcome }}
+            ${{ steps.cobertura.outcome }}
+            ${{ steps.gerados.outcome }}
+            ${{ steps.inventario.outcome }}
+            ${{ steps.isolamento.outcome }}
+            ${{ steps.convenios.outcome }}
+            ${{ steps.build.outcome }}
+            ${{ steps.fronteiras.outcome }}
+            ${{ steps.navegador.outcome }}
+            ${{ steps.e2e.outcome }}
+            ${{ steps.integridade.outcome }}
+        run: |
+          python3 -I -S - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+
+          nomes = "checkout preparo referencias pnpm node instalar auditoria tipos lint arquitetura acessos migracoes observabilidade registro cobertura gerados inventario isolamento convenios build fronteiras navegador e2e integridade".split()
+          estados = os.environ["RESULTADOS"].splitlines()
+          if len(estados) != len(nomes) or not set(estados) <= {"success", "failure", "skipped", "cancelled"}:
+              raise SystemExit(24)
+          evento = os.environ["GITHUB_SHA"]
+          if not re.fullmatch("[0-9a-f]{40}", evento):
+              raise SystemExit(24)
+          etapas = dict(zip(nomes, estados))
+          ok = all(valor == "success" for valor in estados)
+          resumo = {"evento": evento, "etapas": etapas, "ok": ok}
+          if etapas["preparo"] == "success":
+              fluxo = subprocess.check_output(["git", "cat-file", "blob", evento + ":.github/workflows/qa-ci-integrado.yml"])
+              resumo.update(base="18af7e4ee8c1a8f44f0a09ffb9e4745c6b222d61", arvoreInicial="b57333b31333e7594592166e67a19441c5b48513", diff="88dc9714a878fd7e43674c0e637f6d5fce654736532f865f9997c393c7c7c9f4",
+                            fluxo=hashlib.sha256(fluxo).hexdigest())
+          if etapas["integridade"] == "success":
+              resumo["arvoreFinal"] = "b57333b31333e7594592166e67a19441c5b48513"
+          destino = Path(os.environ["RUNNER_TEMP"]) / "resumo-integrado.json"
+          with destino.open("x", encoding="ascii") as saida:
+              json.dump(resumo, saida, sort_keys=True)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as saida:
+              print("emitido=sim", file=saida)
+          if not ok:
+              raise SystemExit(1)
+          PY
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && !cancelled() && steps.resumo.outputs.emitido == 'sim'
+        with:
+          name: resumo-integrado-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/resumo-integrado.json
+            ${{ steps.cobertura.outputs.nominal == 'sim' && format('{0}/banco-nominal.json', runner.temp) || '' }}
+          retention-days: 7
+          include-hidden-files: false
+          if-no-files-found: error
