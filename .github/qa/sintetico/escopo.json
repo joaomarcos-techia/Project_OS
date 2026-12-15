@@ -1,0 +1,15 @@
+{
+  "origem": "http://127.0.0.1:3100",
+  "tls": false,
+  "fora": [
+    "S2-20.escrita-plano",
+    "S2-20.escrita-rascunho",
+    "recusa-origem-http",
+    "S2-09.link-redefinicao",
+    "S2-09.confirmacao",
+    "S2-05.convite-por-email",
+    "envio-e-reenvio-de-link-pela-operacao",
+    "checkout-e-cobranca"
+  ],
+  "aceiteDoProduto": false
+}

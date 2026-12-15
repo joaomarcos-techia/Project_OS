@@ -1,0 +1,15 @@
+{
+  "artefatos": [
+    "BUILD_ID",
+    "server/app-paths-manifest.json",
+    "app-path-routes-manifest.json",
+    "server/server-reference-manifest.json",
+    "server/middleware-manifest.json",
+    "server/app/(app)/parceiro/[linkId]/page.js",
+    "server/app/(app)/parceiro/convite/page.js",
+    "server/app/(app)/parceiro/page.js"
+  ],
+  "produto": "18af7e4ee8c1a8f44f0a09ffb9e4745c6b222d61",
+  "arvore": "4de2fbbb1a4d5c92ecd008f808628555ae4938cc",
+  "ramo": "qoro-qa/e0-03-07-18af7e4e-i"
+}

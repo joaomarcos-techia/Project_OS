@@ -1,0 +1,127 @@
+name: Provas sintéticas isoladas
+on:
+  push:
+    branches: ['qoro-qa/e0-03-07-18af7e4e-i']
+
+permissions: {}
+concurrency:
+  group: sintetico-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NEXT_PUBLIC_SENTRY_DSN: ''
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  base:
+    if: github.repository == 'joaomarcos-techia/Project_OS' && github.event_name == 'push' && github.ref == 'refs/heads/qoro-qa/e0-03-07-18af7e4e-i'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - shell: bash
+        run: |
+          set -euo pipefail
+          [ "${NEXT_PUBLIC_SENTRY_DSN+x}" = x ] && [ -z "$NEXT_PUBLIC_SENTRY_DSN" ] || exit 1
+          [ -z "${SENTRY_AUTH_TOKEN+x}" ] || exit 1
+          python3 -B -s .github/qa/sintetico/verificar.py base >/dev/null 2>&1
+
+      - name: Conferir a referência do produto no manifesto já aprovado
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ad7f585f5e14dc23ced5c0ed33637d103bc600b7
+          path: referencia
+          persist-credentials: false
+          sparse-checkout: .github/qa/candidato.json
+          sparse-checkout-cone-mode: false
+      - shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C referencia rev-parse HEAD)" = ad7f585f5e14dc23ced5c0ed33637d103bc600b7
+          echo 'bdabd76c6d501544d3f9ece3bfb1a66687dc4bd0206c81d7bf9dac16261b56b9  referencia/.github/qa/candidato.json' | sha256sum --check --status
+          test "$(jq -er .sha_codigo referencia/.github/qa/candidato.json)" = "$(git rev-parse HEAD^)"
+
+  leituras:
+    needs: base
+    if: github.repository == 'joaomarcos-techia/Project_OS' && github.event_name == 'push' && github.ref == 'refs/heads/qoro-qa/e0-03-07-18af7e4e-i' && needs.base.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 11.17.0
+          run_install: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.x'
+          package-manager-cache: false
+      - id: local
+        name: Verificação isolada
+        env:
+          QA_HOST: ${{ runner.environment }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "${NEXT_PUBLIC_SENTRY_DSN+x}" = x ] && [ -z "$NEXT_PUBLIC_SENTRY_DSN" ] || exit 1
+          [ -z "${SENTRY_AUTH_TOKEN+x}" ] || exit 1
+          bash .github/qa/sintetico/trabalho.sh leituras
+      - name: Resultado saneado
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: resultado-leituras-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/resultado-qa.json
+          retention-days: 7
+          if-no-files-found: error
+          include-hidden-files: false
+
+  papeis:
+    needs: base
+    if: github.repository == 'joaomarcos-techia/Project_OS' && github.event_name == 'push' && github.ref == 'refs/heads/qoro-qa/e0-03-07-18af7e4e-i' && needs.base.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 11.17.0
+          run_install: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.x'
+          package-manager-cache: false
+      - id: local
+        name: Verificação isolada
+        env:
+          QA_HOST: ${{ runner.environment }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "${NEXT_PUBLIC_SENTRY_DSN+x}" = x ] && [ -z "$NEXT_PUBLIC_SENTRY_DSN" ] || exit 1
+          [ -z "${SENTRY_AUTH_TOKEN+x}" ] || exit 1
+          bash .github/qa/sintetico/trabalho.sh papeis
+      - name: Resultado saneado
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: resultado-papeis-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/resultado-qa.json
+          retention-days: 7
+          if-no-files-found: error
+          include-hidden-files: false
