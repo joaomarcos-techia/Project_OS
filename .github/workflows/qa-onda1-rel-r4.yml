@@ -1,0 +1,286 @@
+name: QA de Relatórios R4
+on:
+  push:
+    branches: ['qoro-qa/onda1-rel-r4-81ab9280-a']
+
+permissions: {}
+concurrency:
+  group: relatorios-r4-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NEXT_PUBLIC_SENTRY_DSN: ''
+  NEXT_TELEMETRY_DISABLED: '1'
+  GIT_NO_REPLACE_OBJECTS: '1'
+
+jobs:
+  relatorios-r4:
+    if: >-
+      github.repository == 'joaomarcos-techia/Project_OS' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/qoro-qa/onda1-rel-r4-81ab9280-a' &&
+      github.event.created == true && github.event.deleted == false &&
+      github.event.forced == false &&
+      github.event.before == '0000000000000000000000000000000000000000' &&
+      github.event.after == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Conferir o transporte e reconstruir o produto R4 sem buscar outras referências
+        id: preparo
+        run: |
+          set -euo pipefail
+          test "${NEXT_PUBLIC_SENTRY_DSN+x}" = x
+          test -z "$NEXT_PUBLIC_SENTRY_DSN"
+          python3 -I -S - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+
+          def exigir(condicao):
+              if not condicao:
+                  raise SystemExit(24)
+
+          def git(*args):
+              return subprocess.check_output(["git", *args]).decode().strip()
+
+          repo = "joaomarcos-techia/Project_OS"
+          ref = "refs/heads/qoro-qa/onda1-rel-r4-81ab9280-a"
+          fluxo = ".github/workflows/qa-onda1-rel-r4.yml"
+          patch = ".github/qa/onda1-rel-r4.diff"
+          pai = "18af7e4ee8c1a8f44f0a09ffb9e4745c6b222d61"
+          evento = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+          sha = os.environ["GITHUB_SHA"]
+          exigir(os.environ["GITHUB_EVENT_NAME"] == "push")
+          exigir(evento["repository"]["full_name"] == os.environ["GITHUB_REPOSITORY"] == repo)
+          exigir(evento["ref"] == os.environ["GITHUB_REF"] == ref)
+          exigir(evento["created"] is True and evento["deleted"] is False and evento["forced"] is False)
+          exigir(evento["before"] == "0" * 40 and re.fullmatch("[0-9a-f]{40}", sha))
+          exigir(evento["after"] == sha == os.environ["GITHUB_WORKFLOW_SHA"] == git("rev-parse", "HEAD"))
+          exigir(os.environ["GITHUB_WORKFLOW_REF"] == f"{repo}/{fluxo}@{ref}")
+          exigir(git("rev-list", "--parents", "-1", "HEAD") == f"{sha} {pai}")
+          exigir(git("rev-parse", pai + "^{tree}") == "4de2fbbb1a4d5c92ecd008f808628555ae4938cc")
+          exigir(git("write-tree") == git("rev-parse", "HEAD^{tree}") and not git("status", "--porcelain"))
+          exigir(git("diff", "--name-status", "--no-renames", pai, sha).splitlines() ==
+                 [f"A\t{patch}", f"A\t{fluxo}", "M\tvercel.json"])
+          for nome in (patch, fluxo, "vercel.json"):
+              exigir(git("ls-tree", sha, "--", nome).startswith("100644 blob "))
+              exigir(git("hash-object", "--no-filters", nome) == git("rev-parse", sha + ":" + nome))
+          exigir(git("rev-parse", "HEAD:vercel.json") == "bccc82878d18c15c2965718ebf9167390b570a1b")
+          exigir(json.loads(Path("vercel.json").read_bytes())["git"]["deploymentEnabled"]["qoro-qa/**"] is False)
+          exigir(hashlib.sha256(Path(patch).read_bytes()).hexdigest() ==
+                 "b073399dab8a43b3145709772701754d51a0e540f0efa4a30c337beb384fadb9")
+          mensagem = git("log", "-1", "--format=%B")
+          exigir("[skip render]" in mensagem.splitlines()[0] and mensagem.count("[skip render]") == 1)
+          exigir(not re.search(r"(?im)\[(?:skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks:\s*true", mensagem))
+          exigir(mensagem.count("Co-authored-by:") == 1 and
+                 mensagem.endswith("Co-authored-by: OpenBot <335604065+openbotgit[bot]@users.noreply.github.com>"))
+          PY
+          base=18af7e4ee8c1a8f44f0a09ffb9e4745c6b222d61
+          produto="$RUNNER_TEMP/r4"
+          patch="$GITHUB_WORKSPACE/.github/qa/onda1-rel-r4.diff"
+          test ! -e "$produto"
+          git worktree add --quiet --no-checkout --detach "$produto" "$base"
+          cd "$produto"
+          git read-tree "$base"
+          git apply --cached --check --whitespace=error "$patch"
+          git apply --cached --whitespace=error "$patch"
+          test "$(git write-tree)" = 6f3840508cfac4b84f2c20a64b9ea089a4aacad2
+          git diff --cached --check "$base"
+          git checkout-index --all --index
+          test ! -e .github/qa
+          test ! -e .github/workflows/qa-onda1-rel-r4.yml
+          test "$(git hash-object --no-filters vercel.json)" = 0bd5959793a7608d7856d9a37462f1e9dd017b6d
+          test -z "$(git ls-files --others)"
+          git diff-files --quiet
+          git ls-files --format='%(objectname)' > "$RUNNER_TEMP/indice.sha1"
+          git ls-files | git hash-object --no-filters --stdin-paths > "$RUNNER_TEMP/disco.sha1"
+          cmp "$RUNNER_TEMP/indice.sha1" "$RUNNER_TEMP/disco.sha1"
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        with:
+          version: 11.17.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+
+      - name: Instalar as versões do lockfile sem scripts de dependências
+        working-directory: ${{ runner.temp }}/r4
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/instalar.log" 2>&1
+          pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Verificar tipos de Relatórios e estilo do componente de repasses
+        id: estaticos
+        working-directory: ${{ runner.temp }}/r4
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/estaticos.log" 2>&1
+          python3 -I -S - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          raiz = Path.cwd()
+          rota = raiz / "src/app/(app)/(shell)/relatorios"
+          modulos = raiz / "node_modules"
+          config = {
+              "extends": str(raiz / "tsconfig.json"),
+              "compilerOptions": {"incremental": False, "noEmit": True, "typeRoots": [str(modulos / "@types")]},
+              "files": [str(modulos / "next/types/global.d.ts"), str(modulos / "next/image-types/global.d.ts")],
+              "include": [str(raiz / "src/**/*.d.ts"), str(rota / "*.tsx"), str(rota / "repasses/*.tsx")],
+          }
+          with (Path(os.environ["RUNNER_TEMP"]) / "r4-tsconfig.json").open("x") as f:
+              json.dump(config, f)
+          PY
+          alvo='src/app/(app)/(shell)/relatorios/repasses/payout-summary.tsx'
+          node node_modules/typescript/bin/tsc --noEmit -p "$RUNNER_TEMP/r4-tsconfig.json"
+          node node_modules/eslint/bin/eslint.js --max-warnings=0 "$alvo"
+          node node_modules/prettier/bin/prettier.cjs --check "$alvo"
+
+      - name: Executar os onze arquivos focais com dados sintéticos
+        id: testes
+        working-directory: ${{ runner.temp }}/r4
+        run: |
+          set -euo pipefail
+          exec > "$RUNNER_TEMP/testes.log" 2>&1
+          rota='src/app/(app)/(shell)/relatorios'
+          test ! -e "$RUNNER_TEMP/vitest-r4.json"
+          env -i PATH="$PATH" HOME="$HOME" CI=true NEXT_PUBLIC_SENTRY_DSN='' NEXT_TELEMETRY_DISABLED=1 \
+            node node_modules/vitest/vitest.mjs run --pool=threads --maxWorkers=1 --no-file-parallelism --no-cache \
+            --reporter=json --outputFile="$RUNNER_TEMP/vitest-r4.json" \
+            "$rota/page.test.tsx" "$rota/repasses/page.test.tsx" "$rota/repasses/report.test.ts" \
+            "$rota/doctor-report-entitlement.test.ts" "$rota/report-aggregation.test.ts" \
+            "$rota/capacity-civil-day.test.ts" "$rota/contabilidade.csv/route.test.ts" "$rota/pdf/route.test.ts" \
+            src/app/route-loading-coverage.test.tsx src/app/loading-coverage.test.ts src/components/ui/page-skeleton.test.tsx
+
+      - name: Revalidar as árvores e emitir apenas identidades, somas e contagens verificadas
+        id: recibo
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+          test -z "$(git status --porcelain)"
+          cd "$RUNNER_TEMP/r4"
+          test "$(git rev-parse HEAD)" = 18af7e4ee8c1a8f44f0a09ffb9e4745c6b222d61
+          test "$(git write-tree)" = 6f3840508cfac4b84f2c20a64b9ea089a4aacad2
+          git diff-files --quiet
+          test -z "$(git ls-files --others --exclude-standard)"
+          git ls-files --format='%(objectname)' > "$RUNNER_TEMP/final.sha1"
+          git ls-files | git hash-object --no-filters --stdin-paths > "$RUNNER_TEMP/disco-final.sha1"
+          cmp "$RUNNER_TEMP/final.sha1" "$RUNNER_TEMP/disco-final.sha1"
+          python3 -I -S - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+
+          def exigir(condicao):
+              if not condicao:
+                  raise SystemExit(24)
+
+          def unicos(pares):
+              resultado = dict(pares)
+              exigir(len(resultado) == len(pares))
+              return resultado
+
+          def soma(dados):
+              return hashlib.sha256(dados).hexdigest()
+
+          def hash_lista(itens):
+              return soma(json.dumps(sorted(itens), ensure_ascii=True, separators=(",", ":")).encode("ascii"))
+
+          pasta = Path(os.environ["RUNNER_TEMP"])
+          try:
+              dados = json.loads((pasta / "vitest-r4.json").read_bytes(), object_pairs_hook=unicos)
+          except (ValueError, RecursionError):
+              raise SystemExit(24) from None
+          exigir(isinstance(dados, dict) and dados.get("success") is True)
+          totais = dict(numTotalTests=111, numPassedTests=111, numFailedTests=0, numPendingTests=0,
+                        numTodoTests=0, numTotalTestSuites=24, numPassedTestSuites=24,
+                        numFailedTestSuites=0, numPendingTestSuites=0)
+          exigir(all(type(dados.get(k)) is int and dados[k] == n for k, n in totais.items()))
+          exigir(isinstance(dados.get("testResults"), list))
+          arquivos = set()
+          casos = []
+          estrutura = []
+          for arquivo in dados["testResults"]:
+              exigir(isinstance(arquivo, dict) and arquivo.get("status") == "passed" and arquivo.get("message") == "")
+              exigir(isinstance(arquivo.get("name"), str) and Path(arquivo["name"]).is_relative_to(Path.cwd()))
+              nome = Path(arquivo["name"]).relative_to(Path.cwd()).as_posix()
+              exigir(nome not in arquivos and isinstance(arquivo.get("assertionResults"), list) and arquivo["assertionResults"])
+              arquivos.add(nome)
+              for teste in arquivo["assertionResults"]:
+                  exigir(isinstance(teste, dict) and teste.get("status") == "passed" and "failureMessages" in teste)
+                  # Vitest 4.1.12 declara string[] | null. O campo é obrigatório.
+                  falhas = teste["failureMessages"]
+                  exigir(falhas is None or falhas == [])
+                  ancestrais, titulo = teste.get("ancestorTitles"), teste.get("title")
+                  exigir(isinstance(ancestrais, list) and all(isinstance(g, str) for g in ancestrais))
+                  exigir(isinstance(titulo, str))
+                  completo = " ".join([*ancestrais, titulo] if titulo else ancestrais)
+                  exigir(teste.get("fullName") == completo)
+                  casos.append((nome, completo))
+                  estrutura.append((nome, ancestrais, titulo))
+          exigir(len(arquivos) == 11 and len(casos) == len(set(casos)) == 111)
+          # Separar grupo e título evita aceitar outra divisão do mesmo nome completo.
+          exigir(hash_lista(estrutura) == "7a7f387526de76f0284f1933d99fbcfc025366523616e3c74bbf9c427ac94843")
+          # Cada arquivo conta como raiz, seguido dos grupos de cada nível.
+          grupos = {(nome, tuple(ancestrais[:i])) for nome, ancestrais, _ in estrutura
+                    for i in range(len(ancestrais) + 1)}
+          exigir(len(grupos) == dados["numPassedTestSuites"])
+          lista = hash_lista(casos)
+          exigir(lista == "1dbf7bbaf61c4c8997b7eb8bd4020b6e9e27367425a6d842cf7a59ce5325dac0")
+
+          run, tentativa = os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"]
+          exigir(all(re.fullmatch("[1-9][0-9]*", s) for s in (run, tentativa)))
+          transporte = Path(os.environ["GITHUB_WORKSPACE"])
+          evento = os.environ["GITHUB_SHA"]
+          exigir(re.fullmatch("[0-9a-f]{40}", evento) and evento == os.environ["GITHUB_WORKFLOW_SHA"])
+          arvore = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=transporte).decode().strip()
+          exigir(re.fullmatch("[0-9a-f]{40}", arvore))
+
+          def hash_blob(nome):
+              return soma(subprocess.check_output(["git", "cat-file", "blob", evento + ":" + nome], cwd=transporte))
+
+          recibo = dict(run_id=run, tentativa=tentativa, evento=evento, arvoreTransporte=arvore,
+                        pai="18af7e4ee8c1a8f44f0a09ffb9e4745c6b222d61",
+                        produto="81ab92809dc1c61bd9db3416abc9f9b650a1482c",
+                        arvoreProduto="6f3840508cfac4b84f2c20a64b9ea089a4aacad2",
+                        ramo="qoro-qa/onda1-rel-r4-81ab9280-a",
+                        fluxo=hash_blob(".github/workflows/qa-onda1-rel-r4.yml"),
+                        diff=hash_blob(".github/qa/onda1-rel-r4.diff"), vercel=hash_blob("vercel.json"),
+                        lockfile=soma(Path("pnpm-lock.yaml").read_bytes()), lista=lista,
+                        arquivos=len(arquivos), aprovados=len(casos), falhas=0, pulados=0, ok=True)
+          with (pasta / "relatorios-r4.json").open("x", encoding="ascii") as f:
+              json.dump(recibo, f, sort_keys=True)
+              f.write("\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as f:
+              print("emitido=sim", file=f)
+          PY
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success() && steps.recibo.outputs.emitido == 'sim'
+        with:
+          name: relatorios-r4-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/relatorios-r4.json
+          retention-days: 7
+          include-hidden-files: false
+          if-no-files-found: error

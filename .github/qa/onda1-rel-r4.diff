@@ -1,0 +1,3900 @@
+diff --git a/src/app/(admin)/admin/admin-empty-states.test.tsx b/src/app/(admin)/admin/admin-empty-states.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..63ff9a9ac76ea2369130b41f184aa5af8ae88e58
+--- /dev/null
++++ b/src/app/(admin)/admin/admin-empty-states.test.tsx
+@@ -0,0 +1,131 @@
++// @vitest-environment happy-dom
++import { cleanup, render, screen } from '@testing-library/react';
++import { afterEach, describe, expect, it, vi } from 'vitest';
++
++// P-14 (desing_novo.md): os painéis do /admin mostravam o vazio com um <p> centralizado
++// feito à mão. Dentro de PanelCard o vazio é o EmptyState compacto, com o mesmo texto.
++// Dados fictícios e vazios; nenhuma consulta real.
++
++vi.mock('./_lib/guard', () => ({ guardAdminAccess: vi.fn(async () => undefined) }));
++vi.mock('./_lib/repositories/billing.repo', () => ({
++  billingOverviewRepository: {
++    getOverview: vi.fn(async () => ({
++      mrrCents: 0,
++      arrCents: 0,
++      open: [],
++      overdue: [],
++      dunning: [],
++      refunds: [],
++    })),
++  },
++}));
++vi.mock('./_lib/repositories/metrics.repo', () => ({
++  adminMetricsRepository: {
++    getMrrTrend: vi.fn(async () => []),
++    getUsage: vi.fn(async () => ({
++      dau: 0,
++      wau: 0,
++      aiConversations: 0,
++      aiMessages: 0,
++      dailyAvgMessages: 0,
++      geminiCostUsd: 0,
++    })),
++    getDailyTrends: vi.fn(async () => []),
++    getTopAiConsumers: vi.fn(async () => []),
++  },
++}));
++vi.mock('./_lib/repositories/feedback.repo', () => ({
++  isFeedbackStatus: () => false,
++  isFeedbackCategory: () => false,
++  isFeedbackOrder: () => false,
++  listFeedback: vi.fn(async () => ({ rows: [], total: 0, page: 1, pageCount: 1 })),
++  getFeedbackMetrics: vi.fn(async () => ({
++    total: 0,
++    completed: 0,
++    avgHoursToClose: null,
++    byStatus: [],
++    byMonth: [],
++    byCategory: [],
++    topClinics: [],
++  })),
++}));
++
++import BillingPage from './billing/page';
++import FeedbacksPage from './feedbacks/page';
++import MetricasPage from './metricas/page';
++import { InvitesTable } from './clinicas/invites-table';
++
++afterEach(cleanup);
++
++function emptyOf(panelTitle: string) {
++  const panel = screen
++    .getByRole('heading', { name: panelTitle })
++    .closest('[data-slot="panel-card"]');
++  expect(panel).not.toBeNull();
++  const empty = panel!.querySelectorAll('[data-slot="empty-state"]');
++  expect(empty).toHaveLength(1);
++  return empty[0]!;
++}
++
++function expectCompactEmpty(panelTitle: string, text: string) {
++  const empty = emptyOf(panelTitle);
++  expect(empty.getAttribute('data-variant')).toBe('compact');
++  expect(empty.textContent).toBe(text);
++  expect(empty.closest('[data-slot="panel-card"]')?.querySelector('p.text-center')).toBeNull();
++}
++
++describe('P-14 — vazios dos painéis do /admin', () => {
++  it('Pagamentos: receita sem faturas pagas', async () => {
++    render(await BillingPage());
++    expectCompactEmpty('Receita · últimos 6 meses', 'Sem faturas pagas no período.');
++  });
++
++  it('Feedbacks: por status e por mês', async () => {
++    render(await FeedbacksPage({ searchParams: Promise.resolve({}) }));
++    expectCompactEmpty('Por status', 'Sem dados.');
++    expectCompactEmpty('Recebidos por mês', 'Sem dados no período.');
++  });
++
++  it('Métricas: usuários ativos e custo diário', async () => {
++    render(await MetricasPage());
++    expectCompactEmpty('Usuários ativos diários · 14 dias', 'Sem atividade no período.');
++    expectCompactEmpty('Custo Gemini diário · 14 dias', 'Sem custo no período.');
++  });
++});
++
++// P-14 + padrão CRUD (desing_novo.md L92: TableWrap → TableToolbar → Table → EmptyState):
++// as tabelas secundárias do /admin mostravam o vazio com um <p> solto.
++function expectTableEmpty(tableTitle: string, title: string, description?: string) {
++  const wrap = screen
++    .getByRole('heading', { name: tableTitle })
++    .closest('[data-slot="table-wrap"]');
++  expect(wrap).not.toBeNull();
++  const empty = wrap!.querySelectorAll('[data-slot="empty-state"]');
++  expect(empty).toHaveLength(1);
++  expect(empty[0]!.getAttribute('data-variant')).toBe('compact');
++  expect(empty[0]!.querySelector('b')?.textContent).toBe(title);
++  expect(empty[0]!.querySelector('p')?.textContent).toBe(description);
++  expect(wrap!.querySelector(':scope > p')).toBeNull();
++}
++
++describe('P-14 — vazios das tabelas do /admin', () => {
++  it('Pagamentos: faturas recentes', async () => {
++    render(await BillingPage());
++    expectTableEmpty('Faturas recentes', 'Nenhuma fatura em aberto.');
++  });
++
++  it('Métricas: maiores consumidores de IA', async () => {
++    render(await MetricasPage());
++    expectTableEmpty('Maiores consumidores de IA', 'Sem dados de consumo no período.');
++  });
++
++  it('Clínicas: convites', () => {
++    render(<InvitesTable invites={[]} formatDateTime={{}} />);
++    expectTableEmpty(
++      'Convites',
++      'Nenhum convite.',
++      'Use Nova Clínica para gerar um link de onboarding.',
++    );
++    expect(screen.getByText('Nova Clínica').tagName).toBe('B');
++  });
++});
+diff --git a/src/app/(admin)/admin/billing/page.tsx b/src/app/(admin)/admin/billing/page.tsx
+index 042c20cd51d1b024aca468a1a191b13a6ebf5f11..fd58721c96ebfd1e554f464faa2129b7239ea9c2 100644
+--- a/src/app/(admin)/admin/billing/page.tsx
++++ b/src/app/(admin)/admin/billing/page.tsx
+@@ -3,6 +3,7 @@ import Link from 'next/link';
+
+ import { Badge } from '@/components/ui/badge';
+ import { Card } from '@/components/ui/card';
++import { EmptyState } from '@/components/ui/empty-state';
+ import { PageHeader } from '@/components/ui/page-header';
+ import { PanelCard } from '@/components/ui/panel-card';
+ import {
+@@ -89,7 +90,7 @@ export default async function BillingPage() {
+           </span>
+         </TableToolbar>
+         {invoices.length === 0 ? (
+-          <p className="px-5 py-4 text-sm text-fg-subtle">Nenhuma fatura em aberto.</p>
++          <EmptyState variant="compact" title="Nenhuma fatura em aberto." />
+         ) : (
+           <TableScroll>
+             <Table className="min-w-155">
+@@ -180,9 +181,7 @@ export default async function BillingPage() {
+           {bars.some((b) => b.value > 0) ? (
+             <Bars data={bars} />
+           ) : (
+-            <p className="py-(--sp-6) text-center text-(length:--fs-sm) text-fg-subtle">
+-              Sem faturas pagas no período.
+-            </p>
++            <EmptyState variant="compact" title="Sem faturas pagas no período." />
+           )}
+         </PanelCard>
+       </div>
+diff --git a/src/app/(admin)/admin/clinicas/invites-table.tsx b/src/app/(admin)/admin/clinicas/invites-table.tsx
+index 2897d4eaaa74d950597c1cf4a95b27149f135e7b..f02e87adbf6a7d74c314da386ddb82bd4a1522bb 100644
+--- a/src/app/(admin)/admin/clinicas/invites-table.tsx
++++ b/src/app/(admin)/admin/clinicas/invites-table.tsx
+@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
+ import { useState } from 'react';
+
+ import { Badge } from '@/components/ui/badge';
++import { EmptyState } from '@/components/ui/empty-state';
+ import {
+   Table,
+   TableBody,
+@@ -63,9 +64,15 @@ export function InvitesTable({
+         </span>
+       </TableToolbar>
+       {invites.length === 0 ? (
+-        <p className="px-5 py-4 text-sm text-fg-subtle">
+-          Nenhum convite. Use <b>Nova Clínica</b> para gerar um link de onboarding.
+-        </p>
++        <EmptyState
++          variant="compact"
++          title="Nenhum convite."
++          description={
++            <>
++              Use <b>Nova Clínica</b> para gerar um link de onboarding.
++            </>
++          }
++        />
+       ) : (
+         <>
+           <TableScroll>
+diff --git a/src/app/(admin)/admin/feedbacks/page.tsx b/src/app/(admin)/admin/feedbacks/page.tsx
+index fa8668b54655e5809c3ef59d6a8dc587f3996f3b..b42c73fc225d68e1872619e497e3f23aa20267ce 100644
+--- a/src/app/(admin)/admin/feedbacks/page.tsx
++++ b/src/app/(admin)/admin/feedbacks/page.tsx
+@@ -178,9 +178,7 @@ export default async function FeedbacksPage({
+               }))}
+             />
+           ) : (
+-            <p className="py-(--sp-6) text-center text-(length:--fs-sm) text-fg-subtle">
+-              Sem dados.
+-            </p>
++            <EmptyState variant="compact" title="Sem dados." />
+           )}
+         </PanelCard>
+         <PanelCard title="Recebidos por mês">
+@@ -193,9 +191,7 @@ export default async function FeedbacksPage({
+               }))}
+             />
+           ) : (
+-            <p className="py-(--sp-6) text-center text-(length:--fs-sm) text-fg-subtle">
+-              Sem dados no período.
+-            </p>
++            <EmptyState variant="compact" title="Sem dados no período." />
+           )}
+         </PanelCard>
+       </div>
+diff --git a/src/app/(admin)/admin/metricas/page.tsx b/src/app/(admin)/admin/metricas/page.tsx
+index b43396211e8517d2646bff0dd8833b3dbb27f874..0aad9ff1bacac6b0e2b8492c69c307d6af94b8c4 100644
+--- a/src/app/(admin)/admin/metricas/page.tsx
++++ b/src/app/(admin)/admin/metricas/page.tsx
+@@ -1,4 +1,5 @@
+ import type { Metadata } from 'next';
++import { EmptyState } from '@/components/ui/empty-state';
+ import { PageHeader } from '@/components/ui/page-header';
+ import { PanelCard } from '@/components/ui/panel-card';
+ import {
+@@ -73,18 +74,14 @@ export default async function MetricasPage() {
+           {userBars.some((b) => b.value > 0) ? (
+             <Bars data={userBars} />
+           ) : (
+-            <p className="py-(--sp-6) text-center text-(length:--fs-sm) text-fg-subtle">
+-              Sem atividade no período.
+-            </p>
++            <EmptyState variant="compact" title="Sem atividade no período." />
+           )}
+         </PanelCard>
+         <PanelCard title="Custo Gemini diário · 14 dias">
+           {costBars.some((b) => b.value > 0) ? (
+             <Bars data={costBars} />
+           ) : (
+-            <p className="py-(--sp-6) text-center text-(length:--fs-sm) text-fg-subtle">
+-              Sem custo no período.
+-            </p>
++            <EmptyState variant="compact" title="Sem custo no período." />
+           )}
+         </PanelCard>
+       </div>
+@@ -96,7 +93,7 @@ export default async function MetricasPage() {
+           <span className="text-(length:--fs-xs) text-fg-subtle">por custo · 30 dias</span>
+         </TableToolbar>
+         {top.length === 0 ? (
+-          <p className="px-5 py-4 text-sm text-fg-subtle">Sem dados de consumo no período.</p>
++          <EmptyState variant="compact" title="Sem dados de consumo no período." />
+         ) : (
+           <TableScroll>
+             <Table className="min-w-160">
+diff --git a/src/app/(app)/(shell)/_painel/app-shell.css b/src/app/(app)/(shell)/_painel/app-shell.css
+index 51268cac14fdfb17d7319b5ac645560f1b1a05ef..ae6a29c7309ccddf1cc630684f107322a9e9f1a5 100644
+--- a/src/app/(app)/(shell)/_painel/app-shell.css
++++ b/src/app/(app)/(shell)/_painel/app-shell.css
+@@ -1,3 +1,68 @@
++/* A busca permanece acessível quando a lista de destinos precisa rolar. */
++[data-qoro-shell='tenant'] .qoro-rail-search {
++  position: relative;
++  flex: none;
++}
++
++[data-qoro-shell='tenant'] .qoro-rail-search input {
++  min-width: 0;
++  min-height: max(var(--hit-target), var(--sp-10));
++  border-radius: var(--rail-pill-radius);
++  background: var(--rail-hover);
++  padding-right: var(--sp-1);
++}
++
++[data-qoro-shell='tenant'] .qoro-rail-search svg {
++  left: calc((var(--rail-w) - 1rem) / 2);
++}
++
++[data-qoro-shell='tenant'] .qoro-rail-search input::placeholder {
++  opacity: var(--rail-label-opacity);
++  color: var(--nav-link-fg);
++}
++
++[data-qoro-shell='tenant'] .qoro-rail-search input:focus {
++  background: var(--field-bg-focus);
++  outline: 2px solid var(--field-border-focus);
++  outline-offset: -2px;
++}
++
++[data-qoro-shell='tenant'] .qoro-rail-search kbd {
++  position: absolute;
++  right: var(--sp-2);
++  top: 50%;
++  transform: translateY(-50%);
++  padding: 0 var(--sp-1);
++  border-radius: var(--sp-1);
++  background: var(--card);
++  color: var(--nav-link-fg);
++  font: inherit;
++  font-size: var(--fs-xs);
++  pointer-events: none;
++}
++
++[data-qoro-shell='tenant'] .qoro-rail-search:focus-within kbd {
++  display: none;
++}
++
++[data-qoro-shell='tenant'] .qoro-rail-empty {
++  display: block;
++  margin: var(--sp-3) var(--sp-2);
++  color: var(--nav-link-fg);
++  font-size: var(--fs-body-sm);
++  text-wrap: pretty;
++}
++
++@media (max-width: 720px) {
++  [data-qoro-shell='tenant'][data-nav-open='false'] .qoro-rail-search,
++  [data-qoro-shell='tenant'] .qoro-rail-search kbd {
++    display: none;
++  }
++  [data-qoro-shell='tenant'] .qoro-rail-search input {
++    font-size: 1rem;
++  }
++}
++
+ @layer components {
+   /* =====================================================================
+    ClinicaOS — Painel (app shell). Built strictly on DS tokens.
+diff --git a/src/app/(app)/(shell)/_painel/financial-copy.ts b/src/app/(app)/(shell)/_painel/financial-copy.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c5358486dd829de433eed94ec55ec13b8034ca5f
+--- /dev/null
++++ b/src/app/(app)/(shell)/_painel/financial-copy.ts
+@@ -0,0 +1,14 @@
++/** O carregamento usa os mesmos textos para reservar as quebras de linha da tela pronta. */
++export function cashDescription(atualizadoEm: string) {
++  return `Recebimentos e pagamentos do dia · atualizado às ${atualizadoEm}`;
++}
++
++export function balanceHint(dia: string) {
++  return `Recebido menos pago, até ${dia}`;
++}
++
++export const TIPOS_LANCAMENTO = [
++  { label: 'Todos os tipos', tipo: undefined },
++  { label: 'A receber', tipo: 'receber' },
++  { label: 'A pagar', tipo: 'pagar' },
++] as const;
+diff --git a/src/app/(app)/(shell)/agenda/agenda-calendar-loading.tsx b/src/app/(app)/(shell)/agenda/agenda-calendar-loading.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..230b904a41859255aa6c7d7532b7e3e0d8ad62df
+--- /dev/null
++++ b/src/app/(app)/(shell)/agenda/agenda-calendar-loading.tsx
+@@ -0,0 +1,46 @@
++'use client';
++
++import { useSearchParams } from 'next/navigation';
++
++import { Card } from '@/components/ui/card';
++import { Skeleton, SkeletonLine, SkeletonTable } from '@/components/ui/skeleton';
++
++// Só o desenho depende da URL. Datas, fuso e atendimentos continuam no servidor.
++export function AgendaCalendarLoading() {
++  // A página usa dia quando a URL traz mais de uma visão, mesmo que sejam iguais.
++  const views = useSearchParams().getAll('view');
++  const view = views.length === 1 ? views[0] : 'day';
++  if (view === 'month') {
++    return (
++      <Card data-view="month" className="grid grid-cols-7 overflow-hidden p-0">
++        {Array.from({ length: 7 }, (_, i) => (
++          <div key={i} className="border-b border-border px-2 py-2 text-(length:--fs-xs)">
++            <SkeletonLine className="mx-auto w-6" />
++          </div>
++        ))}
++        {Array.from({ length: 6 * 7 }, (_, i) => (
++          <div key={i} className="min-h-24 border-r border-b border-border p-1.5">
++            <Skeleton className="size-6 rounded-full" />
++          </div>
++        ))}
++      </Card>
++    );
++  }
++  if (view === 'week') {
++    return (
++      <div data-view="week" className="grid gap-2 md:grid-cols-7">
++        {Array.from({ length: 7 }, (_, i) => (
++          <Card key={i} className="flex flex-col gap-2 p-2.5">
++            <Skeleton className="h-6 w-full" />
++            <SkeletonLine className="w-2/3 text-(length:--fs-2xs)" />
++          </Card>
++        ))}
++      </div>
++    );
++  }
++  return (
++    <div data-view="day">
++      <SkeletonTable rows={5} />
++    </div>
++  );
++}
+diff --git a/src/app/(app)/(shell)/agenda/agenda-calendar.tsx b/src/app/(app)/(shell)/agenda/agenda-calendar.tsx
+index b19b5966d876280928c1b5d6e384c31b86717717..e912d7b032bccebc6a13ce67b7e259da21580f84 100644
+--- a/src/app/(app)/(shell)/agenda/agenda-calendar.tsx
++++ b/src/app/(app)/(shell)/agenda/agenda-calendar.tsx
+@@ -25,6 +25,7 @@ import {
+ } from '@/components/ui/table';
+ import { cn } from '@/lib/ui/cn';
+
++import { STATUS_AGENDA, VISOES_AGENDA } from './agenda-layout';
+ import styles from './agenda.module.css';
+
+ import type { RecurrenceSeriesSummary } from '@/contexts/scheduling/queries';
+@@ -529,11 +530,7 @@ export function AgendaControls({ data }: { data: AgendaData }) {
+       <LinkSegmented
+         landmark
+         label="Visualização da agenda"
+-        items={[
+-          { label: 'Mês', value: 'month' as const },
+-          { label: 'Semana', value: 'week' as const },
+-          { label: 'Dia', value: 'day' as const },
+-        ].map((option) => ({
++        items={VISOES_AGENDA.map((option) => ({
+           label: option.label,
+           href: href(option.value, ymd),
+           active: view === option.value,
+@@ -547,21 +544,9 @@ export function AgendaControls({ data }: { data: AgendaData }) {
+ export function AgendaSummary({ data }: { data: AgendaData }) {
+   const count = (status: AppointmentStatusDTO) =>
+     data.appointments.filter((item) => item.status === status).length;
+-  const items = [
+-    { label: 'Finalizadas', status: 'atendido' as const, dot: styles.dotDone },
+-    {
+-      label: 'Aguardando',
+-      status: 'chegou' as const,
+-      dot: styles.dotWaiting,
+-      tone: 'warning' as const,
+-    },
+-    { label: 'Em atendimento', status: 'em_atendimento' as const, dot: styles.dotNow },
+-    { label: 'Faltas', status: 'faltou' as const, dot: styles.dotMissed },
+-    { label: 'Canceladas', status: 'cancelado' as const, dot: styles.dotCancelled },
+-  ];
+   return (
+     <MetricStrip variant="joined" aria-label="Resumo dos atendimentos" className={styles.summary}>
+-      {items.map((item) => (
++      {STATUS_AGENDA.map((item) => (
+         <StatCard
+           key={item.status}
+           label={item.label}
+diff --git a/src/app/(app)/(shell)/agenda/agenda-layout.ts b/src/app/(app)/(shell)/agenda/agenda-layout.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..428e9907dc5cb28a0c2ae43369f0b32b04ea5d5e
+--- /dev/null
++++ b/src/app/(app)/(shell)/agenda/agenda-layout.ts
+@@ -0,0 +1,48 @@
++import styles from './agenda.module.css';
++
++export const VISOES_AGENDA = [
++  { label: 'Mês', value: 'month' as const },
++  { label: 'Semana', value: 'week' as const },
++  { label: 'Dia', value: 'day' as const },
++];
++
++export const STATUS_AGENDA = [
++  { label: 'Finalizadas', status: 'atendido' as const, dot: styles.dotDone },
++  {
++    label: 'Aguardando',
++    status: 'chegou' as const,
++    dot: styles.dotWaiting,
++    tone: 'warning' as const,
++  },
++  { label: 'Em atendimento', status: 'em_atendimento' as const, dot: styles.dotNow },
++  { label: 'Faltas', status: 'faltou' as const, dot: styles.dotMissed },
++  { label: 'Canceladas', status: 'cancelado' as const, dot: styles.dotCancelled },
++];
++
++export const AUSENCIAS = {
++  title: 'Ausências médicas',
++  description: 'Registre um período e reorganize os atendimentos afetados de forma auditável.',
++  fields: {
++    doctor: 'Profissional ausente',
++    strategy: 'Estratégia',
++    start: 'Início no fuso da clínica',
++    end: 'Fim no fuso da clínica',
++  },
++  submit: 'Registrar e reorganizar agenda',
++  submitClass:
++    'h-auto min-h-[max(2.5rem,var(--hit-target))] max-w-full self-start whitespace-normal',
++  grid: 'grid grid-cols-1 gap-5 xl:grid-cols-[minmax(18rem,0.75fr)_minmax(0,1.25fr)]',
++};
++
++export const LISTA = {
++  title: 'Lista de espera',
++  description:
++    'Cadastre interessados; quando um horário compatível é cancelado, o primeiro candidato elegível recebe uma oferta.',
++};
++
++export const IMPORTACAO = {
++  title: 'Importar histórico da agenda',
++  description:
++    'Fluxo auditado para dados legados. Nenhum item altera a origem dos agendamentos comuns.',
++  grid: 'grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]',
++};
+diff --git a/src/app/(app)/(shell)/agenda/agenda.module.css b/src/app/(app)/(shell)/agenda/agenda.module.css
+index d6b3cfee213bf6a4e582acb2b911f64afef2de08..9b407a63d8fd9b16a1ecd89eb36b579cee18ce63 100644
+--- a/src/app/(app)/(shell)/agenda/agenda.module.css
++++ b/src/app/(app)/(shell)/agenda/agenda.module.css
+@@ -1,3 +1,49 @@
++/* As ações da primeira linha não devem roubar a largura da data na segunda.
++   Em telas menores a grade vira flex no próprio shell. */
++.header {
++  container-type: inline-size;
++}
++
++.header[data-slot='page-header'] [data-slot='page-header-actions'] {
++  grid-column: 2 / -1;
++}
++
++.header [data-slot='page-header-copy'] {
++  container-type: inline-size;
++}
++
++/* A navegação e os segmentos juntos ocupam cerca de 21rem. Se não sobrar
++   espaço para o texto, os controles descem, inclusive com a barra fixada. */
++@container (inline-size < 38rem) {
++  .header[data-slot='page-header'] [data-slot='page-header-copy'] {
++    grid-column: 1 / -1;
++  }
++
++  .header[data-slot='page-header'] [data-slot='page-header-controls'] {
++    grid-row: 3;
++    grid-column: 1 / -1;
++    justify-self: start;
++    padding-top: 12px;
++  }
++}
++
++/* Uma data por extenso pode ocupar duas linhas onde a semana cabe em uma. */
++@container (inline-size < 25rem) {
++  .header [data-slot='page-header-headline'] {
++    min-block-size: 2lh;
++  }
++}
++
++@media (max-width: 720px) {
++  .header [data-slot='page-header-actions'] {
++    flex-basis: calc(var(--hit-target) + 12rem);
++    justify-content: flex-end;
++  }
++  .header [data-slot='page-header-actions'] > div {
++    min-block-size: max(var(--control-h), var(--hit-target));
++  }
++}
++
+ /* Faixa de indicadores do período, com o ponto do status no rótulo. */
+ .summary {
+   --kc-min: 150px;
+diff --git a/src/app/(app)/(shell)/agenda/ausencias/doctor-absence-form.tsx b/src/app/(app)/(shell)/agenda/ausencias/doctor-absence-form.tsx
+index 01d62b1cd0ba74b2ff015ae444b499211828d31e..30404b65e353fb6ea35cbd21ea6be21e153f6f04 100644
+--- a/src/app/(app)/(shell)/agenda/ausencias/doctor-absence-form.tsx
++++ b/src/app/(app)/(shell)/agenda/ausencias/doctor-absence-form.tsx
+@@ -12,8 +12,18 @@ import { useActionFeedback } from '@/components/ui/use-action-feedback';
+ import { uuidv4 } from '@/lib/ui/uuid';
+
+ import { criarAusenciaMedicaAction, type AgendaOperationState } from '../actions';
++import { AUSENCIAS } from '../agenda-layout';
+ import type { DoctorOption } from '../data';
+
++export function AbsenceNotice() {
++  return (
++    <Alert variant="warning" title="A agenda será reorganizada imediatamente">
++      Atendimentos agendados ou confirmados dentro do período serão transferidos ou cancelados em
++      uma única operação. Revise o período e a estratégia antes de confirmar.
++    </Alert>
++  );
++}
++
+ export function DoctorAbsenceForm({ doctors }: { doctors: DoctorOption[] }) {
+   const [strategy, setStrategy] = useState<'cancel' | 'transfer'>('transfer');
+   const [doctorId, setDoctorId] = useState('');
+@@ -43,12 +53,9 @@ export function DoctorAbsenceForm({ doctors }: { doctors: DoctorOption[] }) {
+   return (
+     <form ref={formRef} action={action} className="flex flex-col gap-4">
+       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
+-      <Alert variant="warning" title="A agenda será reorganizada imediatamente">
+-        Atendimentos agendados ou confirmados dentro do período serão transferidos ou cancelados em
+-        uma única operação. Revise o período e a estratégia antes de confirmar.
+-      </Alert>
+-      <div className="grid gap-4 md:grid-cols-2">
+-        <Field label="Profissional ausente" htmlFor="absence-doctor" required>
++      <AbsenceNotice />
++      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
++        <Field label={AUSENCIAS.fields.doctor} htmlFor="absence-doctor" required>
+           <Select
+             id="absence-doctor"
+             name="doctorId"
+@@ -65,7 +72,7 @@ export function DoctorAbsenceForm({ doctors }: { doctors: DoctorOption[] }) {
+             ))}
+           </Select>
+         </Field>
+-        <Field label="Estratégia" htmlFor="absence-strategy" required>
++        <Field label={AUSENCIAS.fields.strategy} htmlFor="absence-strategy" required>
+           <Select
+             id="absence-strategy"
+             name="strategy"
+@@ -77,7 +84,7 @@ export function DoctorAbsenceForm({ doctors }: { doctors: DoctorOption[] }) {
+             <option value="cancel">Cancelar atendimentos</option>
+           </Select>
+         </Field>
+-        <Field label="Início no fuso da clínica" htmlFor="absence-start" required>
++        <Field label={AUSENCIAS.fields.start} htmlFor="absence-start" required>
+           <Input
+             id="absence-start"
+             type="datetime-local"
+@@ -86,7 +93,7 @@ export function DoctorAbsenceForm({ doctors }: { doctors: DoctorOption[] }) {
+             disabled={pending}
+           />
+         </Field>
+-        <Field label="Fim no fuso da clínica" htmlFor="absence-end" required>
++        <Field label={AUSENCIAS.fields.end} htmlFor="absence-end" required>
+           <Input id="absence-end" type="datetime-local" name="endsAt" required disabled={pending} />
+         </Field>
+         {strategy === 'transfer' ? (
+@@ -120,9 +127,9 @@ export function DoctorAbsenceForm({ doctors }: { doctors: DoctorOption[] }) {
+       <Button
+         type="submit"
+         disabled={pending || doctors.length === 0}
+-        className="min-h-10 self-start"
++        className={AUSENCIAS.submitClass}
+       >
+-        {pending ? 'Reorganizando…' : 'Registrar e reorganizar agenda'}
++        {pending ? 'Reorganizando…' : AUSENCIAS.submit}
+       </Button>
+     </form>
+   );
+diff --git a/src/app/(app)/(shell)/agenda/ausencias/loading.tsx b/src/app/(app)/(shell)/agenda/ausencias/loading.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..dccea7f3581bfee960607c576603047f83395294
+--- /dev/null
++++ b/src/app/(app)/(shell)/agenda/ausencias/loading.tsx
+@@ -0,0 +1,54 @@
++import { buttonVariants } from '@/components/ui/button';
++import { Field } from '@/components/ui/field';
++import { PanelCard } from '@/components/ui/panel-card';
++import { Skeleton, SkeletonLine, SkeletonTable } from '@/components/ui/skeleton';
++import { cn } from '@/lib/ui/cn';
++
++import { AUSENCIAS } from '../agenda-layout';
++import { AgendaSubpageLoading, FieldLoading } from '../subpage-loading';
++import { AbsenceNotice } from './doctor-absence-form';
++
++export default function Loading() {
++  return (
++    <AgendaSubpageLoading title={AUSENCIAS.title} description={AUSENCIAS.description}>
++      <div className={AUSENCIAS.grid}>
++        <PanelCard title="Registrar ausência">
++          <div className="flex flex-col gap-4">
++            <Skeleton>
++              <div className="invisible">
++                <AbsenceNotice />
++              </div>
++            </Skeleton>
++            <div className="grid gap-4 md:grid-cols-2">
++              {Object.values(AUSENCIAS.fields).map((label) => (
++                <Field key={label} label={label} required>
++                  <Skeleton className="h-(--control-h) min-h-(--hit-target)" />
++                </Field>
++              ))}
++              <div className="md:col-span-2">
++                <FieldLoading />
++              </div>
++              <div className="md:col-span-2">
++                <FieldLoading multiline />
++              </div>
++            </div>
++            <Skeleton className="flex max-w-full self-start">
++              <span className={cn(buttonVariants(), AUSENCIAS.submitClass, 'invisible')}>
++                {AUSENCIAS.submit}
++              </span>
++            </Skeleton>
++          </div>
++        </PanelCard>
++        <div className="min-w-0">
++          <SkeletonLine className="mb-2 w-44 text-sm" />
++          <div className="mb-4 flex flex-wrap gap-2">
++            <Skeleton className="h-(--control-h) min-w-44 flex-1" />
++            <Skeleton className="h-(--control-h) min-w-40 flex-1" />
++            <Skeleton className="h-(--hit-target) w-16" />
++          </div>
++          <SkeletonTable rows={3} />
++        </div>
++      </div>
++    </AgendaSubpageLoading>
++  );
++}
+diff --git a/src/app/(app)/(shell)/agenda/ausencias/page.tsx b/src/app/(app)/(shell)/agenda/ausencias/page.tsx
+index 5798c54c3aa03d894d2dbef6f62cf87809eeb71c..c4ae6ad7252c7aff827d50e5dce0b455e9d5adae 100644
+--- a/src/app/(app)/(shell)/agenda/ausencias/page.tsx
++++ b/src/app/(app)/(shell)/agenda/ausencias/page.tsx
+@@ -34,6 +34,7 @@ import {
+   parseDoctorAbsencePage,
+   parseDoctorAbsencePeriod,
+ } from './pagination';
++import { AUSENCIAS } from '../agenda-layout';
+
+ export const metadata: Metadata = { title: 'Ausências médicas' };
+
+@@ -76,8 +77,8 @@ export default async function DoctorAbsencesPage({ searchParams }: { searchParam
+               { label: 'Agenda', href: '/agenda' },
+               { label: 'Ausências médicas' },
+             ]}
+-            title="Ausências médicas"
+-            description="Registre um período e reorganize os atendimentos afetados de forma auditável."
++            title={AUSENCIAS.title}
++            description={AUSENCIAS.description}
+           />
+           <EmptyState
+             title="Nenhum profissional disponível"
+@@ -137,15 +138,15 @@ export default async function DoctorAbsencesPage({ searchParams }: { searchParam
+           { label: 'Agenda', href: '/agenda' },
+           { label: 'Ausências médicas' },
+         ]}
+-        title="Ausências médicas"
+-        description="Registre um período e reorganize os atendimentos afetados de forma auditável."
++        title={AUSENCIAS.title}
++        description={AUSENCIAS.description}
+         actions={
+           <Link href="/agenda" className={buttonVariants({ variant: 'secondary', size: 'sm' })}>
+             Voltar à agenda
+           </Link>
+         }
+       />
+-      <div className="grid gap-5 xl:grid-cols-[minmax(18rem,0.75fr)_minmax(0,1.25fr)]">
++      <div className={AUSENCIAS.grid}>
+         <PanelCard title="Registrar ausência">
+           <DoctorAbsenceForm doctors={doctors} />
+         </PanelCard>
+diff --git a/src/app/(app)/(shell)/agenda/importar/history-importer.tsx b/src/app/(app)/(shell)/agenda/importar/history-importer.tsx
+index 4455f9c391206617212882cbd8c21022ecbf12b3..5d46fbfe6f88f7adc51a8558053f35463d4ce899 100644
+--- a/src/app/(app)/(shell)/agenda/importar/history-importer.tsx
++++ b/src/app/(app)/(shell)/agenda/importar/history-importer.tsx
+@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
+ import { Textarea } from '@/components/ui/textarea';
+ import { uuidv4 } from '@/lib/ui/uuid';
+
++import { ImportHelp } from './import-help';
+ import { importAppointmentHistoryForm, type ImportHistoryState } from './actions';
+
+ const INITIAL: ImportHistoryState = { error: null, message: null };
+@@ -90,14 +91,7 @@ export function HistoryImporter() {
+             }}
+           />
+         </label>
+-        <p className="text-sm text-muted-foreground md:col-span-2" data-help="historical-convenio">
+-          Atendimento antigo de convênio: inclua{' '}
+-          <code>&quot;billingMode&quot;: &quot;convenio&quot;</code>, o registro ANS da operadora em{' '}
+-          <code>&quot;insurerAnsRegistry&quot;</code> (6 dígitos, operadora já cadastrada em
+-          Convênios) e, se quiser, o código do plano na operadora em{' '}
+-          <code>&quot;planCode&quot;</code>. Ele fica só como histórico: não gera guia, cobrança nem
+-          recebível.
+-        </p>
++        <ImportHelp />
+       </div>
+
+       {payload ? (
+diff --git a/src/app/(app)/(shell)/agenda/importar/import-help.tsx b/src/app/(app)/(shell)/agenda/importar/import-help.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..82310a39e6868dc0e1ab599f7890e365e510612e
+--- /dev/null
++++ b/src/app/(app)/(shell)/agenda/importar/import-help.tsx
+@@ -0,0 +1,28 @@
++import type { ReactNode } from 'react';
++import { Alert } from '@/components/ui/alert';
++
++export function ImportHelp() {
++  return (
++    <p className="text-sm text-muted-foreground md:col-span-2" data-help="historical-convenio">
++      Atendimento antigo de convênio: inclua{' '}
++      <code>&quot;billingMode&quot;: &quot;convenio&quot;</code>, o registro ANS da operadora em{' '}
++      <code>&quot;insurerAnsRegistry&quot;</code> (6 dígitos, operadora já cadastrada em Convênios)
++      e, se quiser, o código do plano na operadora em <code>&quot;planCode&quot;</code>. Ele fica só
++      como histórico: não gera guia, cobrança nem recebível.
++    </p>
++  );
++}
++
++export function ImportFormat({ children }: { children: ReactNode }) {
++  return (
++    <Alert title="Formato do arquivo">
++      <p className="text-pretty">
++        Envie uma lista JSON com doctorId, patientId, procedureId, scheduledAt e historicalStatus. O
++        estado deve ser atendido, cancelado ou faltou; datas futuras são rejeitadas.
++      </p>
++      <pre className="mt-3 overflow-x-auto rounded-(--r-sm) bg-surface-inset p-3 text-xs">
++        {children}
++      </pre>
++    </Alert>
++  );
++}
+diff --git a/src/app/(app)/(shell)/agenda/importar/loading.tsx b/src/app/(app)/(shell)/agenda/importar/loading.tsx
+index 7223c5337649d44972df85dd602b06de5d3d42e0..53478156604a0d50fdc888a7110f738afbbd49dd 100644
+--- a/src/app/(app)/(shell)/agenda/importar/loading.tsx
++++ b/src/app/(app)/(shell)/agenda/importar/loading.tsx
+@@ -1,5 +1,47 @@
+-import { PageSkeleton } from '@/components/ui/page-skeleton';
++import { Card } from '@/components/ui/card';
++import { Skeleton, SkeletonLine } from '@/components/ui/skeleton';
++
++import { IMPORTACAO } from '../agenda-layout';
++import { AgendaSubpageLoading } from '../subpage-loading';
++import { ImportFormat, ImportHelp } from './import-help';
+
+ export default function Loading() {
+-  return <PageSkeleton variant="detail" />;
++  return (
++    <AgendaSubpageLoading title={IMPORTACAO.title} description={IMPORTACAO.description} importing>
++      <div className={IMPORTACAO.grid}>
++        <Card className="grid content-start gap-5 p-(--card-pad)">
++          <div className="grid gap-4 md:grid-cols-2">
++            {['fonte', 'justificativa', 'arquivo'].map((field) => (
++              <div
++                key={field}
++                className={field === 'fonte' ? 'grid gap-1.5' : 'grid gap-1.5 md:col-span-2'}
++              >
++                <SkeletonLine className="w-28 text-sm" />
++                <Skeleton
++                  className={
++                    field === 'justificativa' ? 'h-20' : 'h-(--control-h) min-h-(--hit-target)'
++                  }
++                />
++              </div>
++            ))}
++            <Skeleton className="md:col-span-2">
++              <div className="invisible">
++                <ImportHelp />
++              </div>
++            </Skeleton>
++          </div>
++          <Skeleton className="h-(--control-h) w-40 min-h-(--hit-target)" />
++        </Card>
++        <Skeleton className="min-w-0">
++          <div className="invisible">
++            <ImportFormat>
++              {/* O exemplo tem oito linhas e a linha de scheduledAt ocupa 45 colunas.
++                  A barra de rolagem horizontal também toma altura nas telas estreitas. */}
++              <span className="block h-[8lh] w-[45ch]" />
++            </ImportFormat>
++          </div>
++        </Skeleton>
++      </div>
++    </AgendaSubpageLoading>
++  );
+ }
+diff --git a/src/app/(app)/(shell)/agenda/importar/page.tsx b/src/app/(app)/(shell)/agenda/importar/page.tsx
+index aee563c2c1a08d4a3b0c7a8704fc6519dd6c823d..90362e4eda0bb2e87d4af84f36fa47cbf8feacfd 100644
+--- a/src/app/(app)/(shell)/agenda/importar/page.tsx
++++ b/src/app/(app)/(shell)/agenda/importar/page.tsx
+@@ -6,7 +6,9 @@ import { PERMISSIONS } from '@/lib/auth/permissions';
+ import { requirePageUser } from '@/lib/auth/page-guard';
+ import { AuthError, requireFreshPermission } from '@/lib/auth/tenant-context';
+
++import { ImportFormat } from './import-help';
+ import { HistoryImporter } from './history-importer';
++import { IMPORTACAO } from '../agenda-layout';
+
+ export const metadata: Metadata = { title: 'Importar histórico da agenda' };
+
+@@ -37,23 +39,14 @@ export default async function ImportAppointmentHistoryPage() {
+     <>
+       <PageHeader
+         crumbs={[{ label: 'Agenda', href: '/agenda' }, { label: 'Importar histórico' }]}
+-        title="Importar histórico da agenda"
+-        description="Fluxo auditado para dados legados. Nenhum item altera a origem dos agendamentos comuns."
++        title={IMPORTACAO.title}
++        description={IMPORTACAO.description}
+       />
+-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
++      <div className={IMPORTACAO.grid}>
+         <Card className="p-(--card-pad)">
+           <HistoryImporter />
+         </Card>
+-        <Alert title="Formato do arquivo">
+-          <p className="text-pretty">
+-            Envie uma lista JSON com doctorId, patientId, procedureId, scheduledAt e
+-            historicalStatus. O estado deve ser atendido, cancelado ou faltou; datas futuras são
+-            rejeitadas.
+-          </p>
+-          <pre className="mt-3 overflow-x-auto rounded-(--r-sm) bg-surface-inset p-3 text-xs">
+-            {`[{\n  "doctorId": "uuid",\n  "patientId": "uuid",\n  "procedureId": "uuid",\n  "scheduledAt": "2025-07-24T10:00:00-03:00",\n  "historicalStatus": "atendido",\n  "externalReference": "LEG-001"\n}]`}
+-          </pre>
+-        </Alert>
++        <ImportFormat>{`[{\n  "doctorId": "uuid",\n  "patientId": "uuid",\n  "procedureId": "uuid",\n  "scheduledAt": "2025-07-24T10:00:00-03:00",\n  "historicalStatus": "atendido",\n  "externalReference": "LEG-001"\n}]`}</ImportFormat>
+       </div>
+     </>
+   );
+diff --git a/src/app/(app)/(shell)/agenda/lista-espera/loading.tsx b/src/app/(app)/(shell)/agenda/lista-espera/loading.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..d0c278a81c00bfe5c02d1be3ed2e63d3a124f547
+--- /dev/null
++++ b/src/app/(app)/(shell)/agenda/lista-espera/loading.tsx
+@@ -0,0 +1,28 @@
++import { Skeleton, SkeletonTable } from '@/components/ui/skeleton';
++
++import { LISTA } from '../agenda-layout';
++import { AgendaSubpageLoading, FieldLoading } from '../subpage-loading';
++
++export default function Loading() {
++  return (
++    <AgendaSubpageLoading {...LISTA}>
++      <div className="stack">
++        <div className="cardblock wrap-pad grid gap-3 lg:grid-cols-3">
++          {Array.from({ length: 6 }, (_, i) => (
++            <FieldLoading key={i} />
++          ))}
++          <div className="lg:col-span-2">
++            <FieldLoading multiline />
++          </div>
++          <Skeleton className="h-(--control-h) w-36 min-h-(--hit-target) self-end" />
++        </div>
++        <Skeleton className="flex min-h-(--hit-target) w-fit items-center gap-2 text-sm">
++          {/* Mesmo espaço da caixa de seleção nativa no navegador do painel. */}
++          <span className="invisible size-[13px]" />
++          <span className="invisible">Mostrar encerrados</span>
++        </Skeleton>
++        <SkeletonTable rows={4} />
++      </div>
++    </AgendaSubpageLoading>
++  );
++}
+diff --git a/src/app/(app)/(shell)/agenda/lista-espera/page.tsx b/src/app/(app)/(shell)/agenda/lista-espera/page.tsx
+index b1e9a56a85e4cee01f7869b4b53b4349319c9a49..8cf40b28abdd80a03d0d5a15635cafb5630c66af 100644
+--- a/src/app/(app)/(shell)/agenda/lista-espera/page.tsx
++++ b/src/app/(app)/(shell)/agenda/lista-espera/page.tsx
+@@ -13,6 +13,7 @@ import { requireClinicId } from '@/lib/auth/tenant-context';
+
+ import { getAgendaData } from '../data';
+ import { WaitlistManager } from './waitlist-manager';
++import { LISTA } from '../agenda-layout';
+
+ export const metadata: Metadata = { title: 'Lista de espera' };
+
+@@ -31,7 +32,7 @@ export default async function ListaEsperaPage() {
+   ) {
+     return (
+       <>
+-        <PageHeader title="Lista de espera" />
++        <PageHeader title={LISTA.title} />
+         <Alert variant="warning" title="Sem acesso">
+           Seu perfil não tem permissão para editar a agenda.
+         </Alert>
+@@ -55,8 +56,8 @@ export default async function ListaEsperaPage() {
+           { label: 'Agenda', href: '/agenda' },
+           { label: 'Lista de espera' },
+         ]}
+-        title="Lista de espera"
+-        description="Cadastre interessados; quando um horário compatível é cancelado, o primeiro candidato elegível recebe uma oferta."
++        title={LISTA.title}
++        description={LISTA.description}
+         actions={
+           <Link href="/agenda" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+             Voltar à agenda
+diff --git a/src/app/(app)/(shell)/agenda/loading.test.tsx b/src/app/(app)/(shell)/agenda/loading.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..1c9f6ea2b11590d59720a37858382076662de712
+--- /dev/null
++++ b/src/app/(app)/(shell)/agenda/loading.test.tsx
+@@ -0,0 +1,40 @@
++// @vitest-environment happy-dom
++import { cleanup, render, screen } from '@testing-library/react';
++import { afterEach, describe, expect, it, vi } from 'vitest';
++
++import Ausencias from './ausencias/loading';
++import Importar from './importar/loading';
++import Lista from './lista-espera/loading';
++
++vi.mock('./actions', () => ({ criarAusenciaMedicaAction: vi.fn() }));
++afterEach(cleanup);
++
++describe('P-35: as rotas filhas não herdam a faixa do calendário', () => {
++  it.each([
++    {
++      title: 'Ausências médicas',
++      Loading: Ausencias,
++      layout: 'xl:grid-cols-[minmax(18rem,0.75fr)_minmax(0,1.25fr)]',
++      columns: 2,
++    },
++    { title: 'Lista de espera', Loading: Lista, layout: 'lg:grid-cols-3', columns: 8 },
++    {
++      title: 'Importar histórico da agenda',
++      Loading: Importar,
++      layout: 'xl:grid-cols-[minmax(0,1fr)_24rem]',
++      columns: 2,
++    },
++  ])('$title mantém a estrutura e anuncia uma vez', ({ title, Loading, layout, columns }) => {
++    const { container } = render(<Loading />);
++    const status = screen.getByRole('status');
++    expect(status.textContent).toContain(title);
++    expect(status.closest('[aria-busy]')).toBeNull();
++    const busy = container.querySelector('[aria-busy="true"]');
++    expect(busy?.querySelector('h1')?.textContent).toBe(title);
++    expect(busy?.querySelector('[data-slot="metric-strip"]')).toBeNull();
++    const grid = busy?.querySelector('.grid[class*="grid-cols-"]:not(span)');
++    expect(grid?.classList.contains(layout)).toBe(true);
++    expect(grid?.children).toHaveLength(columns);
++    expect(container.querySelector('a, button, input, textarea, select, [tabindex]')).toBeNull();
++  });
++});
+diff --git a/src/app/(app)/(shell)/agenda/loading.tsx b/src/app/(app)/(shell)/agenda/loading.tsx
+index 3f130b6628d682f34d7967e3adb2c62da8b1a81f..4dce7c3da4f149d991f259ac78589fe7222b97f2 100644
+--- a/src/app/(app)/(shell)/agenda/loading.tsx
++++ b/src/app/(app)/(shell)/agenda/loading.tsx
+@@ -1,5 +1,70 @@
+-import { PageSkeleton } from '@/components/ui/page-skeleton';
++import { Calendar } from 'lucide-react';
++import { Suspense } from 'react';
++
++import { buttonVariants } from '@/components/ui/button';
++import { LinkSegmentedSkeleton } from '@/components/ui/link-segmented';
++import { MetricStrip } from '@/components/ui/metric-strip';
++import { PageHeader } from '@/components/ui/page-header';
++import { Skeleton, SkeletonLine, SkeletonTable, SkeletonText } from '@/components/ui/skeleton';
++import { StatCard } from '@/components/ui/stat-card';
++
++import { AgendaCalendarLoading } from './agenda-calendar-loading';
++import { STATUS_AGENDA, VISOES_AGENDA } from './agenda-layout';
++import styles from './agenda.module.css';
+
+ export default function Loading() {
+-  return <PageSkeleton variant="table" />;
++  return (
++    <>
++      <span role="status" className="sr-only">
++        Carregando a agenda
++      </span>
++      <div aria-busy="true" className="flex min-w-0 flex-col">
++        <PageHeader
++          className={styles.header ?? ''}
++          icon={<Calendar aria-hidden="true" />}
++          title="Agenda"
++          headline={<SkeletonLine className="w-64" />}
++          description={<SkeletonLine className="w-44" />}
++          actions={
++            <>
++              <Skeleton className="hidden h-(--control-h) w-36 lg:block" />
++              <Skeleton className="size-(--hit-target)" />
++              <Skeleton className="h-(--control-h) w-44 min-h-(--hit-target)" />
++            </>
++          }
++          controls={
++            <>
++              <div aria-hidden="true" className="flex items-center gap-2">
++                <Skeleton className="size-(--hit-target)" />
++                <Skeleton className="flex">
++                  <span
++                    className={buttonVariants({ variant: 'secondary', className: 'invisible' })}
++                  >
++                    Hoje
++                  </span>
++                </Skeleton>
++                <Skeleton className="size-(--hit-target)" />
++              </div>
++              <LinkSegmentedSkeleton items={VISOES_AGENDA} />
++            </>
++          }
++        />
++        <MetricStrip variant="joined" aria-hidden="true" className={styles.summary ?? ''}>
++          {STATUS_AGENDA.map(({ label, status }) => (
++            <StatCard
++              key={status}
++              label={label}
++              icon={<SkeletonText className={styles.dot} />}
++              value={<SkeletonLine className="w-2/5" sample="0" />}
++            />
++          ))}
++        </MetricStrip>
++        <div className="qoro-page-content mt-4" aria-hidden="true">
++          <Suspense fallback={<SkeletonTable rows={5} />}>
++            <AgendaCalendarLoading />
++          </Suspense>
++        </div>
++      </div>
++    </>
++  );
+ }
+diff --git a/src/app/(app)/(shell)/agenda/page.test.tsx b/src/app/(app)/(shell)/agenda/page.test.tsx
+index d4fc00f2460e1cffaaed2f9041e5764a5d31c590..ccb5cbd378de4a54f95a9a3c7668034e0610b738 100644
+--- a/src/app/(app)/(shell)/agenda/page.test.tsx
++++ b/src/app/(app)/(shell)/agenda/page.test.tsx
+@@ -10,7 +10,9 @@ const { getAgendaData, navigation } = vi.hoisted(() => ({
+ }));
+
+ vi.mock('next/link', () => ({
+-  default: (props: ComponentProps<'a'>) => <a {...props} />,
++  default: ({ prefetch: _prefetch, ...props }: ComponentProps<'a'> & { prefetch?: boolean }) => (
++    <a {...props} />
++  ),
+ }));
+ vi.mock('next/navigation', () => ({
+   usePathname: () => navigation.pathname,
+@@ -24,6 +26,7 @@ vi.mock('../convenios/_lib/agenda-insurance-strip', () => ({
+   AgendaInsuranceStrip: () => <div data-testid="agenda-insurance-strip" />,
+ }));
+
++import Loading from './loading';
+ import AgendaPage from './page';
+
+ const agendaData = {
+@@ -69,6 +72,60 @@ describe('AgendaPage', () => {
+     getAgendaData.mockResolvedValue(agendaData);
+   });
+
++  it.each(['day', 'week', 'month'])(
++    'P-35: reserva a visão %s e os cinco desfechos',
++    async (view) => {
++      navigation.search = 'view=' + view;
++      getAgendaData.mockResolvedValue({ ...agendaData, view });
++      const carga = render(<Loading />).container;
++      expect(getAgendaData).not.toHaveBeenCalled();
++      const pronto = render(
++        await AgendaPage({ searchParams: Promise.resolve({ view }) }),
++      ).container;
++      expect(carga.querySelector('[role="status"]')?.closest('[aria-busy]')).toBeNull();
++      expect(carga.querySelector('a, button, input, select, textarea, [tabindex]')).toBeNull();
++      const calendar = carga.querySelector('[data-view]');
++      expect(calendar?.getAttribute('data-view')).toBe(view);
++      if (view === 'month') expect(calendar?.children).toHaveLength(7 + 6 * 7);
++      if (view === 'week') expect(calendar?.children).toHaveLength(7);
++      for (const slot of ['page-header', 'page-header-controls', 'metric-strip']) {
++        const selector = '[data-slot="' + slot + '"]';
++        expect(carga.querySelector(selector)?.className).toBe(
++          pronto.querySelector(selector)?.className,
++        );
++      }
++      const cells = '[data-slot="metric-strip"][data-variant="joined"] > [data-slot="stat-card"]';
++      expect(carga.querySelectorAll(cells)).toHaveLength(5);
++      expect(carga.querySelectorAll(cells + ' [data-slot="stat-hint"]')).toHaveLength(0);
++      for (const page of [carga, pronto]) {
++        expect(
++          [...page.querySelectorAll(cells + ' [data-slot="stat-label"]')].map(
++            (el) => el.textContent,
++          ),
++        ).toEqual(['Finalizadas', 'Aguardando', 'Em atendimento', 'Faltas', 'Canceladas']);
++        expect(page.querySelectorAll('[data-slot="link-segmented"] > *')).toHaveLength(3);
++      }
++      expect(carga.querySelectorAll(cells + ' [data-slot="stat-value"] .invisible')).toHaveLength(
++        5,
++      );
++    },
++  );
++
++  it.each([
++    ['view=month&view=day', 'day'],
++    ['view=week&view=week', 'day'],
++    ['view=day&view=week', 'day'],
++    ['view=invalida', 'day'],
++    ['date=2026-08-20', 'day'],
++    ['view=month&date=2026-08-20', 'month'],
++    ['view=week', 'week'],
++  ])('P-35: a carga de ?%s reserva %s', (query, expected) => {
++    navigation.search = query;
++    const { container } = render(<Loading />);
++    expect(container.querySelector('[data-view]')?.getAttribute('data-view')).toBe(expected);
++    expect(getAgendaData).not.toHaveBeenCalled();
++  });
++
+   it('mantém as subrotas no cabeçalho e separa os controles temporais', async () => {
+     render(
+       await AgendaPage({
+diff --git a/src/app/(app)/(shell)/agenda/page.tsx b/src/app/(app)/(shell)/agenda/page.tsx
+index ea550f63370ef6c5758459790457f3157928f092..bd8018d8d4cddc0b74ab29cd488d2b40c6f0ca67 100644
+--- a/src/app/(app)/(shell)/agenda/page.tsx
++++ b/src/app/(app)/(shell)/agenda/page.tsx
+@@ -16,6 +16,7 @@ import {
+   agendaPeriodLabel,
+   AgendaSummary,
+ } from './agenda-calendar';
++import styles from './agenda.module.css';
+ import { AgendaPageActions } from './agenda-page-actions';
+ import { getAgendaData } from './data';
+ import { DeliveryFailureStrip } from './delivery-failure-strip';
+@@ -61,6 +62,7 @@ export default async function AgendaPage({
+   return (
+     <>
+       <PageHeader
++        className={styles.header ?? ''}
+         icon={<Calendar aria-hidden="true" />}
+         title="Agenda"
+         headline={agendaPeriodLabel(data)}
+diff --git a/src/app/(app)/(shell)/agenda/subpage-loading.tsx b/src/app/(app)/(shell)/agenda/subpage-loading.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..923c8c9ad6ac6f1e2b8cff07403f756dc1416177
+--- /dev/null
++++ b/src/app/(app)/(shell)/agenda/subpage-loading.tsx
+@@ -0,0 +1,61 @@
++import type { ReactNode } from 'react';
++
++import { buttonVariants } from '@/components/ui/button';
++import { PageHeader } from '@/components/ui/page-header';
++import { Skeleton, SkeletonLine } from '@/components/ui/skeleton';
++
++export function AgendaSubpageLoading({
++  title,
++  description,
++  children,
++  importing = false,
++}: {
++  title: string;
++  description: string;
++  children: ReactNode;
++  importing?: boolean;
++}) {
++  return (
++    <>
++      <span role="status" className="sr-only">
++        Carregando {title}
++      </span>
++      <div aria-busy="true" aria-hidden="true">
++        <PageHeader
++          title={title}
++          description={<SkeletonLine className="w-96" sample={description} />}
++          crumbs={
++            importing
++              ? [{ label: 'Agenda' }, { label: 'Importar histórico' }]
++              : [{ label: 'Operação' }, { label: 'Agenda' }, { label: title }]
++          }
++          actions={
++            importing ? null : (
++              <Skeleton className="flex">
++                <span
++                  className={buttonVariants({
++                    variant: 'secondary',
++                    size: 'sm',
++                    className: 'invisible',
++                  })}
++                >
++                  Voltar à agenda
++                </span>
++              </Skeleton>
++            )
++          }
++        />
++        {children}
++      </div>
++    </>
++  );
++}
++
++export function FieldLoading({ multiline = false }: { multiline?: boolean }) {
++  return (
++    <div className="flex flex-col gap-(--field-gap)">
++      <SkeletonLine className="w-24 text-(length:--fs-sm)" />
++      <Skeleton className={multiline ? 'h-20' : 'h-(--control-h) min-h-(--hit-target)'} />
++    </div>
++  );
++}
+diff --git a/src/app/(app)/(shell)/caixa/caixa-view.test.tsx b/src/app/(app)/(shell)/caixa/caixa-view.test.tsx
+index 02e09da015ad96edde41e075fb6c2109b7871e72..304e823fc07c514c8c070e0c57cf21c5f4de92b3 100644
+--- a/src/app/(app)/(shell)/caixa/caixa-view.test.tsx
++++ b/src/app/(app)/(shell)/caixa/caixa-view.test.tsx
+@@ -32,6 +32,7 @@ import {
+   reviewProfessionalPayoutAction,
+ } from './actions';
+ import { CaixaView, type FailedChargeItem, type ManualRefundItem } from './caixa-view';
++import Loading from './loading';
+ import { PENDING_KEYS_STORAGE_KEY, resumoDoPedido } from './pending-keys';
+
+ const METHODS = [{ code: 'pix', label: 'PIX' }];
+@@ -125,6 +126,16 @@ beforeEach(() => {
+ afterEach(cleanup);
+
+ describe('CaixaView — work queue, rótulos e RBAC', () => {
++  it('mantém a mesma moldura nas três filas durante e após o carregamento', () => {
++    const { container, rerender } = render(<Loading />);
++    const molduras = () =>
++      Array.from(container.querySelectorAll('section.qoro-cash-queue'), (fila) => fila.className);
++    const carregando = molduras();
++    expect(carregando).toHaveLength(3);
++    rerender(<CaixaView {...base} />);
++    expect(molduras()).toEqual(carregando);
++  });
++
+   it('mantém paciente e procedimento como contexto principal do recebível', () => {
+     render(<CaixaView {...base} pendentes={[item()]} />);
+
+@@ -555,7 +566,9 @@ describe('CaixaView — work queue, rótulos e RBAC', () => {
+       for (const [resumo, valor] of Object.entries(lido)) {
+         expect(resumo).toMatch(/^[0-9a-f]{20,}$/u);
+         expect(Object.keys(valor).sort()).toEqual(['ate', 'chave']);
+-        expect(valor.chave).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
++        expect(valor.chave).toMatch(
++          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
++        );
+         expect(typeof valor.ate).toBe('number');
+       }
+
+diff --git a/src/app/(app)/(shell)/caixa/caixa-view.tsx b/src/app/(app)/(shell)/caixa/caixa-view.tsx
+index 412d3848a33efb58027189895949b26c1461c6cb..34dcc452063a5e1c9f5406e859c060dcfbc4ab4e 100644
+--- a/src/app/(app)/(shell)/caixa/caixa-view.tsx
++++ b/src/app/(app)/(shell)/caixa/caixa-view.tsx
+@@ -35,6 +35,7 @@ import { StatCard } from '@/components/ui/stat-card';
+ import { formatBRL } from '@/lib/format';
+ import { uuidv4 } from '@/lib/ui/uuid';
+
++import { cashDescription } from '../_painel/financial-copy';
+ import { cancelLancamentoAction, confirmPaymentAction, createEstornoAction } from './actions';
+ import { outstandingBalance } from './caixa-money';
+ import {
+@@ -273,7 +274,7 @@ export function CaixaView({
+         icon={<Banknote aria-hidden="true" />}
+         title="Caixa"
+         headline={`Hoje, ${hoje}`}
+-        description={`Recebimentos e pagamentos do dia · atualizado às ${atualizadoEm}`}
++        description={cashDescription(atualizadoEm)}
+         actions={
+           <Link href="/financeiro" className={buttonVariants({ variant: 'secondary' })}>
+             <Wallet aria-hidden="true" className="size-4 text-fg-subtle" />
+diff --git a/src/app/(app)/(shell)/caixa/cash-queue-styles.ts b/src/app/(app)/(shell)/caixa/cash-queue-styles.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0913451698fd6787d80c354283301500f355b791
+--- /dev/null
++++ b/src/app/(app)/(shell)/caixa/cash-queue-styles.ts
+@@ -0,0 +1,3 @@
++/** Moldura das filas lado a lado, compartilhada pelo carregamento e pela fila interativa. */
++export const cashQueueClassName =
++  'qoro-cash-queue flex min-w-0 flex-col overflow-hidden rounded-(--card-radius) border border-border bg-surface';
+diff --git a/src/app/(app)/(shell)/caixa/cash-queue.tsx b/src/app/(app)/(shell)/caixa/cash-queue.tsx
+index 68e2505cbd4726a147f7baad7d3db6f689286407..f0c70a9699b969d96209e20bd37931b4f0f7a6d3 100644
+--- a/src/app/(app)/(shell)/caixa/cash-queue.tsx
++++ b/src/app/(app)/(shell)/caixa/cash-queue.tsx
+@@ -41,6 +41,7 @@ import {
+ import { outstandingBalance } from './caixa-money';
+ import { CashItemCard } from './cash-item-card';
+ import { cashItemDetail, cashItemTitle } from './cash-item-identity';
++import { cashQueueClassName } from './cash-queue-styles';
+ import { LocalPager, paginateLocally } from './local-pagination';
+
+ type Tone = NonNullable<Parameters<typeof badgeVariants>[0]>['tone'];
+@@ -159,10 +160,7 @@ export function CashQueue({
+   // porque cada item já carrega o próprio badge de status e a própria ação.
+   if (fixedMode) {
+     return (
+-      <section
+-        className="qoro-cash-queue flex min-w-0 flex-col overflow-hidden rounded-(--card-radius) border border-border bg-surface"
+-        aria-label={QUEUE_LABEL[fixedMode]}
+-      >
++      <section className={cashQueueClassName} aria-label={QUEUE_LABEL[fixedMode]}>
+         <div className="qoro-section-header flex-none">
+           <h2 className="flex items-center gap-2">
+             {QUEUE_LABEL[fixedMode]}
+diff --git a/src/app/(app)/(shell)/caixa/loading.test.tsx b/src/app/(app)/(shell)/caixa/loading.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..2278f575ed1be1dbbd6fd600a21506b92c2f6130
+--- /dev/null
++++ b/src/app/(app)/(shell)/caixa/loading.test.tsx
+@@ -0,0 +1,52 @@
++// @vitest-environment happy-dom
++import { readFileSync } from 'node:fs';
++import { resolve } from 'node:path';
++
++import { cleanup, render, screen } from '@testing-library/react';
++import { afterEach, describe, expect, it } from 'vitest';
++
++import Loading from './loading';
++
++afterEach(cleanup);
++
++const VIEW = readFileSync(
++  resolve(process.cwd(), 'src/app/(app)/(shell)/caixa/caixa-view.tsx'),
++  'utf8',
++);
++
++// P-35 (docs/desing_novo.md): o esqueleto deve espelhar a geometria final. O genérico
++// "stats-table" punha quatro cartões soltos e uma tabela de largura inteira no lugar da faixa
++// única de três indicadores e das filas lado a lado (2fr | 1fr) do Caixa, e a tela pulava.
++describe('P-35 — esqueleto do Caixa na anatomia da tela', () => {
++  it('tem a faixa de indicadores com a mesma contagem da tela pronta', () => {
++    const { container } = render(<Loading />);
++    const indicadores = VIEW.match(/<StatCard\b/g)?.length ?? 0;
++    expect(indicadores).toBe(3);
++
++    const faixa = container.querySelector('[data-slot="metric-strip"][data-variant="joined"]');
++    expect(faixa).not.toBeNull();
++    expect(faixa!.querySelectorAll(':scope > [data-slot="stat-card"]')).toHaveLength(indicadores);
++  });
++
++  it('põe as filas nas duas colunas do caixa: uma à esquerda, as outras empilhadas à direita', () => {
++    const { container } = render(<Loading />);
++    const filas = VIEW.match(/<CashQueue\s+fixedMode=/g)?.length ?? 0;
++    expect(filas).toBe(3);
++
++    const colunas = container.querySelector('.qoro-cash-columns');
++    expect(colunas).not.toBeNull();
++    const [esquerda, direita] = Array.from(colunas!.children);
++    expect(esquerda?.matches('section.qoro-cash-queue')).toBe(true);
++    expect(direita?.querySelectorAll(':scope > section.qoro-cash-queue')).toHaveLength(filas - 1);
++    for (const fila of Array.from(colunas!.querySelectorAll('section.qoro-cash-queue'))) {
++      expect(fila.firstElementChild?.classList.contains('qoro-section-header')).toBe(true);
++    }
++  });
++
++  it('mantém o título da tela e anuncia o carregamento', () => {
++    const { container } = render(<Loading />);
++    expect(screen.getByRole('heading', { level: 1, name: 'Caixa' })).not.toBeNull();
++    expect(screen.getByRole('status').textContent).toBe('Carregando o Caixa');
++    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
++  });
++});
+diff --git a/src/app/(app)/(shell)/caixa/loading.tsx b/src/app/(app)/(shell)/caixa/loading.tsx
+index c5806ee3367575456da9c2a15abab0a02f5e2626..3e4aa8de1a93f07fda84a611b5f3dc1632191325 100644
+--- a/src/app/(app)/(shell)/caixa/loading.tsx
++++ b/src/app/(app)/(shell)/caixa/loading.tsx
+@@ -1,5 +1,78 @@
+-import { PageSkeleton } from '@/components/ui/page-skeleton';
++import { Banknote } from 'lucide-react';
++import type { ReactNode } from 'react';
+
++import { MetricStrip } from '@/components/ui/metric-strip';
++import { PageHeader } from '@/components/ui/page-header';
++import { Skeleton, SkeletonCard, SkeletonLine, SkeletonText } from '@/components/ui/skeleton';
++import { StatCardSkeleton } from '@/components/ui/stat-card';
++
++import { cashDescription } from '../_painel/financial-copy';
++import { cashQueueClassName } from './cash-queue-styles';
++
++/** Os três indicadores da tela pronta: A receber, Recebido hoje e A pagar. */
++const INDICADORES = 3;
++
++function FilaEsqueleto({ children }: { children: ReactNode }) {
++  return (
++    <section className={cashQueueClassName}>
++      <div className="qoro-section-header flex-none">
++        <Skeleton className="h-4 w-28" />
++        <Skeleton className="h-4 w-20" />
++      </div>
++      {children}
++    </section>
++  );
++}
++
++/**
++ * P-35 (docs/desing_novo.md): mesmo cabeçalho, faixa única de três indicadores e
++ * filas nas colunas do caixa (`qoro-cash-columns`: 2fr | 1fr, uma coluna abaixo
++ * de 1200 px), com as classes da tela pronta, para o conteúdo não saltar. O
++ * esqueleto genérico desenhava quatro cartões soltos e uma tabela de largura
++ * inteira. As faixas de pendência não têm esqueleto: só existem quando há
++ * pendência. O `role="status"` fica fora do `aria-busy`, como no Dashboard.
++ */
+ export default function Loading() {
+-  return <PageSkeleton variant="stats-table" />;
++  return (
++    <>
++      <span role="status" className="sr-only">
++        Carregando o Caixa
++      </span>
++      <div aria-busy="true">
++        <PageHeader
++          icon={<Banknote aria-hidden="true" />}
++          title="Caixa"
++          headline={<SkeletonText className="h-[1.2em] w-48 max-w-full" />}
++          description={<SkeletonLine className="w-72" sample={cashDescription('00:00')} />}
++          actions={<Skeleton className="h-(--control-h) w-44" />}
++        />
++        <div aria-hidden="true">
++          <MetricStrip variant="joined" className="mb-(--sp-4)">
++            {Array.from({ length: INDICADORES }).map((_, i) => (
++              <StatCardSkeleton key={i} withIcon />
++            ))}
++          </MetricStrip>
++          <div className="qoro-cash-columns">
++            <FilaEsqueleto>
++              <div className="flex flex-col gap-2 p-3">
++                <SkeletonCard lines={2} />
++                <SkeletonCard lines={2} />
++                <SkeletonCard lines={2} />
++              </div>
++            </FilaEsqueleto>
++            <div className="flex min-w-0 flex-col gap-(--sp-4)">
++              {Array.from({ length: 2 }).map((_, i) => (
++                <FilaEsqueleto key={i}>
++                  <div className="flex flex-col gap-3 p-3">
++                    <Skeleton className="h-4 w-full" />
++                    <Skeleton className="h-4 w-3/4" />
++                  </div>
++                </FilaEsqueleto>
++              ))}
++            </div>
++          </div>
++        </div>
++      </div>
++    </>
++  );
+ }
+diff --git a/src/app/(app)/(shell)/configuracoes/sugestoes/page.test.tsx b/src/app/(app)/(shell)/configuracoes/sugestoes/page.test.tsx
+index b18cb264d5fc3b995f6758a86510be65f679c424..74655847dc39622da3f91c02df9dd4be6f515969 100644
+--- a/src/app/(app)/(shell)/configuracoes/sugestoes/page.test.tsx
++++ b/src/app/(app)/(shell)/configuracoes/sugestoes/page.test.tsx
+@@ -82,4 +82,25 @@ describe('SugestoesPage', () => {
+     );
+     expect(screen.getByRole('link', { name: 'Mais recentes' })).toBeTruthy();
+   });
++
++  // P-14 / auditoria de cards (desing_novo.md): o vazio do histórico usava um Card que
++  // reimplementava o EmptyState. Agora é o EmptyState compacto, sem card em volta.
++  it.each([
++    [{}, 'Nenhuma sugestão enviada ainda.'],
++    [{ cursor: 'anterior' }, 'Não há envios mais antigos.'],
++  ])('histórico vazio usa o EmptyState compacto, fora de card (%o)', async (params, text) => {
++    list.mockResolvedValue({ items: [], nextCursor: null });
++    const { container } = await open(params);
++
++    const history = screen.getByRole('region', { name: 'Seus envios' });
++    const empty = history.querySelectorAll('[data-slot="empty-state"]');
++    expect(empty).toHaveLength(1);
++    expect(empty[0]?.getAttribute('data-variant')).toBe('compact');
++    expect(empty[0]?.textContent).toBe(text);
++    expect(empty[0]?.closest('[data-slot="card"]')).toBeNull();
++    expect(history.querySelector('[data-slot="card"]')).toBeNull();
++    const icon = container.querySelector('svg.lucide-lightbulb');
++    expect(icon?.closest('[data-slot="empty-state"]')).toBe(empty[0]);
++    expect(icon?.closest('[aria-hidden="true"]')).not.toBeNull();
++  });
+ });
+diff --git a/src/app/(app)/(shell)/configuracoes/sugestoes/page.tsx b/src/app/(app)/(shell)/configuracoes/sugestoes/page.tsx
+index 2a1c581d49ee717cd756783e2d07accc78b07132..e898e3cdbf09bce3850296d5a869a3f2f63691a1 100644
+--- a/src/app/(app)/(shell)/configuracoes/sugestoes/page.tsx
++++ b/src/app/(app)/(shell)/configuracoes/sugestoes/page.tsx
+@@ -6,6 +6,7 @@ import { Alert } from '@/components/ui/alert';
+ import { Badge } from '@/components/ui/badge';
+ import { buttonVariants } from '@/components/ui/button';
+ import { Card, CardContent } from '@/components/ui/card';
++import { EmptyState } from '@/components/ui/empty-state';
+ import { PageHeader } from '@/components/ui/page-header';
+ import { requirePageUser } from '@/lib/auth/page-guard';
+ import { requireClinicId } from '@/lib/auth/tenant-context';
+@@ -117,14 +118,11 @@ export default async function SugestoesPage({
+             </Card>
+           ) : null}
+           {items.length === 0 ? (
+-            <Card>
+-              <CardContent className="flex flex-col items-center gap-2 py-10 text-center text-fg-muted">
+-                <Lightbulb aria-hidden="true" className="size-6 text-primary" />
+-                <p className="text-(length:--fs-sm)">
+-                  {cursor ? 'Não há envios mais antigos.' : 'Nenhuma sugestão enviada ainda.'}
+-                </p>
+-              </CardContent>
+-            </Card>
++            <EmptyState
++              variant="compact"
++              icon={<Lightbulb />}
++              title={cursor ? 'Não há envios mais antigos.' : 'Nenhuma sugestão enviada ainda.'}
++            />
+           ) : (
+             <ul className="flex flex-col gap-3">
+               {items.map((suggestion) => {
+diff --git a/src/app/(app)/(shell)/consultorio/loading.test.tsx b/src/app/(app)/(shell)/consultorio/loading.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..2fd5b6f1e873022577dbdf32e010f4720293c417
+--- /dev/null
++++ b/src/app/(app)/(shell)/consultorio/loading.test.tsx
+@@ -0,0 +1,52 @@
++// @vitest-environment happy-dom
++import { readFileSync } from 'node:fs';
++import { resolve } from 'node:path';
++
++import { cleanup, render, screen } from '@testing-library/react';
++import { afterEach, describe, expect, it } from 'vitest';
++
++import styles from './consultorio.module.css';
++import Loading from './loading';
++
++afterEach(cleanup);
++
++// P-35 (docs/desing_novo.md): o esqueleto de três colunas iguais não é o quadro 296 px | 1fr |
++// 320 px do Consultório, e a tela pulava ao terminar de carregar.
++describe('P-35 — esqueleto do Consultório na geometria do quadro', () => {
++  it('ocupa o espaço do turno e deixa o anúncio fora da área ocupada', () => {
++    const { container } = render(
++      <main data-page-layout="workspace">
++        <Loading />
++      </main>,
++    );
++    const area = container.querySelector('main > .qoro-fill[aria-busy="true"]');
++    expect(area?.matches('.flex.min-h-0.flex-col')).toBe(true);
++    expect(area?.querySelector(`:scope > .${styles.board}.min-h-0.flex-1`)).toBeTruthy();
++    expect(area?.contains(screen.getByRole('status'))).toBe(false);
++  });
++
++  it('usa a grade e as três seções do quadro pronto, na mesma ordem', () => {
++    const { container } = render(<Loading />);
++    const board = container.querySelector(`.${styles.board}`);
++    expect(board).not.toBeNull();
++    const sections = Array.from(board!.children);
++    expect(sections.map((section) => section.tagName)).toEqual(['SECTION', 'SECTION', 'SECTION']);
++    expect(sections.map((section) => section.className)).toEqual([
++      styles.waiting,
++      styles.attending,
++      styles.finished,
++    ]);
++    for (const section of sections) {
++      expect(section.firstElementChild?.className).toBe(styles.columnTitle);
++    }
++    const source = resolve(process.cwd(), 'src/app/(app)/(shell)/consultorio/loading.tsx');
++    expect(readFileSync(source, 'utf8')).not.toContain('variant="board"');
++  });
++
++  it('mantém o título da tela e anuncia o carregamento', () => {
++    const { container } = render(<Loading />);
++    expect(screen.getByRole('heading', { level: 1, name: 'Consultório' })).not.toBeNull();
++    expect(screen.getByRole('status').textContent).toBe('Carregando o Consultório');
++    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
++  });
++});
+diff --git a/src/app/(app)/(shell)/consultorio/loading.tsx b/src/app/(app)/(shell)/consultorio/loading.tsx
+index f96d47d13ee7857299ceb5e746ff25769d338b40..f9482b481ac0ea7ddfbbad42ad7738d318956b16 100644
+--- a/src/app/(app)/(shell)/consultorio/loading.tsx
++++ b/src/app/(app)/(shell)/consultorio/loading.tsx
+@@ -1,5 +1,69 @@
+-import { PageSkeleton } from '@/components/ui/page-skeleton';
++import { Stethoscope } from 'lucide-react';
+
++import { PageHeader } from '@/components/ui/page-header';
++import { Skeleton, SkeletonCard, SkeletonLine } from '@/components/ui/skeleton';
++import { cn } from '@/lib/ui/cn';
++
++import styles from './consultorio.module.css';
++
++/**
++ * P-35 (docs/desing_novo.md): o esqueleto usa a mesma grade e as mesmas seções
++ * do quadro pronto (296 px | 1fr | 320 px, e as quebras de 1279 px e 767 px do
++ * módulo), para a tela não pular quando os dados chegam. O `<h1>` e a linha
++ * "Turno de hoje" são fixos na tela pronta; só as contagens viram brilho.
++ * O `role="status"` fica fora do `aria-busy`, como no Dashboard.
++ */
+ export default function Loading() {
+-  return <PageSkeleton variant="board" />;
++  return (
++    <>
++      <span role="status" className="sr-only">
++        Carregando o Consultório
++      </span>
++      <div aria-busy="true" className="qoro-fill flex min-h-0 flex-col">
++        <PageHeader
++          icon={<Stethoscope aria-hidden="true" />}
++          title="Consultório"
++          headline="Turno de hoje"
++          description={<SkeletonLine className="w-56" />}
++          actions={
++            <>
++              <Skeleton className="h-(--control-h) w-40" />
++              <Skeleton className="h-(--control-h) w-28" />
++            </>
++          }
++        />
++        <div className={cn('min-h-0 flex-1', styles.board)} aria-hidden="true">
++          <section className={styles.waiting ?? ''}>
++            <div className={styles.columnTitle ?? ''}>
++              <Skeleton className="h-4 w-28" />
++            </div>
++            <div className="flex flex-col gap-2">
++              <SkeletonCard lines={2} />
++              <SkeletonCard lines={2} />
++              <SkeletonCard lines={2} />
++            </div>
++          </section>
++          <section className={styles.attending ?? ''}>
++            <div className={styles.columnTitle ?? ''}>
++              <Skeleton className="h-4 w-32" />
++            </div>
++            <div className="flex flex-col gap-3 p-3">
++              <SkeletonCard lines={3} />
++              <SkeletonCard lines={6} />
++            </div>
++          </section>
++          <section className={styles.finished ?? ''}>
++            <div className={styles.columnTitle ?? ''}>
++              <Skeleton className="h-4 w-24" />
++            </div>
++            <div className="flex flex-col gap-3 p-3">
++              <Skeleton className="h-4 w-full" />
++              <Skeleton className="h-4 w-full" />
++              <Skeleton className="h-4 w-3/4" />
++            </div>
++          </section>
++        </div>
++      </div>
++    </>
++  );
+ }
+diff --git a/src/app/(app)/(shell)/financeiro/financeiro.module.css b/src/app/(app)/(shell)/financeiro/financeiro.module.css
+index 1242d64f4519d2d14eca0e3b20d5480bbbd0bde2..3f6d7f3f87026e6c37e1ddfd9696ed7c3a4b7b13 100644
+--- a/src/app/(app)/(shell)/financeiro/financeiro.module.css
++++ b/src/app/(app)/(shell)/financeiro/financeiro.module.css
+@@ -1,5 +1,29 @@
+ /* Financeiro — app v5: faixa de cinco indicadores, créditos e aviso lado a lado,
+    e a tabela de lançamentos num cartão. */
++/* O mês da clínica só chega com a página pronta. A coluna já desconta
++   os filtros e a barra lateral, inclusive quando ela está fixada. */
++.header [data-slot='page-header-copy'] {
++  container-type: inline-size;
++}
++
++/* Abaixo do espaço para mês por extenso e ano, ambos reservam duas linhas.
++   min-block-size deixa o título crescer com a fonte do usuário. */
++@container (inline-size < 14rem) {
++  .header [data-slot='page-header-headline'] {
++    min-block-size: 2lh;
++  }
++}
++
++/* Na barra móvel a ação principal depende da permissão. Reservamos o menu
++   e o espaço do botão pequeno com seu intervalo, inclusive em modo de leitura. */
++@media (max-width: 720px) {
++  .header [data-slot='page-header-actions'] {
++    flex-basis: calc(var(--hit-target) + 12em);
++    justify-content: flex-end;
++    font-size: var(--btn-sm-fs);
++  }
++}
++
+ .page {
+   display: flex;
+   min-width: 0;
+diff --git a/src/app/(app)/(shell)/financeiro/loading.test.tsx b/src/app/(app)/(shell)/financeiro/loading.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..a23c07d605e98d2d284983ff13bf0a74b335ba00
+--- /dev/null
++++ b/src/app/(app)/(shell)/financeiro/loading.test.tsx
+@@ -0,0 +1,45 @@
++// @vitest-environment happy-dom
++import { readFileSync } from 'node:fs';
++import { resolve } from 'node:path';
++
++import { cleanup, render, screen } from '@testing-library/react';
++import { afterEach, describe, expect, it } from 'vitest';
++
++import styles from './financeiro.module.css';
++import Loading from './loading';
++
++afterEach(cleanup);
++
++const DIR = resolve(process.cwd(), 'src/app/(app)/(shell)/financeiro');
++
++// P-35 (docs/desing_novo.md): "O PageSkeleton desenha quatro KPIs quando Dashboard e Financeiro
++// usam cinco". O esqueleto genérico ainda punha um cabeçalho sem título e uma grade de quatro
++// cartões no lugar da faixa única de indicadores, e a tela pulava ao terminar de carregar.
++describe('P-35 — esqueleto do Financeiro na anatomia da tela', () => {
++  it('tem a faixa de indicadores com a mesma contagem da tela pronta', () => {
++    const { container } = render(<Loading />);
++    const pagina = readFileSync(resolve(DIR, 'page.tsx'), 'utf8');
++    const indicadores = pagina.match(/<StatCard\b/g)?.length ?? 0;
++    expect(indicadores).toBe(5);
++
++    const faixa = container.querySelector(`.${styles.metrics}`);
++    expect(faixa).not.toBeNull();
++    expect(faixa!.getAttribute('data-variant')).toBe('joined');
++    expect(faixa!.querySelectorAll(':scope > [data-slot="stat-card"]')).toHaveLength(indicadores);
++  });
++
++  it('reserva o bloco de créditos e o aviso abaixo dos indicadores', () => {
++    const { container } = render(<Loading />);
++    const pagina = container.querySelector(`.${styles.page}`);
++    expect(pagina).not.toBeNull();
++    expect(pagina!.querySelector(`.${styles.halves} > .${styles.credits}`)).not.toBeNull();
++    expect(pagina!.querySelector(`.${styles.halves} > .${styles.notice}`)).not.toBeNull();
++  });
++
++  it('mantém o título da tela e anuncia o carregamento', () => {
++    const { container } = render(<Loading />);
++    expect(screen.getByRole('heading', { level: 1, name: 'Financeiro' })).not.toBeNull();
++    expect(screen.getByRole('status').textContent).toBe('Carregando o Financeiro');
++    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
++  });
++});
+diff --git a/src/app/(app)/(shell)/financeiro/loading.tsx b/src/app/(app)/(shell)/financeiro/loading.tsx
+index c5806ee3367575456da9c2a15abab0a02f5e2626..1c46b1568f90266ec519fdb0bf96148b412d458a 100644
+--- a/src/app/(app)/(shell)/financeiro/loading.tsx
++++ b/src/app/(app)/(shell)/financeiro/loading.tsx
+@@ -1,5 +1,88 @@
+-import { PageSkeleton } from '@/components/ui/page-skeleton';
++import { Filter, Wallet } from 'lucide-react';
+
++import { buttonVariants } from '@/components/ui/button';
++import { LinkSegmentedSkeleton } from '@/components/ui/link-segmented';
++import { MetricStrip } from '@/components/ui/metric-strip';
++import { PageHeader } from '@/components/ui/page-header';
++import { Skeleton, SkeletonLine, SkeletonTable } from '@/components/ui/skeleton';
++import { StatCardSkeleton } from '@/components/ui/stat-card';
++import { cn } from '@/lib/ui/cn';
++
++import { balanceHint, TIPOS_LANCAMENTO } from '../_painel/financial-copy';
++import styles from './financeiro.module.css';
++
++/** Os cinco indicadores da tela pronta: A receber, Recebido, A pagar, Pago e Saldo do mês. */
++const INDICADORES = 5;
++
++/**
++ * P-35 (docs/desing_novo.md): mesmo cabeçalho, faixa única de cinco indicadores,
++ * bloco de créditos com o aviso ao lado e tabela da tela pronta, reaproveitando
++ * as classes do `financeiro.module.css`, para o conteúdo não saltar. O esqueleto
++ * genérico desenhava quatro cartões soltos sob um cabeçalho sem título.
++ * O `role="status"` fica fora do `aria-busy`, como no Dashboard.
++ */
+ export default function Loading() {
+-  return <PageSkeleton variant="stats-table" />;
++  return (
++    <>
++      <span role="status" className="sr-only">
++        Carregando o Financeiro
++      </span>
++      <div aria-busy="true">
++        <PageHeader
++          className={styles.header ?? ''}
++          icon={<Wallet aria-hidden="true" />}
++          title="Financeiro"
++          headline={<SkeletonLine className="w-48" />}
++          description={<SkeletonLine className="w-32" sample="Atualizado às 00:00" />}
++          actions={
++            <>
++              <Skeleton className="size-(--hit-target) md:w-36" />
++              <Skeleton className="h-(--hit-target) w-36" />
++            </>
++          }
++          controls={
++            <>
++              <LinkSegmentedSkeleton items={TIPOS_LANCAMENTO} />
++              <div className="flex flex-wrap items-center gap-2">
++                <Skeleton className="h-(--control-h) min-h-(--hit-target) w-46" />
++                <Skeleton className="h-(--control-h) min-h-(--hit-target) w-52" />
++                <Skeleton className="flex">
++                  <span className={cn(buttonVariants({ variant: 'secondary' }), 'invisible')}>
++                    <Filter aria-hidden="true" className="size-4" />
++                    Filtrar
++                  </span>
++                </Skeleton>
++              </div>
++            </>
++          }
++        />
++        <div className={styles.page} aria-hidden="true">
++          <MetricStrip variant="joined" className={styles.metrics ?? ''}>
++            {Array.from({ length: INDICADORES - 1 }).map((_, i) => (
++              <StatCardSkeleton key={i} />
++            ))}
++            <StatCardSkeleton hintSample={balanceHint('00/00')} />
++          </MetricStrip>
++          <div className={styles.halves}>
++            <section className={styles.credits ?? ''}>
++              <div className={styles.creditsValue}>
++                <Skeleton className="h-3.5 w-56 max-w-full" />
++                <Skeleton className="h-6 w-28" />
++                <Skeleton className="h-3 w-44 max-w-full" />
++              </div>
++              <div className={styles.creditsNote}>
++                <Skeleton className="mb-2 h-3 w-full" />
++                <Skeleton className="mb-2 h-3 w-full" />
++                <Skeleton className="h-3 w-2/3" />
++              </div>
++            </section>
++            <div className={styles.notice}>
++              <Skeleton className="h-3 w-3/4" />
++            </div>
++          </div>
++          <SkeletonTable rows={8} />
++        </div>
++      </div>
++    </>
++  );
+ }
+diff --git a/src/app/(app)/(shell)/financeiro/page.test.tsx b/src/app/(app)/(shell)/financeiro/page.test.tsx
+index b0cb7dd34e05d440a81b1a56cd1575b4e48c49e7..027113ea3bb7787e7cf2f51f8922492bec47838a 100644
+--- a/src/app/(app)/(shell)/financeiro/page.test.tsx
++++ b/src/app/(app)/(shell)/financeiro/page.test.tsx
+@@ -37,9 +37,11 @@ vi.mock('@/contexts/financial/queries', () => ({
+   getOpenReceivablesByOrigin: mocks.getOpenReceivablesByOrigin,
+ }));
+ vi.mock('@/contexts/patient/queries', () => ({ listPatientCards: mocks.listPatientCards }));
+-vi.mock('./new-lancamento-drawer', () => ({ NewLancamentoDrawer: () => null }));
++vi.mock('./lancamento-form', () => ({ LancamentoForm: () => null }));
+
+ import { PERMISSIONS } from '@/lib/auth/permissions';
++import styles from './financeiro.module.css';
++import Loading from './loading';
+ import FinanceiroPage from './page';
+
+ beforeEach(() => {
+@@ -74,6 +76,90 @@ beforeEach(() => {
+ afterEach(cleanup);
+
+ describe('FinanceiroPage', () => {
++  it.each([
++    { instante: '2026-02-01T02:30:00Z', mes: 'Janeiro de 2026' },
++    { instante: '2027-01-01T02:30:00Z', mes: 'Dezembro de 2026' },
++  ])(
++    'P-35: reserva a mesma coluna sem antecipar $mes no carregamento',
++    async ({ instante, mes }) => {
++      mocks.requireUser.mockResolvedValue({
++        clinicId: 'clinic-a',
++        permissions: [PERMISSIONS.VIEW_FINANCIAL],
++      });
++      vi.useFakeTimers({ toFake: ['Date'] });
++      // No fuso da clínica ainda é o último dia do mês anterior ao de UTC.
++      vi.setSystemTime(new Date(instante));
++      try {
++        const pronto = render(await FinanceiroPage({ searchParams: Promise.resolve({}) }));
++        const carregando = render(<Loading />);
++        const titulo = '[data-slot="page-header-headline"]';
++        expect(pronto.container.querySelector(titulo)?.textContent).toBe(mes);
++        expect(carregando.container.querySelector(titulo)?.textContent).toBe('');
++        for (const view of [pronto, carregando]) {
++          const header = view.container.querySelector('[data-slot="page-header"]');
++          expect(header?.classList).toContain(styles.header);
++          expect(header?.querySelector('[data-slot="page-header-controls"]')).toBeTruthy();
++        }
++        const linha = '[data-slot="page-header-copy"] p:not([data-slot])';
++        const texto = pronto.container.querySelector(linha)?.textContent;
++        const amostra = carregando.container.querySelector(linha + ' .invisible');
++        expect(texto).toBeTruthy();
++        expect(amostra?.textContent).toBe(texto?.replace(/\d/g, '0'));
++        expect(amostra?.closest('[aria-hidden="true"]')).toBeTruthy();
++        expect(amostra?.parentElement?.classList.contains('w-full')).toBe(true);
++      } finally {
++        vi.useRealTimers();
++      }
++    },
++  );
++
++  it.each(['leitura', 'gestão'])(
++    'P-35: reserva as ações sem antecipar permissões (%s)',
++    async (perfil) => {
++      const gestao = perfil === 'gestão';
++      mocks.requireUser.mockResolvedValue({
++        clinicId: 'clinic-a',
++        permissions: gestao
++          ? [PERMISSIONS.VIEW_FINANCIAL, PERMISSIONS.MANAGE_FINANCIAL]
++          : [PERMISSIONS.VIEW_FINANCIAL],
++      });
++      const carga = render(<Loading />);
++      expect(mocks.requireUser).not.toHaveBeenCalled();
++      expect(carga.container.querySelector('a, button, input, select, [tabindex]')).toBeNull();
++      const pronto = render(await FinanceiroPage({ searchParams: Promise.resolve({}) }));
++      const acoes = within(pronto.container).getByRole('group', { name: 'Ações do financeiro' });
++      const novo = within(acoes).queryByRole('button', { name: 'Novo lançamento' });
++      expect(Boolean(novo)).toBe(gestao);
++      const menu = within(acoes).getByRole('button', { name: 'Mais ações' });
++      const reserva = carga.container.querySelector(
++        '[data-slot="page-header-actions"] [aria-hidden]',
++      );
++      expect(reserva?.classList).toContain('size-(--hit-target)');
++      expect(menu.classList).toContain('size-(--hit-target)');
++    },
++  );
++
++  it('P-35: os três segmentos quebram individualmente sem criar links durante a carga', async () => {
++    mocks.requireUser.mockResolvedValue({
++      clinicId: 'clinic-a',
++      permissions: [PERMISSIONS.VIEW_FINANCIAL],
++    });
++    const pronto = render(await FinanceiroPage({ searchParams: Promise.resolve({}) }));
++    const carga = render(<Loading />);
++    const tipo = within(pronto.container).getByRole('group', { name: 'Tipo de lançamento' });
++    const links = within(tipo).getAllByRole('link');
++    expect(links).toHaveLength(3);
++    const reserva = carga.container.querySelector('[data-slot="link-segmented"]');
++    expect(reserva?.getAttribute('aria-hidden')).toBe('true');
++    expect(reserva?.className).toBe(tipo.className);
++    const barras = Array.from(reserva?.children ?? []);
++    expect(barras.map((el) => el.textContent)).toEqual(links.map((el) => el.textContent));
++    for (const barra of barras) {
++      expect(barra.querySelector('.invisible')).toBeTruthy();
++    }
++    expect(carga.container.querySelector('[data-slot="page-header-controls"] a')).toBeNull();
++  });
++
+   it('exibe pagamento antecipado separado de recebível e de recebido no mês', async () => {
+     mocks.requireUser.mockResolvedValue({
+       clinicId: 'clinic-a',
+diff --git a/src/app/(app)/(shell)/financeiro/page.tsx b/src/app/(app)/(shell)/financeiro/page.tsx
+index eb17fdbfcbe61f63b5aa1a06a68e2cc02fff75df..dffcb60eb1d5949dccefeabba39c2705ac1a8ac9 100644
+--- a/src/app/(app)/(shell)/financeiro/page.tsx
++++ b/src/app/(app)/(shell)/financeiro/page.tsx
+@@ -46,6 +46,7 @@ import { withQueryDeadline } from '@/lib/db/query-timeout';
+ import { formatBRL } from '@/lib/format';
+ import { cn } from '@/lib/ui/cn';
+
++import { balanceHint, TIPOS_LANCAMENTO } from '../_painel/financial-copy';
+ import { NewLancamentoDrawer } from './new-lancamento-drawer';
+ import { financeiroPageHref, parseFinanceiroPage } from './pagination';
+
+@@ -197,6 +198,7 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
+   return (
+     <>
+       <PageHeader
++        className={styles.header ?? ''}
+         icon={<Wallet aria-hidden="true" />}
+         title="Financeiro"
+         headline={mesTitulo}
+@@ -233,11 +235,7 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
+           <>
+             <LinkSegmented
+               label="Tipo de lançamento"
+-              items={[
+-                { label: 'Todos os tipos', tipo: undefined },
+-                { label: 'A receber', tipo: 'receber' as const },
+-                { label: 'A pagar', tipo: 'pagar' as const },
+-              ].map((option) => ({
++              items={TIPOS_LANCAMENTO.map((option) => ({
+                 label: option.label,
+                 href: financeiroPageHref(
+                   {
+@@ -324,7 +322,7 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
+             label="Saldo do mês"
+             value={formatBRL(flow.saldoHoje)}
+             valueTone={flow.saldoHoje >= 0 ? 'default' : 'negative'}
+-            hint={`Recebido menos pago, até ${diaCurto(new Date())}`}
++            hint={balanceHint(diaCurto(new Date()))}
+           />
+         </MetricStrip>
+
+diff --git a/src/app/(app)/(shell)/relatorios/loading.tsx b/src/app/(app)/(shell)/relatorios/loading.tsx
+index 2a8b14d40e7e6a91c2f9fa5dcc3e58366916082e..408d21267729eec4fc269b5d99711f21fab038d9 100644
+--- a/src/app/(app)/(shell)/relatorios/loading.tsx
++++ b/src/app/(app)/(shell)/relatorios/loading.tsx
+@@ -1,5 +1,85 @@
+-import { PageSkeleton } from '@/components/ui/page-skeleton';
++import { Ban, CalendarCheck, ChartColumn, Check, UserX } from 'lucide-react';
+
+-export default function Loading() {
+-  return <PageSkeleton variant="stats-cards" />;
++import { LinkSegmentedSkeleton } from '@/components/ui/link-segmented';
++import { PageHeader } from '@/components/ui/page-header';
++import { Skeleton, SkeletonCard, SkeletonLine } from '@/components/ui/skeleton';
++import { PERMISSIONS } from '@/lib/auth/permissions';
++import { getCurrentUser } from '@/lib/auth/tenant-context';
++
++import { PERIODS } from './data';
++import { OutcomeCell, ReportSection } from './report-indicators';
++import styles from './reports.module.css';
++
++const value = <SkeletonLine className="w-16" sample="0" />;
++const note = <SkeletonLine className="w-28" />;
++
++export default async function Loading() {
++  // A identidade já é lida pelo shell e memoizada por pedido. Não consultar o
++  // plano, os relatórios ou os repasses para montar o carregamento.
++  const user = await getCurrentUser();
++  const canFinancial = user?.permissions.includes(PERMISSIONS.VIEW_FINANCIAL);
++  return (
++    <>
++      <span role="status" className="sr-only">
++        Carregando os relatórios
++      </span>
++      <div aria-busy="true" className="flex min-w-0 flex-col">
++        <PageHeader
++          className={styles.header ?? ''}
++          icon={<ChartColumn aria-hidden="true" />}
++          title="Relatórios"
++          headline={<SkeletonLine className="w-44" />}
++          description={
++            <SkeletonLine className="w-56" sample="De 00/00 a 00/00, no fuso da clínica" />
++          }
++          controls={<LinkSegmentedSkeleton items={PERIODS} />}
++          actions={<Skeleton className="h-(--control-h) w-36 min-h-(--hit-target)" />}
++        />
++        <div className={styles.sections} aria-hidden="true">
++          {canFinancial ? (
++            <ReportSection
++              title="Financeiro do período"
++              action={<span className="invisible font-semibold">Abrir o Financeiro</span>}
++              cells={[
++                { label: 'Recebido', value },
++                { label: 'Pago', value },
++                { label: 'Saldo', value, note },
++              ]}
++            />
++          ) : null}
++          <ReportSection
++            title="Faltas"
++            cells={[
++              { label: 'Taxa de no-show', value, note },
++              { label: 'Volume', value, note },
++            ]}
++          />
++          <ReportSection
++            title="Ocupação"
++            cells={[
++              { label: 'Taxa de ocupação', value, note },
++              { label: 'Horas', value, note },
++            ]}
++            footer={<Skeleton className={styles.meter} />}
++          />
++        </div>
++        <div data-slot="report-outcomes" className={styles.outcomes} aria-hidden="true">
++          <OutcomeCell
++            icon={<CalendarCheck />}
++            label="Consultas no período"
++            value={value}
++            note={note}
++          />
++          <OutcomeCell icon={<Check />} label="Atendidas" value={value} note={note} />
++          <OutcomeCell icon={<UserX />} label="Faltas" value={value} note={note} />
++          <OutcomeCell icon={<Ban />} label="Canceladas" value={value} note={note} />
++        </div>
++        {canFinancial ? (
++          <div aria-hidden="true">
++            <SkeletonCard lines={8} />
++          </div>
++        ) : null}
++      </div>
++    </>
++  );
+ }
+diff --git a/src/app/(app)/(shell)/relatorios/page.test.tsx b/src/app/(app)/(shell)/relatorios/page.test.tsx
+index bb45c66fbbc47498f00310a5e19d027a207bc5a2..e7e339f6b6c400f8ab865684f7732a7f77b1653e 100644
+--- a/src/app/(app)/(shell)/relatorios/page.test.tsx
++++ b/src/app/(app)/(shell)/relatorios/page.test.tsx
+@@ -1,4 +1,5 @@
+ // @vitest-environment happy-dom
++import { readFileSync } from 'node:fs';
+ import type { ComponentProps } from 'react';
+
+ import { cleanup, render, screen, within } from '@testing-library/react';
+@@ -24,7 +25,9 @@ const {
+
+ vi.mock('@/contexts/billing/api', () => ({ billingApiV1: { hasAdvancedFinancialPolicies } }));
+ vi.mock('next/link', () => ({
+-  default: (props: ComponentProps<'a'>) => <a {...props} />,
++  default: ({ prefetch: _prefetch, ...props }: ComponentProps<'a'> & { prefetch?: boolean }) => (
++    <a {...props} />
++  ),
+ }));
+ // A página lê o usuário por `requirePageUser` (sessão morta vai para /login, OBS-001). Aqui ele
+ // delega ao `requireUser` simulado, para os cenários continuarem os mesmos; o redirecionamento
+@@ -32,14 +35,20 @@ vi.mock('next/link', () => ({
+ vi.mock('@/lib/auth/page-guard', () => ({
+   requirePageUser: async () => (await import('@/lib/auth/tenant-context')).requireUser(),
+ }));
+-vi.mock('@/lib/auth/tenant-context', () => ({ requireClinicId, requireUser }));
++vi.mock('@/lib/auth/tenant-context', () => ({
++  requireClinicId,
++  requireUser,
++  getCurrentUser: requireUser,
++}));
+ vi.mock('@/contexts/identity/internal/practitioner', () => ({ getCurrentPractitioner }));
+ vi.mock('./data', async (original) => ({
+   ...(await original<typeof ReportData>()),
+   getRelatorios,
+ }));
+
++import Loading from './loading';
+ import RelatoriosPage from './page';
++import styles from './reports.module.css';
+
+ const report = {
+   faturamento: { recebido: 1200, pago: 250, saldo: 950 },
+@@ -82,6 +91,104 @@ describe('RelatoriosPage', () => {
+     getCurrentPractitioner.mockResolvedValue(false);
+   });
+
++  it.each([false, true])(
++    'P-35: reserva só as seções permitidas (financeiro %s)',
++    async (financeiro) => {
++      requireUser.mockResolvedValue({
++        permissions: financeiro ? [PERMISSIONS.VIEW_FINANCIAL] : [],
++      });
++      const carga = render(await Loading()).container;
++      expect(getRelatorios).not.toHaveBeenCalled();
++      expect(hasAdvancedFinancialPolicies).not.toHaveBeenCalled();
++      expect(getCurrentPractitioner).not.toHaveBeenCalled();
++      expect(requireClinicId).not.toHaveBeenCalled();
++      const pronto = render(
++        await RelatoriosPage({ searchParams: Promise.resolve({ periodo: '90d' }) }),
++      ).container;
++      expect(getRelatorios).toHaveBeenCalledWith('clinic-1', 90, {
++        includeFaturamento: financeiro,
++      });
++      const status = carga.querySelector('[role="status"]');
++      expect(status?.textContent).toContain('relatórios');
++      expect(status?.closest('[aria-busy]')).toBeNull();
++      expect(carga.querySelector('[aria-busy="true"]')).toBeTruthy();
++      expect(carga.querySelector('a, button, input, select, textarea, [tabindex]')).toBeNull();
++      const nomes = financeiro
++        ? ['Financeiro do período', 'Faltas', 'Ocupação']
++        : ['Faltas', 'Ocupação'];
++      for (const el of [carga, pronto]) {
++        const secoes = el.querySelectorAll('section[aria-label]');
++        expect(
++          [...secoes]
++            .map((s) => s.getAttribute('aria-label'))
++            .filter((s) => nomes.includes(s ?? '')),
++        ).toEqual(nomes);
++        expect(el.querySelector('[aria-label="Financeiro do período"]') !== null).toBe(financeiro);
++        expect(el.querySelectorAll('[data-slot="link-segmented"] > *')).toHaveLength(3);
++        expect(el.querySelectorAll('[data-slot="report-outcomes"] > div')).toHaveLength(4);
++        for (const nome of nomes) {
++          const section = el.querySelector('section[aria-label="' + nome + '"]');
++          expect(section?.children[1]?.children).toHaveLength(
++            nome === 'Financeiro do período' ? 3 : 2,
++          );
++        }
++      }
++      expect(carga.querySelectorAll('[data-slot="report-outcomes"] .invisible')).toHaveLength(4);
++      expect(carga.textContent?.includes('R$')).toBe(false);
++      expect(carga.textContent?.includes('Recebido')).toBe(financeiro);
++    },
++  );
++
++  it.each([
++    { recebido: 123456.78, pago: 3156.49, saldo: 120300.29 },
++    { recebido: 0, pago: 1234567.89, saldo: -1234567.89 },
++  ])('P-35: usa a mesma coluna desde a carga para o saldo $saldo', async (faturamento) => {
++    requireUser.mockResolvedValue({ permissions: [PERMISSIONS.VIEW_FINANCIAL] });
++    getRelatorios.mockResolvedValue({ ...report, faturamento });
++    const carga = render(await Loading()).container;
++    expect(getRelatorios).not.toHaveBeenCalled();
++    const pronto = render(await RelatoriosPage({ searchParams: Promise.resolve({}) })).container;
++    const selector = '[aria-label="Financeiro do período"] .' + styles.cellValue;
++    expect([...pronto.querySelectorAll(selector)].map((el) => el.textContent)).toEqual(
++      Object.values(faturamento).map((valor) =>
++        valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
++      ),
++    );
++
++    // O happy-dom não mede quebras. Confere a base comum nas duas escalas da fonte.
++    const sheet = document.createElement('style');
++    sheet.textContent = readFileSync(
++      'src/app/(app)/(shell)/relatorios/reports.module.css',
++      'utf8',
++    ).replaceAll('.sectionCells', `.${styles.sectionCells}`);
++    document.head.append(sheet);
++    try {
++      for (const page of [carga, pronto]) {
++        const valores = page.querySelectorAll(selector);
++        expect(valores).toHaveLength(3);
++        for (const tamanho of ['20px', '24px']) {
++          page.style.setProperty('--report-value-size', tamanho);
++          for (const valor of valores) {
++            const coluna = valor.parentElement;
++            if (!coluna) throw new Error('Valor sem coluna');
++            const estilo = getComputedStyle(coluna);
++            expect(estilo.getPropertyValue('container-type')).toBe('inline-size');
++            expect(estilo.flexBasis).toBe(`calc(8.5 * 1rem)`);
++          }
++        }
++      }
++    } finally {
++      sheet.remove();
++    }
++  });
++
++  it('não reserva dados financeiros sem identidade', async () => {
++    requireUser.mockResolvedValue(null);
++    const { container } = render(await Loading());
++    expect(container.querySelector('[aria-label="Financeiro do período"]')).toBeNull();
++    expect(getRelatorios).not.toHaveBeenCalled();
++  });
++
+   it('usa faixa única de métricas e não consulta faturamento sem permissão', async () => {
+     render(await RelatoriosPage({ searchParams: Promise.resolve({ periodo: '30d' }) }));
+
+diff --git a/src/app/(app)/(shell)/relatorios/page.tsx b/src/app/(app)/(shell)/relatorios/page.tsx
+index 45dafa731852cfed7ea601debba6641de40fe9c5..e2efc13b42c5bb5aa0ea5cd9579147b6c1fa320f 100644
+--- a/src/app/(app)/(shell)/relatorios/page.tsx
++++ b/src/app/(app)/(shell)/relatorios/page.tsx
+@@ -7,7 +7,6 @@ import type { Metadata } from 'next';
+  */
+ import { Ban, CalendarCheck, ChartColumn, Check, FileDown, Sheet, UserX } from 'lucide-react';
+ import Link from 'next/link';
+-import type { ReactNode } from 'react';
+
+ import { billingApiV1 } from '@/contexts/billing/api';
+ import { getCurrentPractitioner } from '@/contexts/identity/internal/practitioner';
+@@ -33,6 +32,7 @@ import { formatBRL } from '@/lib/format';
+ import { cn } from '@/lib/ui/cn';
+
+ import { getRelatorios, PERIODS, resolvePeriod } from './data';
++import { OutcomeCell, ReportSection } from './report-indicators';
+ import styles from './reports.module.css';
+
+ export const metadata: Metadata = { title: 'Relatórios' };
+@@ -67,6 +67,7 @@ export default async function RelatoriosPage({
+   return (
+     <>
+       <PageHeader
++        className={styles.header ?? ''}
+         icon={<ChartColumn aria-hidden="true" />}
+         title="Relatórios"
+         headline={PERIODS.find((p) => p.key === period.key)?.label}
+@@ -168,26 +169,26 @@ export default async function RelatoriosPage({
+               note: 'ocupadas de disponíveis',
+             },
+           ]}
+-          {...(data.ocupacao.taxa == null
+-            ? {}
+-            : {
+-                footer: (
+-                  <div
+-                    className={styles.meter}
+-                    role="img"
+-                    aria-label={`Ocupação de ${pct(data.ocupacao.taxa)}`}
+-                  >
+-                    <span style={{ flexGrow: Math.round(data.ocupacao.taxa * 100) }} />
+-                    <span style={{ flexGrow: 100 - Math.round(data.ocupacao.taxa * 100) }} />
+-                  </div>
+-                ),
+-              })}
++          footer={
++            data.ocupacao.taxa == null ? (
++              <div className={styles.meter} aria-hidden="true" />
++            ) : (
++              <div
++                className={styles.meter}
++                role="img"
++                aria-label={`Ocupação de ${pct(data.ocupacao.taxa)}`}
++              >
++                <span style={{ flexGrow: Math.round(data.ocupacao.taxa * 100) }} />
++                <span style={{ flexGrow: 100 - Math.round(data.ocupacao.taxa * 100) }} />
++              </div>
++            )
++          }
+         />
+       </div>
+
+       {/* Os quatro desfechos numa faixa só, cada um com sua fatia do total: é a
+           leitura que a barra empilhada dava de forma aproximada e esta dá exata. */}
+-      <div className={styles.outcomes ?? ''}>
++      <div data-slot="report-outcomes" className={styles.outcomes ?? ''}>
+         <OutcomeCell
+           icon={<CalendarCheck aria-hidden="true" />}
+           label="Consultas no período"
+@@ -411,81 +412,6 @@ function fatia(parte: number, total: number): string {
+   return `${((parte / total) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} % do total`;
+ }
+
+-type CellTone = 'default' | 'positive' | 'negative' | 'warning' | 'accent';
+-
+-const CELL_TONE: Record<CellTone, string> = {
+-  default: 'text-fg',
+-  positive: 'text-success-700',
+-  negative: 'text-danger-700',
+-  warning: 'text-warning-700',
+-  accent: 'text-(--primary-active)',
+-};
+-
+-/**
+- * Uma seção de indicadores — título em cima, células divididas por filete.
+- *
+- * A referência usa a mesma peça três vezes (dinheiro, faltas, ocupação) mudando
+- * só quantas células entram; por isso ela é um componente e não três blocos.
+- */
+-function ReportSection({
+-  title,
+-  action,
+-  cells,
+-  footer,
+-}: {
+-  title: string;
+-  action?: ReactNode;
+-  cells: { label: string; value: string; note?: string; tone?: CellTone }[];
+-  footer?: ReactNode;
+-}) {
+-  return (
+-    <section aria-label={title} className={styles.section ?? ''}>
+-      <div className={styles.sectionHead ?? ''}>
+-        <h2>{title}</h2>
+-        {action ? <span className={styles.sectionAction ?? ''}>{action}</span> : null}
+-      </div>
+-      <div className={styles.sectionCells ?? ''}>
+-        {cells.map((cell) => (
+-          <div key={cell.label}>
+-            <span className={styles.cellLabel ?? ''}>{cell.label}</span>
+-            <span className={cn(styles.cellValue, CELL_TONE[cell.tone ?? 'default'])}>
+-              {cell.value}
+-            </span>
+-            {cell.note ? <span className={styles.cellNote ?? ''}>{cell.note}</span> : null}
+-          </div>
+-        ))}
+-      </div>
+-      {footer}
+-    </section>
+-  );
+-}
+-
+-/** Célula da faixa de desfechos: ícone + rótulo, valor e a fatia do total. */
+-function OutcomeCell({
+-  icon,
+-  label,
+-  value,
+-  note,
+-  tone = 'default',
+-}: {
+-  icon: ReactNode;
+-  label: string;
+-  value: number;
+-  note: string;
+-  tone?: CellTone;
+-}) {
+-  return (
+-    <div>
+-      <span className={styles.cellLabel ?? ''}>
+-        {icon}
+-        {label}
+-      </span>
+-      <span className={cn(styles.cellValue, CELL_TONE[tone])}>{value}</span>
+-      <span className={styles.cellNote ?? ''}>{note}</span>
+-    </div>
+-  );
+-}
+-
+ const SEM_DADO = <span className="text-fg-subtle">sem dado</span>;
+
+ /** Semana sem lançamento não vira "R$ 0,00" — vira "sem dado". */
+diff --git a/src/app/(app)/(shell)/relatorios/repasses/loading.tsx b/src/app/(app)/(shell)/relatorios/repasses/loading.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..d365420691a5a289a9b9ef11a0a15f8275df8ca4
+--- /dev/null
++++ b/src/app/(app)/(shell)/relatorios/repasses/loading.tsx
+@@ -0,0 +1,45 @@
++import { ChevronLeft, ChevronRight } from 'lucide-react';
++
++import { buttonVariants } from '@/components/ui/button';
++import { PageHeader } from '@/components/ui/page-header';
++import { Skeleton, SkeletonLine, SkeletonTable } from '@/components/ui/skeleton';
++
++import { monthNavigation, PayoutPeriodNote, PayoutSummary } from './payout-summary';
++
++export default function Loading() {
++  const button = buttonVariants({ variant: 'secondary', size: 'sm', className: 'invisible' });
++  return (
++    <>
++      <span role="status" className="sr-only">
++        Carregando os repasses
++      </span>
++      <div aria-busy="true" aria-hidden="true" className="flex min-w-0 flex-col">
++        <PageHeader
++          crumbs={[{ label: 'Gestão' }, { label: 'Relatórios' }]}
++          title="Repasses por mês"
++          description={<SkeletonLine className="w-52" />}
++        />
++        <div className={monthNavigation}>
++          <Skeleton className="flex">
++            <span className={button}>
++              <ChevronLeft className="size-4" />
++              Mês anterior
++            </span>
++          </Skeleton>
++          <Skeleton>
++            <strong className="invisible font-mono tabular-nums">0000-00</strong>
++          </Skeleton>
++          <Skeleton className="flex">
++            <span className={button}>
++              Próximo mês
++              <ChevronRight className="size-4" />
++            </span>
++          </Skeleton>
++        </div>
++        <PayoutPeriodNote />
++        <PayoutSummary />
++        <SkeletonTable rows={4} />
++      </div>
++    </>
++  );
++}
+diff --git a/src/app/(app)/(shell)/relatorios/repasses/page.test.tsx b/src/app/(app)/(shell)/relatorios/repasses/page.test.tsx
+index dfd63df40e793fcfaf9b5f2036ee5cb4240ec713..5650a8345baeef280ab8f4213b3a060167f20add 100644
+--- a/src/app/(app)/(shell)/relatorios/repasses/page.test.tsx
++++ b/src/app/(app)/(shell)/relatorios/repasses/page.test.tsx
+@@ -1,7 +1,7 @@
+ // @vitest-environment happy-dom
+ import type { ComponentProps } from 'react';
+
+-import { cleanup, render, screen } from '@testing-library/react';
++import { cleanup, render, screen, within } from '@testing-library/react';
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+ import { PERMISSIONS } from '@/lib/auth/permissions';
+@@ -43,6 +43,7 @@ vi.mock('@/lib/db/query-timeout', () => ({
+   withQueryDeadline: (_name: string, promise: Promise<unknown>) => promise,
+ }));
+
++import Loading from './loading';
+ import RepassesPage from './page';
+
+ afterEach(cleanup);
+@@ -76,12 +77,95 @@ describe('RepassesPage', () => {
+     ]);
+   });
+
++  it.each([false, true])(
++    'P-35: repasses não herda as seções gerais (gestão %s)',
++    async (gestao) => {
++      mocks.requireUser.mockResolvedValue({
++        userId: 'doctor-a',
++        permissions: gestao ? [PERMISSIONS.MANAGE_FINANCIAL] : [],
++      });
++      mocks.getCurrentPractitioner.mockResolvedValue(!gestao);
++      const carga = render(<Loading />).container;
++      expect(mocks.requireUser).not.toHaveBeenCalled();
++      expect(mocks.listPayouts).not.toHaveBeenCalled();
++      expect(carga.querySelector('[role="status"]')?.closest('[aria-busy]')).toBeNull();
++      expect(carga.querySelector('[aria-busy="true"]')).toBeTruthy();
++      expect(
++        carga.querySelector(
++          'a,button,select,textarea,input,[tabindex],[data-slot="report-outcomes"]',
++        ),
++      ).toBeNull();
++      const pronto = render(
++        await RepassesPage({ searchParams: Promise.resolve({ mes: '2026-10' }) }),
++      ).container;
++      for (const page of [carga, pronto]) {
++        expect(page.querySelector('h1')?.textContent).toBe('Repasses por mês');
++        expect(page.querySelector('[aria-label="Resumo dos repasses"]')?.children).toHaveLength(5);
++        expect(page.querySelector('[data-slot="page-header"] + *')?.children).toHaveLength(3);
++      }
++      expect(pronto.textContent?.includes('Dr. A')).toBe(gestao);
++      const area = within(pronto).getByRole('region', { name: 'Repasses por consulta' });
++      expect(area.classList.contains('overflow-x-auto')).toBe(true);
++      expect(area.tabIndex).toBe(0);
++      area.focus();
++      expect(document.activeElement).toBe(area);
++      const tabela = within(area).getByRole('table');
++      expect(within(tabela).getAllByRole('columnheader')).toHaveLength(gestao ? 6 : 5);
++      expect(within(tabela).getByText('R$ 75,00')).toBeTruthy();
++      expect(within(tabela).getByText('Calculado')).toBeTruthy();
++    },
++  );
++
++  it('não cria uma parada de teclado para uma tabela sem repasses', async () => {
++    mocks.requireUser.mockResolvedValue({
++      userId: 'manager-a',
++      permissions: [PERMISSIONS.MANAGE_FINANCIAL],
++    });
++    mocks.listCompleted.mockResolvedValue([]);
++    mocks.listPayouts.mockResolvedValue([]);
++    render(await RepassesPage({ searchParams: Promise.resolve({ mes: '2026-10' }) }));
++    expect(screen.getByText(/Nenhum repasse com consulta concluída/)).toBeTruthy();
++    expect(screen.queryByRole('region', { name: 'Repasses por consulta' })).toBeNull();
++  });
++
++  it.each(['America/Manaus', 'America/Campo_Grande', 'America/Sao_Paulo', 'America/Porto_Velho'])(
++    'P-35: a reserva da competência não consulta nem substitui o fuso %s',
++    async (timezone) => {
++      mocks.requireUser.mockResolvedValue({ userId: 'doctor-a', permissions: [] });
++      mocks.getCurrentPractitioner.mockResolvedValue(true);
++      mocks.getClinicTimezone.mockResolvedValue(timezone);
++      const carga = render(<Loading />).container;
++      expect(mocks.getClinicTimezone).not.toHaveBeenCalled();
++      expect(mocks.listCompleted).not.toHaveBeenCalled();
++      expect(mocks.listPayouts).not.toHaveBeenCalled();
++      const pronto = render(
++        await RepassesPage({ searchParams: Promise.resolve({ mes: '2026-12' }) }),
++      ).container;
++      expect(mocks.getClinicTimezone).toHaveBeenCalledTimes(1);
++      expect(mocks.listCompleted).toHaveBeenCalledWith('clinic-a', '2026-12', timezone);
++      const frase = pronto.querySelector('nav[aria-label="Mês de competência"] + p');
++      expect(frase?.textContent).toContain(`no fuso ${timezone}.`);
++      expect(frase?.textContent).toContain('não comprovantes de transferência');
++      const reserva = carga.querySelector('[data-zone-sample]');
++      const zona = frase?.querySelector('[data-zone-sample]');
++      expect(reserva?.textContent).toBe('');
++      expect(reserva?.getAttribute('data-zone-sample')).toBe('America/Campo_Grande.');
++      expect(zona?.getAttribute('data-zone-sample')).toBe(
++        reserva?.getAttribute('data-zone-sample'),
++      );
++      expect(zona?.textContent).toBe(timezone + '.');
++      expect(frase?.hasAttribute('data-period-sample')).toBe(false);
++      expect(carga.textContent).not.toContain(timezone);
++    },
++  );
++
+   it('médico recebe somente o próprio escopo, inclusive na consulta ao banco', async () => {
+     mocks.requireUser.mockResolvedValue({ userId: 'doctor-a', role: 'doctor', permissions: [] });
+     mocks.getCurrentPractitioner.mockResolvedValue(true);
+     render(await RepassesPage({ searchParams: Promise.resolve({ mes: '2026-10' }) }));
+     expect(mocks.listPayouts).toHaveBeenCalledWith('clinic-a', ['appointment-a'], 'doctor-a');
+-    expect(screen.getByText('R$ 75,00')).toBeTruthy();
++    expect(within(screen.getByRole('table')).getByText('R$ 75,00')).toBeTruthy();
++    expect(within(screen.getByLabelText('Resumo dos repasses')).getByText('R$ 75,00')).toBeTruthy();
+     expect(screen.queryByText('Dr. A')).toBeNull();
+     expect(screen.getByText(/não comprovantes de transferência/i)).toBeTruthy();
+   });
+diff --git a/src/app/(app)/(shell)/relatorios/repasses/page.tsx b/src/app/(app)/(shell)/relatorios/repasses/page.tsx
+index 3e5289a6e1f6fac27c728b3325d511c8b6ff6a36..97235c6b7e1889c60bef14772c771d409b2767b7 100644
+--- a/src/app/(app)/(shell)/relatorios/repasses/page.tsx
++++ b/src/app/(app)/(shell)/relatorios/repasses/page.tsx
+@@ -17,6 +17,7 @@ import {
+   TableHead,
+   TableHeader,
+   TableRow,
++  TableScroll,
+ } from '@/components/ui/table';
+ import { PERMISSIONS } from '@/lib/auth/permissions';
+ import { requirePageUser } from '@/lib/auth/page-guard';
+@@ -24,6 +25,7 @@ import { requireClinicId } from '@/lib/auth/tenant-context';
+ import { withQueryDeadline } from '@/lib/db/query-timeout';
+ import { formatBRL } from '@/lib/format';
+
++import { monthNavigation, PayoutPeriodNote, PayoutSummary } from './payout-summary';
+ import { adjacentMonth, buildMonthlyPayoutReport, resolveReportMonth } from './report';
+
+ export const metadata: Metadata = { title: 'Repasses por mês' };
+@@ -91,10 +93,7 @@ export default async function RepassesPage({
+           ownOnly ? 'Seus atendimentos concluídos' : 'Atendimentos concluídos da clínica'
+         }
+       />
+-      <nav
+-        aria-label="Mês de competência"
+-        className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2"
+-      >
++      <nav aria-label="Mês de competência" className={monthNavigation}>
+         <Link
+           href={`/relatorios/repasses?mes=${adjacentMonth(month, -1)}`}
+           className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+@@ -111,56 +110,49 @@ export default async function RepassesPage({
+           <ChevronRight aria-hidden="true" className="size-4" />
+         </Link>
+       </nav>
+-      <p className="mb-4 text-sm text-fg-muted">
+-        A competência é o mês em que a consulta foi concluída no fuso {timezone}. Os valores são
+-        cálculos de repasse, não comprovantes de transferência ao profissional.
+-      </p>
+-      <div className="mb-5 flex flex-wrap gap-4" aria-label="Resumo dos repasses">
+-        <span>Consultas com regra: {report.lines.length}</span>
+-        <span>Valor bruto: {formatBRL(report.grossTotal)}</span>
+-        <span>Repasse calculado/revisado: {formatBRL(report.effectiveTotal)}</span>
+-        <span>Suspensos: {report.suspendedCount}</span>
+-        <span>Aguardando dados: {report.pendingCount}</span>
+-      </div>
++      <PayoutPeriodNote timezone={timezone} />
++      <PayoutSummary report={report} />
+       {report.lines.length === 0 ? (
+         <p>Nenhum repasse com consulta concluída neste mês.</p>
+       ) : (
+-        <Table>
+-          <TableHeader>
+-            <TableRow>
+-              <TableHead>Conclusão</TableHead>
+-              {!ownOnly ? <TableHead>Profissional</TableHead> : null}
+-              <TableHead>Valor bruto</TableHead>
+-              <TableHead>Base</TableHead>
+-              <TableHead>Repasse</TableHead>
+-              <TableHead>Estado</TableHead>
+-            </TableRow>
+-          </TableHeader>
+-          <TableBody>
+-            {report.lines.map((line) => (
+-              <TableRow key={line.appointmentId}>
+-                <TableCell>{formatDate(line.completedAt)}</TableCell>
+-                {!ownOnly ? <TableCell>{line.professionalName}</TableCell> : null}
+-                <TableCell>{formatBRL(line.grossAmount)}</TableCell>
+-                <TableCell>{line.calculationBasis === 'gross' ? 'Bruta' : 'Líquida'}</TableCell>
+-                <TableCell>
+-                  {line.effectivePayout === null
+-                    ? 'Aguardando dados'
+-                    : formatBRL(line.effectivePayout)}
+-                </TableCell>
+-                <TableCell>
+-                  {line.status === 'cancelled'
+-                    ? `Suspenso${line.reviewVersion ? ` · revisão anterior v${line.reviewVersion}` : ''}`
+-                    : line.status === 'reviewed'
+-                      ? `Revisado · versão ${line.reviewVersion ?? '—'}`
+-                      : line.status === 'pending_economics'
+-                        ? 'Aguardando conciliação'
+-                        : 'Calculado'}
+-                </TableCell>
++        <TableScroll role="region" aria-label="Repasses por consulta" tabIndex={0}>
++          <Table>
++            <TableHeader>
++              <TableRow>
++                <TableHead>Conclusão</TableHead>
++                {!ownOnly ? <TableHead>Profissional</TableHead> : null}
++                <TableHead>Valor bruto</TableHead>
++                <TableHead>Base</TableHead>
++                <TableHead>Repasse</TableHead>
++                <TableHead>Estado</TableHead>
+               </TableRow>
+-            ))}
+-          </TableBody>
+-        </Table>
++            </TableHeader>
++            <TableBody>
++              {report.lines.map((line) => (
++                <TableRow key={line.appointmentId}>
++                  <TableCell>{formatDate(line.completedAt)}</TableCell>
++                  {!ownOnly ? <TableCell>{line.professionalName}</TableCell> : null}
++                  <TableCell>{formatBRL(line.grossAmount)}</TableCell>
++                  <TableCell>{line.calculationBasis === 'gross' ? 'Bruta' : 'Líquida'}</TableCell>
++                  <TableCell>
++                    {line.effectivePayout === null
++                      ? 'Aguardando dados'
++                      : formatBRL(line.effectivePayout)}
++                  </TableCell>
++                  <TableCell>
++                    {line.status === 'cancelled'
++                      ? `Suspenso${line.reviewVersion ? ` · revisão anterior v${line.reviewVersion}` : ''}`
++                      : line.status === 'reviewed'
++                        ? `Revisado · versão ${line.reviewVersion ?? '—'}`
++                        : line.status === 'pending_economics'
++                          ? 'Aguardando conciliação'
++                          : 'Calculado'}
++                  </TableCell>
++                </TableRow>
++              ))}
++            </TableBody>
++          </Table>
++        </TableScroll>
+       )}
+     </>
+   );
+diff --git a/src/app/(app)/(shell)/relatorios/repasses/payout-summary.tsx b/src/app/(app)/(shell)/relatorios/repasses/payout-summary.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..f3e7f82627e255eea3dbf86da54b9f9ddac30f90
+--- /dev/null
++++ b/src/app/(app)/(shell)/relatorios/repasses/payout-summary.tsx
+@@ -0,0 +1,60 @@
++import { SkeletonLine } from '@/components/ui/skeleton';
++import { formatBRL } from '@/lib/format';
++
++import type { buildMonthlyPayoutReport } from './report';
++
++export const monthNavigation = 'mb-6 flex flex-wrap items-center gap-x-3 gap-y-2';
++
++// Medir só o fuso mantém as quebras da frase sem uma linha invisível no fim.
++// A carga não lê o fuso da clínica.
++export function PayoutPeriodNote({ timezone }: { timezone?: string }) {
++  return (
++    <p className="mb-4 grid text-(length:--fs-sm) leading-snug text-fg-muted">
++      <span className={timezone ? undefined : 'invisible col-start-1 row-start-1'}>
++        A competência é o mês em que a consulta foi concluída no fuso{' '}
++        <span
++          className="inline-grid align-bottom before:invisible before:col-start-1 before:row-start-1 before:content-[attr(data-zone-sample)]"
++          data-zone-sample="America/Campo_Grande."
++        >
++          {timezone ? <span className="col-start-1 row-start-1">{timezone}.</span> : null}
++        </span>{' '}
++        Os valores são cálculos de repasse, não comprovantes de transferência ao profissional.
++      </span>
++      {!timezone ? <SkeletonLine className="col-start-1 row-start-1 w-full self-center" /> : null}
++    </p>
++  );
++}
++
++export function PayoutSummary({
++  report,
++}: {
++  report?: ReturnType<typeof buildMonthlyPayoutReport>;
++}) {
++  const items = [
++    { label: 'Consultas com regra', value: report?.lines.length },
++    { money: true, label: 'Valor bruto', value: report && formatBRL(report.grossTotal) },
++    {
++      money: true,
++      label: 'Repasse calculado/revisado',
++      value: report && formatBRL(report.effectiveTotal),
++    },
++    { label: 'Suspensos', value: report?.suspendedCount },
++    { label: 'Aguardando dados', value: report?.pendingCount },
++  ];
++  return (
++    <div className="mb-5 flex flex-wrap gap-4 tabular-nums" aria-label="Resumo dos repasses">
++      {items.map(({ label, value, money }) => (
++        <span key={label}>
++          {label}:{' '}
++          <span
++            className={
++              money ? 'inline-block min-w-[13ch] align-top' : 'inline-block min-w-[4ch] align-top'
++            }
++          >
++            {value ?? <SkeletonLine className="w-full" />}
++          </span>
++        </span>
++      ))}
++    </div>
++  );
++}
+diff --git a/src/app/(app)/(shell)/relatorios/report-indicators.tsx b/src/app/(app)/(shell)/relatorios/report-indicators.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..f73bdc0463824e3df4004576434d2862253da837
+--- /dev/null
++++ b/src/app/(app)/(shell)/relatorios/report-indicators.tsx
+@@ -0,0 +1,80 @@
++import type { ReactNode } from 'react';
++
++import { cn } from '@/lib/ui/cn';
++
++import styles from './reports.module.css';
++
++type CellTone = 'default' | 'positive' | 'negative' | 'warning' | 'accent';
++
++const CELL_TONE: Record<CellTone, string> = {
++  default: 'text-fg',
++  positive: 'text-success-700',
++  negative: 'text-danger-700',
++  warning: 'text-warning-700',
++  accent: 'text-(--primary-active)',
++};
++
++/**
++ * Uma seção de indicadores — título em cima, células divididas por filete.
++ *
++ * A referência usa a mesma peça três vezes (dinheiro, faltas, ocupação) mudando
++ * só quantas células entram; por isso ela é um componente e não três blocos.
++ */
++export function ReportSection({
++  title,
++  action,
++  cells,
++  footer,
++}: {
++  title: string;
++  action?: ReactNode;
++  cells: { label: string; value: ReactNode; note?: ReactNode; tone?: CellTone }[];
++  footer?: ReactNode;
++}) {
++  return (
++    <section aria-label={title} className={styles.section ?? ''}>
++      <div className={styles.sectionHead ?? ''}>
++        <h2>{title}</h2>
++        {action ? <span className={styles.sectionAction ?? ''}>{action}</span> : null}
++      </div>
++      <div className={styles.sectionCells ?? ''}>
++        {cells.map((cell) => (
++          <div key={cell.label}>
++            <span className={styles.cellLabel ?? ''}>{cell.label}</span>
++            <span className={cn(styles.cellValue, CELL_TONE[cell.tone ?? 'default'])}>
++              {cell.value}
++            </span>
++            {cell.note ? <span className={styles.cellNote ?? ''}>{cell.note}</span> : null}
++          </div>
++        ))}
++      </div>
++      {footer}
++    </section>
++  );
++}
++
++/** Célula da faixa de desfechos: ícone + rótulo, valor e a fatia do total. */
++export function OutcomeCell({
++  icon,
++  label,
++  value,
++  note,
++  tone = 'default',
++}: {
++  icon: ReactNode;
++  label: string;
++  value: ReactNode;
++  note: ReactNode;
++  tone?: CellTone;
++}) {
++  return (
++    <div>
++      <span className={styles.cellLabel ?? ''}>
++        {icon}
++        {label}
++      </span>
++      <span className={cn(styles.cellValue, CELL_TONE[tone])}>{value}</span>
++      <span className={styles.cellNote ?? ''}>{note}</span>
++    </div>
++  );
++}
+diff --git a/src/app/(app)/(shell)/relatorios/reports.module.css b/src/app/(app)/(shell)/relatorios/reports.module.css
+index 88b2cf22c80fe279947d9715cf72b59ab605f07d..9299be17c669e8604c63ca5d17079efe3312b9e7 100644
+--- a/src/app/(app)/(shell)/relatorios/reports.module.css
++++ b/src/app/(app)/(shell)/relatorios/reports.module.css
+@@ -1,5 +1,44 @@
++/* Os períodos ocupam cerca de 22rem. Se a coluna do título ficar
++   estreita, os segmentos passam juntos para a linha de baixo. */
++.header {
++  container-type: inline-size;
++}
++
++.header[data-slot='page-header'] [data-slot='page-header-actions'] {
++  grid-column: 2 / -1;
++}
++
++.header [data-slot='page-header-copy'] > p:last-child {
++  font-variant-numeric: tabular-nums;
++}
++
++@container (inline-size < 37rem) {
++  .header[data-slot='page-header'] [data-slot='page-header-copy'] {
++    grid-column: 1 / -1;
++  }
++  .header[data-slot='page-header'] [data-slot='page-header-controls'] {
++    grid-row: 3;
++    grid-column: 1 / -1;
++    justify-self: start;
++    padding-top: 12px;
++  }
++}
++
++@media (max-width: 720px) {
++  /* Ao lado do PDF pode entrar o menu de repasses. */
++  .header [data-slot='page-header-actions'] {
++    flex-basis: calc(var(--hit-target) + 10rem);
++    justify-content: flex-end;
++  }
++}
++
+ /* Indicadores agrupados por pergunta — app v5: três cartões que quebram sozinhos
+    e, abaixo, os quatro desfechos numa faixa só, separados por linhas finas. */
++.sections,
++.outcomes {
++  --report-value-size: clamp(20px, 2.2vw, 24px);
++}
++
+ .sections {
+   display: grid;
+   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+@@ -53,6 +92,37 @@
+   flex-direction: column;
+ }
+
++/* Reserva a descrição mais longa de cada pergunta, inclusive quando a
++   ocupação ainda não tem horários. A coluna de volume é mais curta. */
++.sectionCells > div {
++  flex: 1 1 11rem;
++}
++
++.sectionCells > div:last-child {
++  flex-basis: 7.5rem;
++}
++
++.section:has(.meter) .sectionCells > div:last-child {
++  flex-basis: 10rem;
++}
++
++/* O sinal, os milhões e os centavos precisam de até 8,5 em nas fontes
++   do app. Duas colunas de 136px e o intervalo de 12px cabem em 284px.
++   A mesma coluna dimensiona o valor e a linha de carga. */
++.sectionCells:has(> :nth-child(3)) {
++  --amount-width: 8.5;
++  column-gap: 12px;
++}
++
++.sectionCells:has(> :nth-child(3)) > div {
++  container-type: inline-size;
++  flex-basis: calc(var(--amount-width) * 1rem);
++}
++
++.sectionCells:has(> :nth-child(3)) .cellValue {
++  font-size: clamp(1rem, 100cqi / var(--amount-width), var(--report-value-size));
++}
++
+ .meter {
+   display: flex;
+   height: 8px;
+@@ -79,6 +149,7 @@
+ }
+
+ .outcomes > div {
++  container-type: inline-size;
+   flex: 1 1 180px;
+   gap: 4px;
+   padding: 16px 20px;
+@@ -105,12 +176,12 @@
+
+ .cellValue {
+   font-family: var(--font-display);
+-  font-size: clamp(20px, 2.2vw, 24px);
++  font-size: var(--report-value-size);
+   font-weight: 600;
+   line-height: 1.2;
+   letter-spacing: -0.02em;
+   font-variant-numeric: tabular-nums;
+-  white-space: nowrap;
++  overflow-wrap: anywhere;
+ }
+
+ .cellNote {
+@@ -118,6 +189,14 @@
+   font-size: 13px;
+ }
+
++/* A frase "sem consultas no período" precisa de uma segunda linha
++   nas células estreitas, mesmo onde a porcentagem caberia em uma. */
++@container (inline-size < 11rem) {
++  .outcomes > div:not(:first-child) .cellNote {
++    min-block-size: 2lh;
++  }
++}
++
+ .metrics {
+   gap: 0;
+   overflow: hidden;
+diff --git a/src/app/route-loading-coverage.test.tsx b/src/app/route-loading-coverage.test.tsx
+index 63f45c2e106a28d15dbff91c2ca7bd8d74ddd698..12d9c18fbdd9f22615db7c3db3f7da1511f2bdd5 100644
+--- a/src/app/route-loading-coverage.test.tsx
++++ b/src/app/route-loading-coverage.test.tsx
+@@ -7,16 +7,95 @@ import { cleanup, render } from '@testing-library/react';
+ import { afterEach, describe, expect, it } from 'vitest';
+
+ import AgendaImportLoading from './(app)/(shell)/agenda/importar/loading';
++import CaixaLoading from './(app)/(shell)/caixa/loading';
+ import AssinaturaLoading from './(app)/(shell)/configuracoes/assinatura/loading';
+ import ConfiguracoesLoading from './(app)/(shell)/configuracoes/loading';
+ import ProcedimentosLoading from './(app)/(shell)/configuracoes/procedimentos/loading';
+ import RecursosLoading from './(app)/(shell)/configuracoes/recursos/loading';
+ import SugestoesLoading from './(app)/(shell)/configuracoes/sugestoes/loading';
++import ConsultorioLoading from './(app)/(shell)/consultorio/loading';
+ import FornecedoresLoading from './(app)/(shell)/financeiro/fornecedores/loading';
++import FinanceiroLoading from './(app)/(shell)/financeiro/loading';
+ import ModelosReceitaLoading from './(app)/(shell)/modelos-receita/loading';
+
+ afterEach(cleanup);
+
++describe('P-35 — altura das linhas durante o carregamento', () => {
++  it.each([
++    { route: '/consultorio', Loading: ConsultorioLoading },
++    { route: '/financeiro', Loading: FinanceiroLoading },
++    { route: '/caixa', Loading: CaixaLoading },
++  ])('$route reserva uma linha da descrição sob o título', ({ Loading }) => {
++    const { container } = render(<Loading />);
++    const copy = container.querySelector('[data-slot="page-header-copy"]');
++    expect(copy?.querySelector('p:not([data-slot]) .h-lh[aria-hidden="true"]')).toBeTruthy();
++    expect(container.querySelector('[role="status"]')?.closest('[aria-busy]')).toBeNull();
++  });
++
++  it.each([
++    {
++      route: '/caixa',
++      Loading: CaixaLoading,
++      selector: '[data-slot="page-header-copy"] p:not([data-slot])',
++      text: /^Recebimentos e pagamentos do dia · atualizado às \d{2}:\d{2}$/u,
++    },
++    {
++      route: '/financeiro',
++      Loading: FinanceiroLoading,
++      selector: '[data-slot="stat-card"]:last-child [data-slot="stat-hint"]',
++      text: /^Recebido menos pago, até \d{2}\/\d{2}$/u,
++    },
++  ])(
++    '$route reserva as quebras do texto longo sem exibir nem anunciar a amostra',
++    ({ Loading, selector, text }) => {
++      const { container } = render(<Loading />);
++      const sample = container.querySelector(selector)?.querySelector('.invisible');
++      expect(sample?.textContent ?? '').toMatch(text);
++      expect(sample?.closest('[aria-hidden="true"]')).toBeTruthy();
++      expect(sample?.parentElement?.classList.contains('grid')).toBe(true);
++    },
++  );
++
++  it.each([
++    { route: '/financeiro', Loading: FinanceiroLoading, count: 5 },
++    { route: '/caixa', Loading: CaixaLoading, count: 3 },
++  ])('$route mede cada valor com um dígito invisível e sem foco', ({ Loading, count }) => {
++    const { container } = render(<Loading />);
++    const values = container.querySelectorAll(
++      '[data-slot="metric-strip"] [data-slot="stat-value"]',
++    );
++    expect(values).toHaveLength(count);
++    for (const value of values) {
++      const sample = value.querySelector('.invisible');
++      expect(sample?.textContent ?? '').toMatch(/^\d$/u);
++      expect(sample?.parentElement?.getAttribute('aria-hidden')).toBe('true');
++      expect(value.querySelector('a, button, input, [tabindex]')).toBeNull();
++    }
++  });
++
++  it.each([
++    { route: '/financeiro', Loading: FinanceiroLoading, count: 5, icons: false },
++    { route: '/caixa', Loading: CaixaLoading, count: 3, icons: true },
++  ])(
++    '$route reserva as linhas do rótulo, valor e apoio de cada indicador',
++    ({ Loading, count, icons }) => {
++      const { container } = render(<Loading />);
++      const cells = container.querySelectorAll(
++        '[data-slot="metric-strip"] > [data-slot="stat-card"]',
++      );
++      expect(cells).toHaveLength(count);
++      for (const cell of cells) {
++        expect(cell.closest('[aria-hidden="true"]')).toBeTruthy();
++        for (const slot of ['stat-label', 'stat-value', 'stat-hint']) {
++          expect(cell.querySelector(`:scope > [data-slot="${slot}"] .h-lh`)).toBeTruthy();
++        }
++        const label = cell.querySelector('[data-slot="stat-label"]');
++        expect(label?.children).toHaveLength(icons ? 2 : 1);
++      }
++    },
++  );
++});
++
+ type SkeletonVariant = 'cards' | 'detail' | 'table';
+
+ const COVERAGE: Array<{
+@@ -62,12 +141,6 @@ const COVERAGE: Array<{
+     Loading: SugestoesLoading,
+   },
+   {
+-    route: '/agenda/importar',
+-    source: '(app)/(shell)/agenda/importar/loading.tsx',
+-    variant: 'detail',
+-    Loading: AgendaImportLoading,
+-  },
+-  {
+     route: '/financeiro/fornecedores',
+     source: '(app)/(shell)/financeiro/fornecedores/loading.tsx',
+     variant: 'table',
+@@ -76,6 +149,16 @@ const COVERAGE: Array<{
+ ];
+
+ describe('P-15/P-35 — cobertura de loading por anatomia', () => {
++  it('/agenda/importar reserva o formulário e a coluna de instruções sem controles ativos', () => {
++    const { container } = render(<AgendaImportLoading />);
++    const busy = container.querySelector('[aria-busy="true"]');
++    expect(busy?.querySelector('[data-slot="page-header"] + .grid')?.children).toHaveLength(2);
++    expect(busy?.querySelectorAll('a, button, input, textarea, select, [tabindex]')).toHaveLength(
++      0,
++    );
++    expect(container.querySelector('[role="status"]')?.closest('[aria-busy]')).toBeNull();
++  });
++
+   it.each(COVERAGE)(
+     '$route usa PageSkeleton/$variant e não duplica markup de skeleton',
+     (entry) => {
+diff --git a/src/components/painel/painel-shell.test.tsx b/src/components/painel/painel-shell.test.tsx
+index cd3290e8f120861eeb8ecf3e2a06559ffed0c7bd..61ecfcb21c4735dbb182d0f5c5b1cbcaa78089b6 100644
+--- a/src/components/painel/painel-shell.test.tsx
++++ b/src/components/painel/painel-shell.test.tsx
+@@ -2,7 +2,7 @@
+ import { act, type ComponentProps } from 'react';
+ import { hydrateRoot } from 'react-dom/client';
+ import { renderToString } from 'react-dom/server';
+-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
++import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+ import { afterEach, describe, expect, it, vi } from 'vitest';
+
+ const { navigation, toggleTheme, linkStatus } = vi.hoisted(() => ({
+@@ -23,6 +23,8 @@ vi.mock('@/components/shared/use-theme', () => ({
+ }));
+ vi.mock('./handoff-store', () => ({ useOpenHandoffCount: () => 2 }));
+
++import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
++import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from '@/components/ui/drawer';
+ import { PainelShell } from './painel-shell';
+
+ afterEach(() => {
+@@ -90,10 +92,13 @@ describe('shell tenant das referências HTML', () => {
+     expect(link.getAttribute('href')).toBe('/configuracoes/horarios');
+     expect(screen.queryByRole('link', { name: 'Documentação' })).toBeNull();
+   });
+-  it('oferece tema e logout POST diretamente no rodapé', () => {
++  it('oferece tema e logout POST diretamente no rodapé', async () => {
+     renderShell();
+-    fireEvent.click(screen.getByRole('button', { name: 'Tema claro. Alternar tema' }));
++    const tema = screen.getByRole('button', { name: 'Tema claro. Alternar tema' });
++    fireEvent.click(tema);
+     expect(toggleTheme).toHaveBeenCalledOnce();
++    // Aguarda a devolução do foco no próximo quadro antes de montar outro shell.
++    await waitFor(() => expect(document.activeElement).toBe(tema));
+     const logout = screen.getByRole('button', { name: 'Sair' });
+     const form = document.getElementById(logout.getAttribute('form') ?? '');
+     expect(form?.getAttribute('action')).toBe('/logout');
+@@ -123,6 +128,124 @@ describe('shell tenant das referências HTML', () => {
+     expect(document.documentElement.style.overflow).toBe('');
+     expect(document.activeElement).toBe(trigger);
+   });
++  it('prende o Tab na gaveta: do último controle volta ao primeiro e vice-versa', () => {
++    renderShell();
++    fireEvent.click(screen.getByRole('button', { name: /^Menu( \d+\+?)?: abrir navegação$/u }));
++    const drawer = screen.getByRole('dialog', { name: 'Navegação' });
++    const first = screen.getByRole('link', { name: 'Qoro — início' });
++    const last = Array.from(drawer.querySelectorAll<HTMLElement>('a[href], button')).at(-1)!;
++    last.focus();
++    expect(fireEvent.keyDown(document.activeElement!, { key: 'Tab' })).toBe(false);
++    expect(document.activeElement).toBe(first);
++    expect(fireEvent.keyDown(first, { key: 'Tab', shiftKey: true })).toBe(false);
++    expect(document.activeElement).toBe(last);
++  });
++  it('traz de volta à gaveta o Tab que parte de fora dela, nos dois sentidos', () => {
++    renderShell();
++    fireEvent.click(screen.getByRole('button', { name: /^Menu( \d+\+?)?: abrir navegação$/u }));
++    const drawer = screen.getByRole('dialog', { name: 'Navegação' });
++    const first = screen.getByRole('link', { name: 'Qoro — início' });
++    const last = Array.from(drawer.querySelectorAll<HTMLElement>('a[href], button')).at(-1)!;
++    // O foco cai no body quando o controle focado sai do DOM (o botão de tema remonta ao
++    // trocar pelo toque). Dali o Tab iria ao "Pular para o conteúdo", fora da gaveta modal.
++    (document.activeElement as HTMLElement).blur();
++    expect(document.activeElement).toBe(document.body);
++    expect(fireEvent.keyDown(document.body, { key: 'Tab' })).toBe(false);
++    expect(document.activeElement).toBe(first);
++    (document.activeElement as HTMLElement).blur();
++    expect(fireEvent.keyDown(document.body, { key: 'Tab', shiftKey: true })).toBe(false);
++    expect(document.activeElement).toBe(last);
++  });
++  it.each([false, true])('cede o Tab ao diálogo aberto fora da gaveta (Shift = %s)', (shiftKey) => {
++    renderShell();
++    fireEvent.click(screen.getByRole('button', { name: /^Menu( \d+\+?)?: abrir navegação$/u }));
++    // Como num portal, o diálogo é montado fora da árvore da gaveta.
++    render(
++      <div role="dialog" aria-modal="true" aria-label="Confirmação">
++        <button type="button">Confirmar</button>
++        <button type="button">Cancelar</button>
++      </div>,
++    );
++    const button = screen.getByRole('button', { name: shiftKey ? 'Cancelar' : 'Confirmar' });
++    button.focus();
++    expect(document.activeElement).toBe(button);
++    expect(fireEvent.keyDown(button, { key: 'Tab', shiftKey })).toBe(true);
++    expect(document.activeElement).toBe(button);
++  });
++  describe.each(['Dialog', 'Drawer'])('%s em portal', (tipo) => {
++    const Raiz = tipo === 'Dialog' ? Dialog : Drawer;
++    const Conteudo = tipo === 'Dialog' ? DialogContent : DrawerContent;
++    const Titulo = tipo === 'Dialog' ? DialogTitle : DrawerTitle;
++    const Descricao = tipo === 'Dialog' ? DialogDescription : DrawerDescription;
++
++    function abrirPortal(modo: 'padrão' | 'explícito' | 'não modal') {
++      render(
++        <Raiz defaultOpen {...(modo === 'não modal' ? { modal: false } : {})}>
++          <Conteudo showClose={false} {...(modo === 'explícito' ? { 'aria-modal': true } : {})}>
++            <Titulo>Confirmação</Titulo>
++            <Descricao>Escolha uma opção</Descricao>
++            <button type="button">Antes</button>
++            <button type="button">Meio</button>
++            <button type="button">Depois</button>
++          </Conteudo>
++        </Raiz>,
++      );
++      const meio = screen.getByRole('button', { name: 'Meio' });
++      act(() => meio.focus());
++      expect(document.activeElement).toBe(meio);
++      expect(meio.closest('.qoro-rail')).toBeNull();
++      const janela = screen.getByRole('dialog', { name: 'Confirmação' });
++      expect(janela.getAttribute('data-state')).toBe('open');
++      expect(janela.getAttribute('aria-modal')).toBe(modo === 'explícito' ? 'true' : null);
++      return meio;
++    }
++
++    for (const cenario of ['sem menu', 'com menu', 'com menu e aria-modal']) {
++      it.each([false, true])(cenario + ' deixa o Tab no botão central (Shift = %s)', (shiftKey) => {
++        renderShell();
++        if (cenario !== 'sem menu') {
++          fireEvent.click(screen.getByRole('button', { name: /^Menu.*abrir navegação/ }));
++          expect(screen.getByRole('dialog', { name: 'Navegação' })).toBeTruthy();
++        }
++        const meio = abrirPortal(cenario === 'com menu e aria-modal' ? 'explícito' : 'padrão');
++        expect(fireEvent.keyDown(meio, { key: 'Tab', shiftKey })).toBe(true);
++        expect(document.activeElement).toBe(meio);
++      });
++    }
++
++    it('Esc fecha primeiro o portal e devolve o foco à navegação', async () => {
++      renderShell();
++      const menu = screen.getByRole('button', { name: /^Menu.*abrir navegação/ });
++      fireEvent.click(menu);
++      const fechar = screen.getByRole('button', { name: 'Fechar navegação' });
++      expect(document.activeElement).toBe(fechar);
++      const meio = abrirPortal('padrão');
++      fireEvent.keyDown(meio, { key: 'Escape' });
++      await waitFor(() => expect(document.activeElement).toBe(fechar));
++      expect(menu.getAttribute('aria-expanded')).toBe('true');
++      fireEvent.keyDown(fechar, { key: 'Escape' });
++      expect(document.activeElement).toBe(menu);
++    });
++
++    it('recupera o Tab de um portal não modal', () => {
++      renderShell();
++      fireEvent.click(screen.getByRole('button', { name: /^Menu.*abrir navegação/ }));
++      const meio = abrirPortal('não modal');
++      expect(fireEvent.keyDown(meio, { key: 'Tab' })).toBe(false);
++      expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Qoro — início' }));
++    });
++  });
++  it('só recupera o foco externo se o Tab ainda não foi consumido', () => {
++    renderShell();
++    fireEvent.click(screen.getByRole('button', { name: /^Menu.*abrir navegação/ }));
++    const externo = screen.getByRole('link', { name: 'Pular para o conteúdo' });
++    externo.focus();
++    externo.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
++    fireEvent.keyDown(externo, { key: 'Tab' });
++    expect(document.activeElement).toBe(externo);
++    expect(fireEvent.keyDown(externo, { key: 'Tab' })).toBe(false);
++    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Qoro — início' }));
++  });
+   it('a troca de rota fecha a gaveta sem puxar o foco para o botão de menu', () => {
+     const shell = () => (
+       <PainelShell userName="Maria" settingsHref="/configuracoes">
+@@ -228,6 +351,123 @@ describe('sidebar: permissões, grupos e estados', () => {
+     ).toBe(false);
+   });
+
++  it('filtra por nome ou grupo sem acentos e conserva o destino autorizado', () => {
++    renderShell();
++    const busca = screen.getByRole('searchbox', { name: 'Buscar no menu' });
++    fireEvent.change(busca, { target: { value: '  PERMISSOES ' } });
++    expect(screen.getByRole('link', { name: 'Equipe & Permissões' }).getAttribute('href')).toBe(
++      '/equipe',
++    );
++    expect(screen.queryByRole('link', { name: 'Agenda' })).toBeNull();
++    expect(screen.getAllByRole('group')).toHaveLength(1);
++    fireEvent.change(busca, { target: { value: 'administracao' } });
++    const config = screen.getByRole('link', { name: 'Configurações' });
++    expect(config.getAttribute('href')).toBe('/configuracoes/horarios');
++    expect(config.getAttribute('aria-current')).toBe('page');
++    expect(screen.getByRole('link', { name: 'Ajuda' })).toBeTruthy();
++  });
++
++  it('busca só no menu autorizado e informa quando não há destinos', () => {
++    render(
++      <PainelShell settingsHref="/configuracoes" allowedModuleIds={['agenda', 'config']}>
++        <h1>Agenda</h1>
++      </PainelShell>,
++    );
++    const busca = screen.getByRole('searchbox', { name: 'Buscar no menu' });
++    fireEvent.change(busca, { target: { value: 'financeiro' } });
++    expect(screen.getByText('Nenhum destino encontrado.')).toBeTruthy();
++    expect(screen.queryByRole('link', { name: 'Financeiro' })).toBeNull();
++    expect(screen.queryByRole('group')).toBeNull();
++    expect(screen.getByRole('heading', { name: 'Agenda' })).toBeTruthy();
++    fireEvent.change(busca, { target: { value: 'agen' } });
++    expect(screen.queryByText('Nenhum destino encontrado.')).toBeNull();
++    expect(screen.getByText('1 destino encontrado.')).toBeTruthy();
++  });
++
++  it('leva o teclado à busca e ao primeiro resultado sem capturar a edição da página', () => {
++    render(
++      <PainelShell settingsHref="/configuracoes">
++        <textarea aria-label="Anotações" />
++      </PainelShell>,
++    );
++    const texto = screen.getByRole('textbox', { name: 'Anotações' });
++    texto.focus();
++    expect(fireEvent.keyDown(texto, { key: 'k', ctrlKey: true })).toBe(true);
++    expect(document.activeElement).toBe(texto);
++    texto.blur();
++    fireEvent.keyDown(document, { key: 'k', metaKey: true });
++    const busca = screen.getByRole('searchbox', { name: 'Buscar no menu' });
++    expect(document.activeElement).toBe(busca);
++    fireEvent.change(busca, { target: { value: 'consul' } });
++    fireEvent.keyDown(busca, { key: 'ArrowDown' });
++    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Consultório' }));
++    act(() => texto.focus());
++    expect(screen.getByRole('link', { name: 'Agenda' })).toBeTruthy();
++  });
++
++  it('abre com Enter só o destino único, depois que a composição do texto termina', () => {
++    renderShell();
++    const busca = screen.getByRole('searchbox', { name: 'Buscar no menu' });
++    const navegar = vi.fn((event: Event) => event.preventDefault());
++    const nav = screen.getByRole('navigation', { name: 'Navegação principal' });
++    nav.addEventListener('click', navegar);
++    fireEvent.change(busca, { target: { value: 'administracao' } });
++    fireEvent.keyDown(busca, { key: 'Enter' });
++    fireEvent.change(busca, { target: { value: 'config' } });
++    fireEvent.keyDown(busca, { key: 'Enter', isComposing: true });
++    expect(navegar).not.toHaveBeenCalled();
++    fireEvent.keyDown(busca, { key: 'Enter' });
++    expect(navegar).toHaveBeenCalledTimes(1);
++    expect(navegar.mock.calls[0]?.[0].target).toBe(
++      screen.getByRole('link', { name: 'Configurações' }),
++    );
++  });
++
++  it('mantém o resultado no lugar quando o foco sai sem destino antes do clique', () => {
++    renderShell();
++    const busca = screen.getByRole('searchbox', { name: 'Buscar no menu' });
++    busca.focus();
++    fireEvent.change(busca, { target: { value: 'config' } });
++    const destino = screen.getByRole('link', { name: 'Configurações' });
++    fireEvent.pointerDown(destino);
++    fireEvent.focusOut(busca, { relatedTarget: null });
++    expect(screen.queryByRole('link', { name: 'Agenda' })).toBeNull();
++    expect(screen.getByRole('link', { name: 'Configurações' })).toBe(destino);
++    fireEvent.pointerDown(screen.getByRole('main'));
++    expect(screen.getByRole('link', { name: 'Agenda' })).toBeTruthy();
++  });
++
++  it.each(['campo', 'resultado'])('Esc limpa a busca antes de fechar a gaveta (%s)', (foco) => {
++    renderShell();
++    const botao = screen.getByRole('button', { name: /^Menu.*abrir navegação/ });
++    fireEvent.click(botao);
++    const busca = screen.getByRole('searchbox', { name: 'Buscar no menu' });
++    busca.focus();
++    fireEvent.change(busca, { target: { value: 'agenda' } });
++    if (foco === 'resultado') fireEvent.keyDown(busca, { key: 'ArrowDown' });
++    const alvo = foco === 'campo' ? busca : screen.getByRole('link', { name: 'Agenda' });
++    expect(document.activeElement).toBe(alvo);
++    fireEvent.keyDown(alvo, { key: 'Escape' });
++    expect(botao.getAttribute('aria-expanded')).toBe('true');
++    expect(busca).toHaveProperty('value', '');
++    expect(document.activeElement).toBe(busca);
++    expect(screen.getByRole('link', { name: 'Ajuda' })).toBeTruthy();
++    fireEvent.keyDown(busca, { key: 'Escape' });
++    expect(botao.getAttribute('aria-expanded')).toBe('false');
++    expect(document.activeElement).toBe(botao);
++  });
++
++  it('fecha a gaveta com um único Esc sobre um destino sem busca', () => {
++    renderShell();
++    const botao = screen.getByRole('button', { name: /^Menu.*abrir navegação/ });
++    fireEvent.click(botao);
++    const destino = screen.getByRole('link', { name: 'Agenda' });
++    destino.focus();
++    fireEvent.keyDown(destino, { key: 'Escape' });
++    expect(botao.getAttribute('aria-expanded')).toBe('false');
++    expect(document.activeElement).toBe(botao);
++  });
++
+   it('nomeia cada grupo pelo título visível, na ordem do menu', () => {
+     renderShell();
+     const groups = screen
+diff --git a/src/components/painel/painel-shell.tsx b/src/components/painel/painel-shell.tsx
+index 0abc25b74e085af608df47103c4c55f3ba07d0d0..bb65894c887a16115b7e20e2ca457b703f20c664 100644
+--- a/src/components/painel/painel-shell.tsx
++++ b/src/components/painel/painel-shell.tsx
+@@ -2,13 +2,22 @@
+
+ import Link, { useLinkStatus } from 'next/link';
+ import { usePathname } from 'next/navigation';
+-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
++import {
++  useCallback,
++  useEffect,
++  useId,
++  useRef,
++  useState,
++  type ReactNode,
++  type SyntheticEvent,
++} from 'react';
+ import { Laptop, LogOut, Menu, Moon, PanelLeft, Sun, X } from 'lucide-react';
+
+ import { QoroMark } from '@/components/shared/qoro-mark';
+ import { SidebarUserMenu } from '@/components/shared/shell-chrome';
+ import { resolvePageLayout } from '@/components/shared/page-layout';
+ import { useTheme } from '@/components/shared/use-theme';
++import { SearchField } from '@/components/ui/filter-bar';
+ import { Toaster } from '@/components/ui/toaster';
+ import { TooltipProvider } from '@/components/ui/tooltip';
+ import { initialsFrom } from '@/components/ui/avatar';
+@@ -46,6 +55,10 @@ function conversationsWaiting(count: number): string {
+   return `${count} ${count === 1 ? 'conversa aguardando atendimento' : 'conversas aguardando atendimento'}`;
+ }
+
++function searchText(value: string) {
++  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR');
++}
++
+ /**
+  * Chrome do app da clínica — Qoro App v5 (novembro/2026).
+  *
+@@ -96,6 +109,8 @@ export function PainelShell({
+   // ninguém alimenta o store, então o contador simplesmente não aparece.
+   const handoffCount = useOpenHandoffCount();
+   const [navOpen, setNavOpen] = useState(false);
++  const [query, setQuery] = useState('');
++  const searchRef = useRef<HTMLInputElement>(null);
+   const pageLayout = resolvePageLayout(pathname);
+   const railInnerRef = useRef<HTMLDivElement>(null);
+   const closeButtonRef = useRef<HTMLButtonElement>(null);
+@@ -107,11 +122,13 @@ export function PainelShell({
+
+   const closeNav = useCallback(() => {
+     refocusToggleOnClose.current = true;
++    setQuery('');
+     setNavOpen(false);
+   }, []);
+
+   // fecha a gaveta do celular ao trocar de rota
+   useEffect(() => {
++    setQuery('');
+     setNavOpen(false);
+   }, [pathname]);
+
+@@ -120,20 +137,48 @@ export function PainelShell({
+   // até a pessoa tirar o ponteiro dali. Volta a abrir quando o ponteiro sai e
+   // entra de novo, ou com qualquer tecla dentro do menu.
+   const railRef = useRef<HTMLElement>(null);
++  const [peekOff, setPeekOff] = useState(false);
++
++  useEffect(() => {
++    const onShortcut = (event: KeyboardEvent) => {
++      if (
++        event.defaultPrevented ||
++        event.isComposing ||
++        event.altKey ||
++        event.shiftKey ||
++        !(event.ctrlKey || event.metaKey) ||
++        event.key.toLowerCase() !== 'k' ||
++        window.matchMedia(MOBILE_BAR_QUERY).matches ||
++        document.querySelector('dialog[open], [aria-modal="true"]') ||
++        document.activeElement?.closest(
++          'input, textarea, select, [contenteditable], [role="textbox"]',
++        )
++      )
++        return;
++      event.preventDefault();
++      setPeekOff(false);
++      searchRef.current?.focus();
++    };
++    document.addEventListener('keydown', onShortcut);
++    return () => document.removeEventListener('keydown', onShortcut);
++  }, []);
+
+   // Em telas baixas a lista rola em vez de espremer os itens (sidebar, 18/11): o destino atual
+   // fica sempre à vista, sem animação e só dentro da lista (a página não se move).
+   useEffect(() => {
+     const nav = railRef.current?.querySelector<HTMLElement>('.qoro-rail-nav');
++    if (nav && query) {
++      nav.scrollTop = 0;
++      return;
++    }
+     const ativo = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+     if (!nav || !ativo || nav.scrollHeight <= nav.clientHeight) return;
+     const topo = ativo.offsetTop - nav.offsetTop;
+     if (topo < nav.scrollTop || topo + ativo.offsetHeight > nav.scrollTop + nav.clientHeight) {
+       nav.scrollTop = Math.max(0, topo - (nav.clientHeight - ativo.offsetHeight) / 2);
+     }
+-  }, [pathname]);
++  }, [pathname, query]);
+
+-  const [peekOff, setPeekOff] = useState(false);
+   const lastPathname = useRef(pathname);
+   useEffect(() => {
+     if (lastPathname.current === pathname) return;
+@@ -166,17 +211,30 @@ export function PainelShell({
+       // Prende o Tab na gaveta: o painel por trás está `inert`, mas o link de
+       // pular conteúdo e o fim do documento ainda receberiam o foco.
+       const drawer = railInnerRef.current;
+-      if (event.key !== 'Tab' || !drawer || !drawer.contains(document.activeElement)) return;
++      if (event.key !== 'Tab' || event.defaultPrevented || !drawer) return;
+       const focusables = Array.from(drawer.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+         (el) => el.getClientRects().length > 0,
+       );
+       const first = focusables[0];
+       const last = focusables[focusables.length - 1];
+       if (!first || !last) return;
+-      if (event.shiftKey && document.activeElement === first) {
++      const active = document.activeElement;
++      if (!drawer.contains(active)) {
++        // Dialog e Drawer do Radix ocultam a navegação quando são modais,
++        // mesmo sem aria-modal. Um portal não modal também tem data-state="open".
++        if (
++          active?.closest('[aria-modal="true"]') ||
++          (active?.closest('[role="dialog"][data-state="open"]') &&
++            drawer.closest('[aria-hidden="true"]'))
++        ) {
++          return;
++        }
++        event.preventDefault();
++        (event.shiftKey ? last : first).focus();
++      } else if (event.shiftKey && active === first) {
+         event.preventDefault();
+         last.focus();
+-      } else if (!event.shiftKey && document.activeElement === last) {
++      } else if (!event.shiftKey && active === last) {
+         event.preventDefault();
+         first.focus();
+       }
+@@ -184,7 +242,10 @@ export function PainelShell({
+     // Girar o aparelho pode passar de 720 px, onde não há gaveta nem como fechá-la.
+     const mobileBar = window.matchMedia(MOBILE_BAR_QUERY);
+     const onViewportChange = () => {
+-      if (!mobileBar.matches) setNavOpen(false);
++      if (!mobileBar.matches) {
++        setQuery('');
++        setNavOpen(false);
++      }
+     };
+     document.addEventListener('keydown', onKeyDown);
+     mobileBar.addEventListener('change', onViewportChange);
+@@ -214,14 +275,29 @@ export function PainelShell({
+   const visibleModules = MODULES.filter(
+     (m) => !m.soon && m.href && (!allowedModuleIds || allowedModuleIds.includes(m.id)),
+   );
+-  const visibleGroups = GROUPS.filter((group) => visibleModules.some((m) => m.group === group));
++  const term = searchText(query.trim());
++  const results = term
++    ? visibleModules.filter((m) => searchText(`${m.label} ${m.group}`).includes(term))
++    : visibleModules;
++  const visibleGroups = GROUPS.filter((group) => results.some((m) => m.group === group));
+   const handoffText = handoffCount > 9 ? '9+' : String(handoffCount);
+   const showHandoff =
+     handoffCount > 0 && visibleModules.some((module) => module.id === 'conversas');
+
++  // O foco pode sair do campo sem destino antes do clique em um resultado.
++  function clearSearchOutsideMenu({ target }: SyntheticEvent) {
++    if (query && target instanceof Node && !railRef.current?.contains(target)) setQuery('');
++  }
++
+   return (
+     <TooltipProvider delayDuration={300}>
+-      <div data-qoro-shell="tenant" className="qoro-app" data-nav-open={navOpen ? 'true' : 'false'}>
++      <div
++        data-qoro-shell="tenant"
++        className="qoro-app"
++        data-nav-open={navOpen ? 'true' : 'false'}
++        onFocusCapture={clearSearchOutsideMenu}
++        onPointerDownCapture={clearSearchOutsideMenu}
++      >
+         <a className="qoro-skip-link" href="#qoro-main">
+           Pular para o conteúdo
+         </a>
+@@ -262,7 +338,65 @@ export function PainelShell({
+               </button>
+             </div>
+
+-            <nav className="qoro-rail-nav" aria-label="Navegação principal">
++            <div className="qoro-rail-search" data-state={query ? 'open' : undefined}>
++              <SearchField
++                ref={searchRef}
++                grow={false}
++                className="w-full"
++                aria-label="Buscar no menu"
++                aria-keyshortcuts="Control+k Meta+k"
++                aria-controls={`${idBase}-destinos`}
++                autoComplete="off"
++                spellCheck={false}
++                placeholder="Buscar"
++                value={query}
++                onChange={(event) => setQuery(event.currentTarget.value)}
++                onFocus={() => setPeekOff(false)}
++                onKeyDown={(event) => {
++                  if (event.nativeEvent.isComposing) return;
++                  if (event.key === 'Escape' && query) {
++                    event.preventDefault();
++                    setQuery('');
++                  }
++                  if (
++                    event.key === 'ArrowDown' ||
++                    (event.key === 'Enter' && term && results.length === 1)
++                  ) {
++                    const first =
++                      railRef.current?.querySelector<HTMLAnchorElement>('[data-slot="rail-link"]');
++                    if (!first) return;
++                    event.preventDefault();
++                    if (event.key === 'Enter') first.click();
++                    else first.focus();
++                  }
++                }}
++              />
++              {!query && (
++                <kbd className="qoro-rail-label" aria-hidden="true">
++                  Ctrl K
++                </kbd>
++              )}
++              <span role="status" className={results.length ? 'sr-only' : 'qoro-rail-empty'}>
++                {term &&
++                  (results.length === 0
++                    ? 'Nenhum destino encontrado.'
++                    : results.length === 1
++                      ? '1 destino encontrado.'
++                      : `${results.length} destinos encontrados.`)}
++              </span>
++            </div>
++
++            <nav
++              id={`${idBase}-destinos`}
++              className="qoro-rail-nav"
++              aria-label="Navegação principal"
++              onKeyDown={(event) => {
++                if (!navOpen || !query || event.key !== 'Escape' || event.defaultPrevented) return;
++                event.preventDefault();
++                setQuery('');
++                searchRef.current?.focus();
++              }}
++            >
+               {visibleGroups.map((group, index) => {
+                 const headingId = `${idBase}-grupo-${index}`;
+                 return (
+@@ -278,7 +412,7 @@ export function PainelShell({
+                         {group}
+                       </span>
+                     </span>
+-                    {visibleModules
++                    {results
+                       .filter((m) => m.group === group)
+                       .map((m) => {
+                         const href = m.id === 'config' ? settingsHref : m.href!;
+diff --git a/src/components/ui/link-segmented.tsx b/src/components/ui/link-segmented.tsx
+index 723deaeedb83c59544fdc179c3de6e83977f3a31..bfa888c69fefb3d56f0b0b35022f055b0d4c1d75 100644
+--- a/src/components/ui/link-segmented.tsx
++++ b/src/components/ui/link-segmented.tsx
+@@ -1,9 +1,28 @@
+ import Link from 'next/link';
+
+ import { cn } from '@/lib/ui/cn';
++import { Skeleton } from './skeleton';
+
+ export type LinkSegment = { label: string; href: string; active: boolean };
+
++const GROUP =
++  'inline-flex flex-wrap gap-0.5 rounded-(--btn-radius) border border-border bg-surface-2 p-[3px]';
++const SEGMENT =
++  'inline-flex h-7 items-center rounded-(--tag-radius) px-2.5 text-(length:--fs-sm) font-medium whitespace-nowrap no-underline transition-colors duration-(--dur-fast)';
++
++/** Cada opção ocupa a largura do seu rótulo e pode passar para a linha seguinte. */
++export function LinkSegmentedSkeleton({ items }: { items: readonly Pick<LinkSegment, 'label'>[] }) {
++  return (
++    <div data-slot="link-segmented" aria-hidden="true" className={GROUP}>
++      {items.map(({ label }) => (
++        <Skeleton key={label} className={SEGMENT}>
++          <span className="invisible">{label}</span>
++        </Skeleton>
++      ))}
++    </div>
++  );
++}
++
+ /**
+  * Filtro segmentado dirigido pela URL (ex.: Ativos / Removidos).
+  *
+@@ -30,10 +49,7 @@ export function LinkSegmented({
+       {...(landmark ? {} : { role: 'group' })}
+       aria-label={label}
+       data-slot="link-segmented"
+-      className={cn(
+-        'inline-flex flex-wrap gap-0.5 rounded-(--btn-radius) border border-border bg-surface-2 p-[3px]',
+-        className,
+-      )}
++      className={cn(GROUP, className)}
+     >
+       {items.map((item) => (
+         <Link
+@@ -42,7 +58,7 @@ export function LinkSegmented({
+           prefetch={false}
+           aria-current={item.active ? 'page' : undefined}
+           className={cn(
+-            'inline-flex h-7 items-center rounded-(--tag-radius) px-2.5 text-(length:--fs-sm) font-medium whitespace-nowrap no-underline transition-colors duration-(--dur-fast)',
++            SEGMENT,
+             item.active
+               ? 'bg-surface text-fg shadow-[0_0_0_1px_var(--border),var(--elev-1)]'
+               : 'text-fg-muted hover:text-fg',
+diff --git a/src/components/ui/page-skeleton.test.tsx b/src/components/ui/page-skeleton.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..7f1191198e573c696c27786cbe905c0c6440482f
+--- /dev/null
++++ b/src/components/ui/page-skeleton.test.tsx
+@@ -0,0 +1,31 @@
++// @vitest-environment happy-dom
++import { cleanup, render } from '@testing-library/react';
++import { afterEach, describe, expect, it } from 'vitest';
++
++import { PageSkeleton } from './page-skeleton';
++
++afterEach(cleanup);
++
++// P-35 (docs/desing_novo.md): o Consultório ganhou esqueleto próprio na geometria do quadro, e a
++// variante "board" de três colunas iguais, que produzia o salto, ficou sem chamadores.
++describe('PageSkeleton — sem a variante "board"', () => {
++  it('"board" não tem mais anatomia própria: cai no esqueleto de tabela', () => {
++    const tabela = render(<PageSkeleton variant="table" />).container.innerHTML;
++    cleanup();
++    // @ts-expect-error a variante "board" saiu do tipo das variantes.
++    const board = render(<PageSkeleton variant="board" />).container.innerHTML;
++    expect(board).toBe(tabela);
++  });
++});
++
++// P-35: Financeiro e Caixa ganharam esqueletos próprios (cinco e três indicadores em faixa única),
++// e a variante "stats-table", com quatro cartões soltos sobre uma tabela, ficou sem chamadores.
++describe('PageSkeleton — sem a variante "stats-table"', () => {
++  it('"stats-table" não tem mais anatomia própria: cai no esqueleto de tabela', () => {
++    const tabela = render(<PageSkeleton variant="table" />).container.innerHTML;
++    cleanup();
++    // @ts-expect-error a variante "stats-table" saiu do tipo das variantes.
++    const statsTable = render(<PageSkeleton variant="stats-table" />).container.innerHTML;
++    expect(statsTable).toBe(tabela);
++  });
++});
+diff --git a/src/components/ui/page-skeleton.tsx b/src/components/ui/page-skeleton.tsx
+index 11afe03bc6a1a475779945911983482a4297ef64..845342eec6be927f10dbe35efc43f5162d2ddc9c 100644
+--- a/src/components/ui/page-skeleton.tsx
++++ b/src/components/ui/page-skeleton.tsx
+@@ -7,7 +7,7 @@ import { Skeleton, SkeletonCard, SkeletonTable } from './skeleton';
+ export function PageSkeleton({
+   variant = 'table',
+ }: {
+-  variant?: 'table' | 'cards' | 'stats-table' | 'stats-cards' | 'board' | 'detail';
++  variant?: 'table' | 'cards' | 'stats-cards' | 'detail';
+ }) {
+   const header = (
+     <div className="mb-(--sp-5) flex flex-col gap-2.5">
+@@ -36,14 +36,6 @@ export function PageSkeleton({
+           </div>
+         </div>
+       );
+-    case 'stats-table':
+-      return (
+-        <div aria-busy="true">
+-          {header}
+-          {statRow}
+-          <SkeletonTable rows={6} />
+-        </div>
+-      );
+     case 'stats-cards':
+       return (
+         <div aria-busy="true">
+@@ -55,21 +47,6 @@ export function PageSkeleton({
+           </div>
+         </div>
+       );
+-    case 'board':
+-      return (
+-        <div aria-busy="true">
+-          {header}
+-          <div className="grid gap-(--sp-4) lg:grid-cols-3">
+-            {Array.from({ length: 3 }).map((_, col) => (
+-              <div key={col} className="flex flex-col gap-(--sp-3)">
+-                <Skeleton className="h-4 w-32" />
+-                <SkeletonCard lines={2} />
+-                <SkeletonCard lines={2} />
+-              </div>
+-            ))}
+-          </div>
+-        </div>
+-      );
+     case 'detail':
+       return (
+         <div aria-busy="true">
+diff --git a/src/components/ui/skeleton.tsx b/src/components/ui/skeleton.tsx
+index c940c75a5b84137cb6e49e2da4aca8b1e62c2243..b7adf8d3c81e2cb0b1d6af9003470cb0f0a319e5 100644
+--- a/src/components/ui/skeleton.tsx
++++ b/src/components/ui/skeleton.tsx
+@@ -19,6 +19,37 @@ export function SkeletonText({ className }: { className?: string | undefined })
+   return <span aria-hidden="true" className={cn('block', SHIMMER, className)} />;
+ }
+
++/** Reserva uma linha do texto real (1lh) e centraliza o brilho na altura da fonte. */
++export function SkeletonLine({
++  className,
++  sample,
++}: {
++  className: string;
++  sample?: string | undefined;
++}) {
++  const line = (
++    <span
++      aria-hidden="true"
++      className={cn(
++        'flex h-lh max-w-full items-center',
++        sample && 'col-start-1 row-start-1',
++        className,
++      )}
++    >
++      <SkeletonText className="h-[1em] w-full" />
++    </span>
++  );
++  if (!sample) return line;
++
++  // Na mesma célula, a amostra invisível determina a altura mesmo quando o texto quebra.
++  return (
++    <span aria-hidden="true" className="grid w-full min-w-0 grid-cols-1 items-center">
++      <span className="invisible col-start-1 row-start-1">{sample}</span>
++      {line}
++    </span>
++  );
++}
++
+ /** Pré-composição: card em carregamento (para loading.tsx). */
+ export function SkeletonCard({ className, lines = 3 }: { className?: string; lines?: number }) {
+   return (
+diff --git a/src/components/ui/stat-card.tsx b/src/components/ui/stat-card.tsx
+index adb181782db23fea48af10f2425b2d9e9f63e60e..aa1b22d98e4826715aa7e73aaf86f3b049b3157d 100644
+--- a/src/components/ui/stat-card.tsx
++++ b/src/components/ui/stat-card.tsx
+@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
+
+ import { cn } from '@/lib/ui/cn';
+ import { cardSurfaceClassName } from './card';
++import { SkeletonLine, SkeletonText } from './skeleton';
+
+ /**
+  * Direção da variação (para onde a seta aponta) e o TOM (se isso é bom ou ruim)
+@@ -18,6 +19,25 @@ export type StatDelta = {
+   label: ReactNode;
+ };
+
++/** O dígito invisível reserva a linha do valor com o mesmo arredondamento
++ * do texto pronto quando a fonte responsiva tem tamanho fracionário. */
++export function StatCardSkeleton({
++  withIcon = false,
++  hintSample,
++}: {
++  withIcon?: boolean;
++  hintSample?: string;
++}) {
++  return (
++    <StatCard
++      label={<SkeletonLine className="w-20" />}
++      value={<SkeletonLine className="w-2/5" sample="0" />}
++      hint={<SkeletonLine className="w-3/4" sample={hintSample} />}
++      icon={withIcon ? <SkeletonText className="size-3.5" /> : null}
++    />
++  );
++}
++
+ /** StatCard — DS v2 §stat. Unifica os padrões antigos de KPI. */
+ export function StatCard({
+   label,
