@@ -3,6 +3,11 @@
   "framework": "nextjs",
   "buildCommand": "pnpm build",
   "installCommand": "pnpm install --frozen-lockfile",
+  "git": {
+    "deploymentEnabled": {
+      "qoro-qa/onda1-fin-r15-2859f5b6-a": false
+    }
+  },
   "crons": [
     {
       "path": "/api/cron/outbox",

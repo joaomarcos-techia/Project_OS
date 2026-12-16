@@ -1,0 +1,3437 @@
+diff --git a/src/app/(admin)/admin/admin-empty-states.test.tsx b/src/app/(admin)/admin/admin-empty-states.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..63ff9a9ac76ea2369130b41f184aa5af8ae88e58
+--- /dev/null
++++ b/src/app/(admin)/admin/admin-empty-states.test.tsx
+@@ -0,0 +1,131 @@
++// @vitest-environment happy-dom
++import { cleanup, render, screen } from '@testing-library/react';
++import { afterEach, describe, expect, it, vi } from 'vitest';
++
++// P-14 (desing_novo.md): os painéis do /admin mostravam o vazio com um <p> centralizado
++// feito à mão. Dentro de PanelCard o vazio é o EmptyState compacto, com o mesmo texto.
++// Dados fictícios e vazios; nenhuma consulta real.
++
++vi.mock('./_lib/guard', () => ({ guardAdminAccess: vi.fn(async () => undefined) }));
++vi.mock('./_lib/repositories/billing.repo', () => ({
++  billingOverviewRepository: {
++    getOverview: vi.fn(async () => ({
++      mrrCents: 0,
++      arrCents: 0,
++      open: [],
++      overdue: [],
++      dunning: [],
++      refunds: [],
++    })),
++  },
++}));
++vi.mock('./_lib/repositories/metrics.repo', () => ({
++  adminMetricsRepository: {
++    getMrrTrend: vi.fn(async () => []),
++    getUsage: vi.fn(async () => ({
++      dau: 0,
++      wau: 0,
++      aiConversations: 0,
++      aiMessages: 0,
++      dailyAvgMessages: 0,
++      geminiCostUsd: 0,
++    })),
++    getDailyTrends: vi.fn(async () => []),
++    getTopAiConsumers: vi.fn(async () => []),
++  },
++}));
++vi.mock('./_lib/repositories/feedback.repo', () => ({
++  isFeedbackStatus: () => false,
++  isFeedbackCategory: () => false,
++  isFeedbackOrder: () => false,
++  listFeedback: vi.fn(async () => ({ rows: [], total: 0, page: 1, pageCount: 1 })),
++  getFeedbackMetrics: vi.fn(async () => ({
++    total: 0,
++    completed: 0,
++    avgHoursToClose: null,
++    byStatus: [],
++    byMonth: [],
++    byCategory: [],
++    topClinics: [],
++  })),
++}));
++
++import BillingPage from './billing/page';
++import FeedbacksPage from './feedbacks/page';
++import MetricasPage from './metricas/page';
++import { InvitesTable } from './clinicas/invites-table';
++
++afterEach(cleanup);
++
++function emptyOf(panelTitle: string) {
++  const panel = screen
++    .getByRole('heading', { name: panelTitle })
++    .closest('[data-slot="panel-card"]');
++  expect(panel).not.toBeNull();
++  const empty = panel!.querySelectorAll('[data-slot="empty-state"]');
++  expect(empty).toHaveLength(1);
++  return empty[0]!;
++}
++
++function expectCompactEmpty(panelTitle: string, text: string) {
++  const empty = emptyOf(panelTitle);
++  expect(empty.getAttribute('data-variant')).toBe('compact');
++  expect(empty.textContent).toBe(text);
++  expect(empty.closest('[data-slot="panel-card"]')?.querySelector('p.text-center')).toBeNull();
++}
++
++describe('P-14 — vazios dos painéis do /admin', () => {
++  it('Pagamentos: receita sem faturas pagas', async () => {
++    render(await BillingPage());
++    expectCompactEmpty('Receita · últimos 6 meses', 'Sem faturas pagas no período.');
++  });
++
++  it('Feedbacks: por status e por mês', async () => {
++    render(await FeedbacksPage({ searchParams: Promise.resolve({}) }));
++    expectCompactEmpty('Por status', 'Sem dados.');
++    expectCompactEmpty('Recebidos por mês', 'Sem dados no período.');
++  });
++
++  it('Métricas: usuários ativos e custo diário', async () => {
++    render(await MetricasPage());
++    expectCompactEmpty('Usuários ativos diários · 14 dias', 'Sem atividade no período.');
++    expectCompactEmpty('Custo Gemini diário · 14 dias', 'Sem custo no período.');
++  });
++});
++
++// P-14 + padrão CRUD (desing_novo.md L92: TableWrap → TableToolbar → Table → EmptyState):
++// as tabelas secundárias do /admin mostravam o vazio com um <p> solto.
++function expectTableEmpty(tableTitle: string, title: string, description?: string) {
++  const wrap = screen
++    .getByRole('heading', { name: tableTitle })
++    .closest('[data-slot="table-wrap"]');
++  expect(wrap).not.toBeNull();
++  const empty = wrap!.querySelectorAll('[data-slot="empty-state"]');
++  expect(empty).toHaveLength(1);
++  expect(empty[0]!.getAttribute('data-variant')).toBe('compact');
++  expect(empty[0]!.querySelector('b')?.textContent).toBe(title);
++  expect(empty[0]!.querySelector('p')?.textContent).toBe(description);
++  expect(wrap!.querySelector(':scope > p')).toBeNull();
++}
++
++describe('P-14 — vazios das tabelas do /admin', () => {
++  it('Pagamentos: faturas recentes', async () => {
++    render(await BillingPage());
++    expectTableEmpty('Faturas recentes', 'Nenhuma fatura em aberto.');
++  });
++
++  it('Métricas: maiores consumidores de IA', async () => {
++    render(await MetricasPage());
++    expectTableEmpty('Maiores consumidores de IA', 'Sem dados de consumo no período.');
++  });
++
++  it('Clínicas: convites', () => {
++    render(<InvitesTable invites={[]} formatDateTime={{}} />);
++    expectTableEmpty(
++      'Convites',
++      'Nenhum convite.',
++      'Use Nova Clínica para gerar um link de onboarding.',
++    );
++    expect(screen.getByText('Nova Clínica').tagName).toBe('B');
++  });
++});
+diff --git a/src/app/(admin)/admin/billing/page.tsx b/src/app/(admin)/admin/billing/page.tsx
+index 042c20cd51d1b024aca468a1a191b13a6ebf5f11..fd58721c96ebfd1e554f464faa2129b7239ea9c2 100644
+--- a/src/app/(admin)/admin/billing/page.tsx
++++ b/src/app/(admin)/admin/billing/page.tsx
+@@ -3,6 +3,7 @@ import Link from 'next/link';
+
+ import { Badge } from '@/components/ui/badge';
+ import { Card } from '@/components/ui/card';
++import { EmptyState } from '@/components/ui/empty-state';
+ import { PageHeader } from '@/components/ui/page-header';
+ import { PanelCard } from '@/components/ui/panel-card';
+ import {
+@@ -89,7 +90,7 @@ export default async function BillingPage() {
+           </span>
+         </TableToolbar>
+         {invoices.length === 0 ? (
+-          <p className="px-5 py-4 text-sm text-fg-subtle">Nenhuma fatura em aberto.</p>
++          <EmptyState variant="compact" title="Nenhuma fatura em aberto." />
+         ) : (
+           <TableScroll>
+             <Table className="min-w-155">
+@@ -180,9 +181,7 @@ export default async function BillingPage() {
+           {bars.some((b) => b.value > 0) ? (
+             <Bars data={bars} />
+           ) : (
+-            <p className="py-(--sp-6) text-center text-(length:--fs-sm) text-fg-subtle">
+-              Sem faturas pagas no período.
+-            </p>
++            <EmptyState variant="compact" title="Sem faturas pagas no período." />
+           )}
+         </PanelCard>
+       </div>
+diff --git a/src/app/(admin)/admin/clinicas/invites-table.tsx b/src/app/(admin)/admin/clinicas/invites-table.tsx
+index 2897d4eaaa74d950597c1cf4a95b27149f135e7b..f02e87adbf6a7d74c314da386ddb82bd4a1522bb 100644
+--- a/src/app/(admin)/admin/clinicas/invites-table.tsx
++++ b/src/app/(admin)/admin/clinicas/invites-table.tsx
+@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
+ import { useState } from 'react';
+
+ import { Badge } from '@/components/ui/badge';
++import { EmptyState } from '@/components/ui/empty-state';
+ import {
+   Table,
+   TableBody,
+@@ -63,9 +64,15 @@ export function InvitesTable({
+         </span>
+       </TableToolbar>
+       {invites.length === 0 ? (
+-        <p className="px-5 py-4 text-sm text-fg-subtle">
+-          Nenhum convite. Use <b>Nova Clínica</b> para gerar um link de onboarding.
+-        </p>
++        <EmptyState
++          variant="compact"
++          title="Nenhum convite."
++          description={
++            <>
++              Use <b>Nova Clínica</b> para gerar um link de onboarding.
++            </>
++          }
++        />
+       ) : (
+         <>
+           <TableScroll>
+diff --git a/src/app/(admin)/admin/feedbacks/page.tsx b/src/app/(admin)/admin/feedbacks/page.tsx
+index fa8668b54655e5809c3ef59d6a8dc587f3996f3b..b42c73fc225d68e1872619e497e3f23aa20267ce 100644
+--- a/src/app/(admin)/admin/feedbacks/page.tsx
++++ b/src/app/(admin)/admin/feedbacks/page.tsx
+@@ -178,9 +178,7 @@ export default async function FeedbacksPage({
+               }))}
+             />
+           ) : (
+-            <p className="py-(--sp-6) text-center text-(length:--fs-sm) text-fg-subtle">
+-              Sem dados.
+-            </p>
++            <EmptyState variant="compact" title="Sem dados." />
+           )}
+         </PanelCard>
+         <PanelCard title="Recebidos por mês">
+@@ -193,9 +191,7 @@ export default async function FeedbacksPage({
+               }))}
+             />
+           ) : (
+-            <p className="py-(--sp-6) text-center text-(length:--fs-sm) text-fg-subtle">
+-              Sem dados no período.
+-            </p>
++            <EmptyState variant="compact" title="Sem dados no período." />
+           )}
+         </PanelCard>
+       </div>
+diff --git a/src/app/(admin)/admin/metricas/page.tsx b/src/app/(admin)/admin/metricas/page.tsx
+index b43396211e8517d2646bff0dd8833b3dbb27f874..0aad9ff1bacac6b0e2b8492c69c307d6af94b8c4 100644
+--- a/src/app/(admin)/admin/metricas/page.tsx
++++ b/src/app/(admin)/admin/metricas/page.tsx
+@@ -1,4 +1,5 @@
+ import type { Metadata } from 'next';
++import { EmptyState } from '@/components/ui/empty-state';
+ import { PageHeader } from '@/components/ui/page-header';
+ import { PanelCard } from '@/components/ui/panel-card';
+ import {
+@@ -73,18 +74,14 @@ export default async function MetricasPage() {
+           {userBars.some((b) => b.value > 0) ? (
+             <Bars data={userBars} />
+           ) : (
+-            <p className="py-(--sp-6) text-center text-(length:--fs-sm) text-fg-subtle">
+-              Sem atividade no período.
+-            </p>
++            <EmptyState variant="compact" title="Sem atividade no período." />
+           )}
+         </PanelCard>
+         <PanelCard title="Custo Gemini diário · 14 dias">
+           {costBars.some((b) => b.value > 0) ? (
+             <Bars data={costBars} />
+           ) : (
+-            <p className="py-(--sp-6) text-center text-(length:--fs-sm) text-fg-subtle">
+-              Sem custo no período.
+-            </p>
++            <EmptyState variant="compact" title="Sem custo no período." />
+           )}
+         </PanelCard>
+       </div>
+@@ -96,7 +93,7 @@ export default async function MetricasPage() {
+           <span className="text-(length:--fs-xs) text-fg-subtle">por custo · 30 dias</span>
+         </TableToolbar>
+         {top.length === 0 ? (
+-          <p className="px-5 py-4 text-sm text-fg-subtle">Sem dados de consumo no período.</p>
++          <EmptyState variant="compact" title="Sem dados de consumo no período." />
+         ) : (
+           <TableScroll>
+             <Table className="min-w-160">
+diff --git a/src/app/(app)/(shell)/_painel/app-shell.css b/src/app/(app)/(shell)/_painel/app-shell.css
+index 51268cac14fdfb17d7319b5ac645560f1b1a05ef..ae6a29c7309ccddf1cc630684f107322a9e9f1a5 100644
+--- a/src/app/(app)/(shell)/_painel/app-shell.css
++++ b/src/app/(app)/(shell)/_painel/app-shell.css
+@@ -1,3 +1,68 @@
++/* A busca permanece acessível quando a lista de destinos precisa rolar. */
++[data-qoro-shell='tenant'] .qoro-rail-search {
++  position: relative;
++  flex: none;
++}
++
++[data-qoro-shell='tenant'] .qoro-rail-search input {
++  min-width: 0;
++  min-height: max(var(--hit-target), var(--sp-10));
++  border-radius: var(--rail-pill-radius);
++  background: var(--rail-hover);
++  padding-right: var(--sp-1);
++}
++
++[data-qoro-shell='tenant'] .qoro-rail-search svg {
++  left: calc((var(--rail-w) - 1rem) / 2);
++}
++
++[data-qoro-shell='tenant'] .qoro-rail-search input::placeholder {
++  opacity: var(--rail-label-opacity);
++  color: var(--nav-link-fg);
++}
++
++[data-qoro-shell='tenant'] .qoro-rail-search input:focus {
++  background: var(--field-bg-focus);
++  outline: 2px solid var(--field-border-focus);
++  outline-offset: -2px;
++}
++
++[data-qoro-shell='tenant'] .qoro-rail-search kbd {
++  position: absolute;
++  right: var(--sp-2);
++  top: 50%;
++  transform: translateY(-50%);
++  padding: 0 var(--sp-1);
++  border-radius: var(--sp-1);
++  background: var(--card);
++  color: var(--nav-link-fg);
++  font: inherit;
++  font-size: var(--fs-xs);
++  pointer-events: none;
++}
++
++[data-qoro-shell='tenant'] .qoro-rail-search:focus-within kbd {
++  display: none;
++}
++
++[data-qoro-shell='tenant'] .qoro-rail-empty {
++  display: block;
++  margin: var(--sp-3) var(--sp-2);
++  color: var(--nav-link-fg);
++  font-size: var(--fs-body-sm);
++  text-wrap: pretty;
++}
++
++@media (max-width: 720px) {
++  [data-qoro-shell='tenant'][data-nav-open='false'] .qoro-rail-search,
++  [data-qoro-shell='tenant'] .qoro-rail-search kbd {
++    display: none;
++  }
++  [data-qoro-shell='tenant'] .qoro-rail-search input {
++    font-size: 1rem;
++  }
++}
++
+ @layer components {
+   /* =====================================================================
+    ClinicaOS — Painel (app shell). Built strictly on DS tokens.
+diff --git a/src/app/(app)/(shell)/_painel/feedback-launcher.test.tsx b/src/app/(app)/(shell)/_painel/feedback-launcher.test.tsx
+index 8ac7eba6d4de53b89a41d80c08dc09eaae9f24ee..0077d53844ef0a65b122c2b36dd1318276b8f2e8 100644
+--- a/src/app/(app)/(shell)/_painel/feedback-launcher.test.tsx
++++ b/src/app/(app)/(shell)/_painel/feedback-launcher.test.tsx
+@@ -81,6 +81,30 @@ describe('FeedbackLauncher', () => {
+     expect(screen.queryByRole('dialog')).toBeNull();
+   });
+
++  it('no Financeiro, Esc devolve o foco e o rascunho sobrevive à troca de rota', async () => {
++    m.pathname = '/financeiro';
++    const view = render(<FeedbackLauncher />);
++    const botao = trigger();
++    botao.focus();
++    fireEvent.click(botao);
++    fill();
++    fireEvent.keyDown(title(), { key: 'Escape' });
++    await vi.waitFor(() => expect(document.activeElement).toBe(botao));
++    expect(screen.queryByRole('dialog')).toBeNull();
++
++    fireEvent.click(botao);
++    expect(title().value).toBe('Filtro por médico');
++    m.pathname = '/agenda';
++    view.rerender(<FeedbackLauncher />);
++    expect(screen.queryByRole('dialog')).toBeNull();
++    expect(trigger()).toBe(botao);
++    m.pathname = '/financeiro';
++    view.rerender(<FeedbackLauncher />);
++    fireEvent.click(trigger());
++    expect(description().value).toBe('Quero filtrar a agenda por médico.');
++    expect(m.submitFeedbackAction).not.toHaveBeenCalled();
++  });
++
+   it('devolve o texto e a mesma chave a quem fechou depois de um envio sem confirmação', async () => {
+     m.submitFeedbackAction.mockRejectedValueOnce(new Error('rede'));
+     m.submitFeedbackAction.mockResolvedValue({ error: null, success: true, protocol: PROTOCOL });
+diff --git a/src/app/(app)/(shell)/_painel/financial-copy.ts b/src/app/(app)/(shell)/_painel/financial-copy.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c5358486dd829de433eed94ec55ec13b8034ca5f
+--- /dev/null
++++ b/src/app/(app)/(shell)/_painel/financial-copy.ts
+@@ -0,0 +1,14 @@
++/** O carregamento usa os mesmos textos para reservar as quebras de linha da tela pronta. */
++export function cashDescription(atualizadoEm: string) {
++  return `Recebimentos e pagamentos do dia · atualizado às ${atualizadoEm}`;
++}
++
++export function balanceHint(dia: string) {
++  return `Recebido menos pago, até ${dia}`;
++}
++
++export const TIPOS_LANCAMENTO = [
++  { label: 'Todos os tipos', tipo: undefined },
++  { label: 'A receber', tipo: 'receber' },
++  { label: 'A pagar', tipo: 'pagar' },
++] as const;
+diff --git a/src/app/(app)/(shell)/caixa/caixa-view.test.tsx b/src/app/(app)/(shell)/caixa/caixa-view.test.tsx
+index 02e09da015ad96edde41e075fb6c2109b7871e72..304e823fc07c514c8c070e0c57cf21c5f4de92b3 100644
+--- a/src/app/(app)/(shell)/caixa/caixa-view.test.tsx
++++ b/src/app/(app)/(shell)/caixa/caixa-view.test.tsx
+@@ -32,6 +32,7 @@ import {
+   reviewProfessionalPayoutAction,
+ } from './actions';
+ import { CaixaView, type FailedChargeItem, type ManualRefundItem } from './caixa-view';
++import Loading from './loading';
+ import { PENDING_KEYS_STORAGE_KEY, resumoDoPedido } from './pending-keys';
+
+ const METHODS = [{ code: 'pix', label: 'PIX' }];
+@@ -125,6 +126,16 @@ beforeEach(() => {
+ afterEach(cleanup);
+
+ describe('CaixaView — work queue, rótulos e RBAC', () => {
++  it('mantém a mesma moldura nas três filas durante e após o carregamento', () => {
++    const { container, rerender } = render(<Loading />);
++    const molduras = () =>
++      Array.from(container.querySelectorAll('section.qoro-cash-queue'), (fila) => fila.className);
++    const carregando = molduras();
++    expect(carregando).toHaveLength(3);
++    rerender(<CaixaView {...base} />);
++    expect(molduras()).toEqual(carregando);
++  });
++
+   it('mantém paciente e procedimento como contexto principal do recebível', () => {
+     render(<CaixaView {...base} pendentes={[item()]} />);
+
+@@ -555,7 +566,9 @@ describe('CaixaView — work queue, rótulos e RBAC', () => {
+       for (const [resumo, valor] of Object.entries(lido)) {
+         expect(resumo).toMatch(/^[0-9a-f]{20,}$/u);
+         expect(Object.keys(valor).sort()).toEqual(['ate', 'chave']);
+-        expect(valor.chave).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
++        expect(valor.chave).toMatch(
++          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
++        );
+         expect(typeof valor.ate).toBe('number');
+       }
+
+diff --git a/src/app/(app)/(shell)/caixa/caixa-view.tsx b/src/app/(app)/(shell)/caixa/caixa-view.tsx
+index 412d3848a33efb58027189895949b26c1461c6cb..34dcc452063a5e1c9f5406e859c060dcfbc4ab4e 100644
+--- a/src/app/(app)/(shell)/caixa/caixa-view.tsx
++++ b/src/app/(app)/(shell)/caixa/caixa-view.tsx
+@@ -35,6 +35,7 @@ import { StatCard } from '@/components/ui/stat-card';
+ import { formatBRL } from '@/lib/format';
+ import { uuidv4 } from '@/lib/ui/uuid';
+
++import { cashDescription } from '../_painel/financial-copy';
+ import { cancelLancamentoAction, confirmPaymentAction, createEstornoAction } from './actions';
+ import { outstandingBalance } from './caixa-money';
+ import {
+@@ -273,7 +274,7 @@ export function CaixaView({
+         icon={<Banknote aria-hidden="true" />}
+         title="Caixa"
+         headline={`Hoje, ${hoje}`}
+-        description={`Recebimentos e pagamentos do dia · atualizado às ${atualizadoEm}`}
++        description={cashDescription(atualizadoEm)}
+         actions={
+           <Link href="/financeiro" className={buttonVariants({ variant: 'secondary' })}>
+             <Wallet aria-hidden="true" className="size-4 text-fg-subtle" />
+diff --git a/src/app/(app)/(shell)/caixa/cash-queue-styles.ts b/src/app/(app)/(shell)/caixa/cash-queue-styles.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0913451698fd6787d80c354283301500f355b791
+--- /dev/null
++++ b/src/app/(app)/(shell)/caixa/cash-queue-styles.ts
+@@ -0,0 +1,3 @@
++/** Moldura das filas lado a lado, compartilhada pelo carregamento e pela fila interativa. */
++export const cashQueueClassName =
++  'qoro-cash-queue flex min-w-0 flex-col overflow-hidden rounded-(--card-radius) border border-border bg-surface';
+diff --git a/src/app/(app)/(shell)/caixa/cash-queue.tsx b/src/app/(app)/(shell)/caixa/cash-queue.tsx
+index 68e2505cbd4726a147f7baad7d3db6f689286407..f0c70a9699b969d96209e20bd37931b4f0f7a6d3 100644
+--- a/src/app/(app)/(shell)/caixa/cash-queue.tsx
++++ b/src/app/(app)/(shell)/caixa/cash-queue.tsx
+@@ -41,6 +41,7 @@ import {
+ import { outstandingBalance } from './caixa-money';
+ import { CashItemCard } from './cash-item-card';
+ import { cashItemDetail, cashItemTitle } from './cash-item-identity';
++import { cashQueueClassName } from './cash-queue-styles';
+ import { LocalPager, paginateLocally } from './local-pagination';
+
+ type Tone = NonNullable<Parameters<typeof badgeVariants>[0]>['tone'];
+@@ -159,10 +160,7 @@ export function CashQueue({
+   // porque cada item já carrega o próprio badge de status e a própria ação.
+   if (fixedMode) {
+     return (
+-      <section
+-        className="qoro-cash-queue flex min-w-0 flex-col overflow-hidden rounded-(--card-radius) border border-border bg-surface"
+-        aria-label={QUEUE_LABEL[fixedMode]}
+-      >
++      <section className={cashQueueClassName} aria-label={QUEUE_LABEL[fixedMode]}>
+         <div className="qoro-section-header flex-none">
+           <h2 className="flex items-center gap-2">
+             {QUEUE_LABEL[fixedMode]}
+diff --git a/src/app/(app)/(shell)/caixa/loading.test.tsx b/src/app/(app)/(shell)/caixa/loading.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..2278f575ed1be1dbbd6fd600a21506b92c2f6130
+--- /dev/null
++++ b/src/app/(app)/(shell)/caixa/loading.test.tsx
+@@ -0,0 +1,52 @@
++// @vitest-environment happy-dom
++import { readFileSync } from 'node:fs';
++import { resolve } from 'node:path';
++
++import { cleanup, render, screen } from '@testing-library/react';
++import { afterEach, describe, expect, it } from 'vitest';
++
++import Loading from './loading';
++
++afterEach(cleanup);
++
++const VIEW = readFileSync(
++  resolve(process.cwd(), 'src/app/(app)/(shell)/caixa/caixa-view.tsx'),
++  'utf8',
++);
++
++// P-35 (docs/desing_novo.md): o esqueleto deve espelhar a geometria final. O genérico
++// "stats-table" punha quatro cartões soltos e uma tabela de largura inteira no lugar da faixa
++// única de três indicadores e das filas lado a lado (2fr | 1fr) do Caixa, e a tela pulava.
++describe('P-35 — esqueleto do Caixa na anatomia da tela', () => {
++  it('tem a faixa de indicadores com a mesma contagem da tela pronta', () => {
++    const { container } = render(<Loading />);
++    const indicadores = VIEW.match(/<StatCard\b/g)?.length ?? 0;
++    expect(indicadores).toBe(3);
++
++    const faixa = container.querySelector('[data-slot="metric-strip"][data-variant="joined"]');
++    expect(faixa).not.toBeNull();
++    expect(faixa!.querySelectorAll(':scope > [data-slot="stat-card"]')).toHaveLength(indicadores);
++  });
++
++  it('põe as filas nas duas colunas do caixa: uma à esquerda, as outras empilhadas à direita', () => {
++    const { container } = render(<Loading />);
++    const filas = VIEW.match(/<CashQueue\s+fixedMode=/g)?.length ?? 0;
++    expect(filas).toBe(3);
++
++    const colunas = container.querySelector('.qoro-cash-columns');
++    expect(colunas).not.toBeNull();
++    const [esquerda, direita] = Array.from(colunas!.children);
++    expect(esquerda?.matches('section.qoro-cash-queue')).toBe(true);
++    expect(direita?.querySelectorAll(':scope > section.qoro-cash-queue')).toHaveLength(filas - 1);
++    for (const fila of Array.from(colunas!.querySelectorAll('section.qoro-cash-queue'))) {
++      expect(fila.firstElementChild?.classList.contains('qoro-section-header')).toBe(true);
++    }
++  });
++
++  it('mantém o título da tela e anuncia o carregamento', () => {
++    const { container } = render(<Loading />);
++    expect(screen.getByRole('heading', { level: 1, name: 'Caixa' })).not.toBeNull();
++    expect(screen.getByRole('status').textContent).toBe('Carregando o Caixa');
++    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
++  });
++});
+diff --git a/src/app/(app)/(shell)/caixa/loading.tsx b/src/app/(app)/(shell)/caixa/loading.tsx
+index c5806ee3367575456da9c2a15abab0a02f5e2626..3e4aa8de1a93f07fda84a611b5f3dc1632191325 100644
+--- a/src/app/(app)/(shell)/caixa/loading.tsx
++++ b/src/app/(app)/(shell)/caixa/loading.tsx
+@@ -1,5 +1,78 @@
+-import { PageSkeleton } from '@/components/ui/page-skeleton';
++import { Banknote } from 'lucide-react';
++import type { ReactNode } from 'react';
+
++import { MetricStrip } from '@/components/ui/metric-strip';
++import { PageHeader } from '@/components/ui/page-header';
++import { Skeleton, SkeletonCard, SkeletonLine, SkeletonText } from '@/components/ui/skeleton';
++import { StatCardSkeleton } from '@/components/ui/stat-card';
++
++import { cashDescription } from '../_painel/financial-copy';
++import { cashQueueClassName } from './cash-queue-styles';
++
++/** Os três indicadores da tela pronta: A receber, Recebido hoje e A pagar. */
++const INDICADORES = 3;
++
++function FilaEsqueleto({ children }: { children: ReactNode }) {
++  return (
++    <section className={cashQueueClassName}>
++      <div className="qoro-section-header flex-none">
++        <Skeleton className="h-4 w-28" />
++        <Skeleton className="h-4 w-20" />
++      </div>
++      {children}
++    </section>
++  );
++}
++
++/**
++ * P-35 (docs/desing_novo.md): mesmo cabeçalho, faixa única de três indicadores e
++ * filas nas colunas do caixa (`qoro-cash-columns`: 2fr | 1fr, uma coluna abaixo
++ * de 1200 px), com as classes da tela pronta, para o conteúdo não saltar. O
++ * esqueleto genérico desenhava quatro cartões soltos e uma tabela de largura
++ * inteira. As faixas de pendência não têm esqueleto: só existem quando há
++ * pendência. O `role="status"` fica fora do `aria-busy`, como no Dashboard.
++ */
+ export default function Loading() {
+-  return <PageSkeleton variant="stats-table" />;
++  return (
++    <>
++      <span role="status" className="sr-only">
++        Carregando o Caixa
++      </span>
++      <div aria-busy="true">
++        <PageHeader
++          icon={<Banknote aria-hidden="true" />}
++          title="Caixa"
++          headline={<SkeletonText className="h-[1.2em] w-48 max-w-full" />}
++          description={<SkeletonLine className="w-72" sample={cashDescription('00:00')} />}
++          actions={<Skeleton className="h-(--control-h) w-44" />}
++        />
++        <div aria-hidden="true">
++          <MetricStrip variant="joined" className="mb-(--sp-4)">
++            {Array.from({ length: INDICADORES }).map((_, i) => (
++              <StatCardSkeleton key={i} withIcon />
++            ))}
++          </MetricStrip>
++          <div className="qoro-cash-columns">
++            <FilaEsqueleto>
++              <div className="flex flex-col gap-2 p-3">
++                <SkeletonCard lines={2} />
++                <SkeletonCard lines={2} />
++                <SkeletonCard lines={2} />
++              </div>
++            </FilaEsqueleto>
++            <div className="flex min-w-0 flex-col gap-(--sp-4)">
++              {Array.from({ length: 2 }).map((_, i) => (
++                <FilaEsqueleto key={i}>
++                  <div className="flex flex-col gap-3 p-3">
++                    <Skeleton className="h-4 w-full" />
++                    <Skeleton className="h-4 w-3/4" />
++                  </div>
++                </FilaEsqueleto>
++              ))}
++            </div>
++          </div>
++        </div>
++      </div>
++    </>
++  );
+ }
+diff --git a/src/app/(app)/(shell)/configuracoes/sugestoes/page.test.tsx b/src/app/(app)/(shell)/configuracoes/sugestoes/page.test.tsx
+index b18cb264d5fc3b995f6758a86510be65f679c424..74655847dc39622da3f91c02df9dd4be6f515969 100644
+--- a/src/app/(app)/(shell)/configuracoes/sugestoes/page.test.tsx
++++ b/src/app/(app)/(shell)/configuracoes/sugestoes/page.test.tsx
+@@ -82,4 +82,25 @@ describe('SugestoesPage', () => {
+     );
+     expect(screen.getByRole('link', { name: 'Mais recentes' })).toBeTruthy();
+   });
++
++  // P-14 / auditoria de cards (desing_novo.md): o vazio do histórico usava um Card que
++  // reimplementava o EmptyState. Agora é o EmptyState compacto, sem card em volta.
++  it.each([
++    [{}, 'Nenhuma sugestão enviada ainda.'],
++    [{ cursor: 'anterior' }, 'Não há envios mais antigos.'],
++  ])('histórico vazio usa o EmptyState compacto, fora de card (%o)', async (params, text) => {
++    list.mockResolvedValue({ items: [], nextCursor: null });
++    const { container } = await open(params);
++
++    const history = screen.getByRole('region', { name: 'Seus envios' });
++    const empty = history.querySelectorAll('[data-slot="empty-state"]');
++    expect(empty).toHaveLength(1);
++    expect(empty[0]?.getAttribute('data-variant')).toBe('compact');
++    expect(empty[0]?.textContent).toBe(text);
++    expect(empty[0]?.closest('[data-slot="card"]')).toBeNull();
++    expect(history.querySelector('[data-slot="card"]')).toBeNull();
++    const icon = container.querySelector('svg.lucide-lightbulb');
++    expect(icon?.closest('[data-slot="empty-state"]')).toBe(empty[0]);
++    expect(icon?.closest('[aria-hidden="true"]')).not.toBeNull();
++  });
+ });
+diff --git a/src/app/(app)/(shell)/configuracoes/sugestoes/page.tsx b/src/app/(app)/(shell)/configuracoes/sugestoes/page.tsx
+index 2a1c581d49ee717cd756783e2d07accc78b07132..e898e3cdbf09bce3850296d5a869a3f2f63691a1 100644
+--- a/src/app/(app)/(shell)/configuracoes/sugestoes/page.tsx
++++ b/src/app/(app)/(shell)/configuracoes/sugestoes/page.tsx
+@@ -6,6 +6,7 @@ import { Alert } from '@/components/ui/alert';
+ import { Badge } from '@/components/ui/badge';
+ import { buttonVariants } from '@/components/ui/button';
+ import { Card, CardContent } from '@/components/ui/card';
++import { EmptyState } from '@/components/ui/empty-state';
+ import { PageHeader } from '@/components/ui/page-header';
+ import { requirePageUser } from '@/lib/auth/page-guard';
+ import { requireClinicId } from '@/lib/auth/tenant-context';
+@@ -117,14 +118,11 @@ export default async function SugestoesPage({
+             </Card>
+           ) : null}
+           {items.length === 0 ? (
+-            <Card>
+-              <CardContent className="flex flex-col items-center gap-2 py-10 text-center text-fg-muted">
+-                <Lightbulb aria-hidden="true" className="size-6 text-primary" />
+-                <p className="text-(length:--fs-sm)">
+-                  {cursor ? 'Não há envios mais antigos.' : 'Nenhuma sugestão enviada ainda.'}
+-                </p>
+-              </CardContent>
+-            </Card>
++            <EmptyState
++              variant="compact"
++              icon={<Lightbulb />}
++              title={cursor ? 'Não há envios mais antigos.' : 'Nenhuma sugestão enviada ainda.'}
++            />
+           ) : (
+             <ul className="flex flex-col gap-3">
+               {items.map((suggestion) => {
+diff --git a/src/app/(app)/(shell)/consultorio/loading.test.tsx b/src/app/(app)/(shell)/consultorio/loading.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..2fd5b6f1e873022577dbdf32e010f4720293c417
+--- /dev/null
++++ b/src/app/(app)/(shell)/consultorio/loading.test.tsx
+@@ -0,0 +1,52 @@
++// @vitest-environment happy-dom
++import { readFileSync } from 'node:fs';
++import { resolve } from 'node:path';
++
++import { cleanup, render, screen } from '@testing-library/react';
++import { afterEach, describe, expect, it } from 'vitest';
++
++import styles from './consultorio.module.css';
++import Loading from './loading';
++
++afterEach(cleanup);
++
++// P-35 (docs/desing_novo.md): o esqueleto de três colunas iguais não é o quadro 296 px | 1fr |
++// 320 px do Consultório, e a tela pulava ao terminar de carregar.
++describe('P-35 — esqueleto do Consultório na geometria do quadro', () => {
++  it('ocupa o espaço do turno e deixa o anúncio fora da área ocupada', () => {
++    const { container } = render(
++      <main data-page-layout="workspace">
++        <Loading />
++      </main>,
++    );
++    const area = container.querySelector('main > .qoro-fill[aria-busy="true"]');
++    expect(area?.matches('.flex.min-h-0.flex-col')).toBe(true);
++    expect(area?.querySelector(`:scope > .${styles.board}.min-h-0.flex-1`)).toBeTruthy();
++    expect(area?.contains(screen.getByRole('status'))).toBe(false);
++  });
++
++  it('usa a grade e as três seções do quadro pronto, na mesma ordem', () => {
++    const { container } = render(<Loading />);
++    const board = container.querySelector(`.${styles.board}`);
++    expect(board).not.toBeNull();
++    const sections = Array.from(board!.children);
++    expect(sections.map((section) => section.tagName)).toEqual(['SECTION', 'SECTION', 'SECTION']);
++    expect(sections.map((section) => section.className)).toEqual([
++      styles.waiting,
++      styles.attending,
++      styles.finished,
++    ]);
++    for (const section of sections) {
++      expect(section.firstElementChild?.className).toBe(styles.columnTitle);
++    }
++    const source = resolve(process.cwd(), 'src/app/(app)/(shell)/consultorio/loading.tsx');
++    expect(readFileSync(source, 'utf8')).not.toContain('variant="board"');
++  });
++
++  it('mantém o título da tela e anuncia o carregamento', () => {
++    const { container } = render(<Loading />);
++    expect(screen.getByRole('heading', { level: 1, name: 'Consultório' })).not.toBeNull();
++    expect(screen.getByRole('status').textContent).toBe('Carregando o Consultório');
++    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
++  });
++});
+diff --git a/src/app/(app)/(shell)/consultorio/loading.tsx b/src/app/(app)/(shell)/consultorio/loading.tsx
+index f96d47d13ee7857299ceb5e746ff25769d338b40..f9482b481ac0ea7ddfbbad42ad7738d318956b16 100644
+--- a/src/app/(app)/(shell)/consultorio/loading.tsx
++++ b/src/app/(app)/(shell)/consultorio/loading.tsx
+@@ -1,5 +1,69 @@
+-import { PageSkeleton } from '@/components/ui/page-skeleton';
++import { Stethoscope } from 'lucide-react';
+
++import { PageHeader } from '@/components/ui/page-header';
++import { Skeleton, SkeletonCard, SkeletonLine } from '@/components/ui/skeleton';
++import { cn } from '@/lib/ui/cn';
++
++import styles from './consultorio.module.css';
++
++/**
++ * P-35 (docs/desing_novo.md): o esqueleto usa a mesma grade e as mesmas seções
++ * do quadro pronto (296 px | 1fr | 320 px, e as quebras de 1279 px e 767 px do
++ * módulo), para a tela não pular quando os dados chegam. O `<h1>` e a linha
++ * "Turno de hoje" são fixos na tela pronta; só as contagens viram brilho.
++ * O `role="status"` fica fora do `aria-busy`, como no Dashboard.
++ */
+ export default function Loading() {
+-  return <PageSkeleton variant="board" />;
++  return (
++    <>
++      <span role="status" className="sr-only">
++        Carregando o Consultório
++      </span>
++      <div aria-busy="true" className="qoro-fill flex min-h-0 flex-col">
++        <PageHeader
++          icon={<Stethoscope aria-hidden="true" />}
++          title="Consultório"
++          headline="Turno de hoje"
++          description={<SkeletonLine className="w-56" />}
++          actions={
++            <>
++              <Skeleton className="h-(--control-h) w-40" />
++              <Skeleton className="h-(--control-h) w-28" />
++            </>
++          }
++        />
++        <div className={cn('min-h-0 flex-1', styles.board)} aria-hidden="true">
++          <section className={styles.waiting ?? ''}>
++            <div className={styles.columnTitle ?? ''}>
++              <Skeleton className="h-4 w-28" />
++            </div>
++            <div className="flex flex-col gap-2">
++              <SkeletonCard lines={2} />
++              <SkeletonCard lines={2} />
++              <SkeletonCard lines={2} />
++            </div>
++          </section>
++          <section className={styles.attending ?? ''}>
++            <div className={styles.columnTitle ?? ''}>
++              <Skeleton className="h-4 w-32" />
++            </div>
++            <div className="flex flex-col gap-3 p-3">
++              <SkeletonCard lines={3} />
++              <SkeletonCard lines={6} />
++            </div>
++          </section>
++          <section className={styles.finished ?? ''}>
++            <div className={styles.columnTitle ?? ''}>
++              <Skeleton className="h-4 w-24" />
++            </div>
++            <div className="flex flex-col gap-3 p-3">
++              <Skeleton className="h-4 w-full" />
++              <Skeleton className="h-4 w-full" />
++              <Skeleton className="h-4 w-3/4" />
++            </div>
++          </section>
++        </div>
++      </div>
++    </>
++  );
+ }
+diff --git a/src/app/(app)/(shell)/financeiro/credits-and-notice.tsx b/src/app/(app)/(shell)/financeiro/credits-and-notice.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..2b2f2dce6781fdc00226b3dd10ff2fa48f4636ea
+--- /dev/null
++++ b/src/app/(app)/(shell)/financeiro/credits-and-notice.tsx
+@@ -0,0 +1,70 @@
++import Link from 'next/link';
++import { Info } from 'lucide-react';
++import type { ReactNode } from 'react';
++
++import { SkeletonLine, SkeletonText } from '@/components/ui/skeleton';
++import { formatBRL } from '@/lib/format';
++
++import styles from './financeiro.module.css';
++
++const TITLE = 'Créditos antecipados e excedentes';
++const NOTE =
++  'Pagamentos confirmados ainda não aplicados a um recebível. Podem anteceder a consulta ou ser um excedente. Este saldo não entra em “A receber”. Após a consulta, o crédito é aplicado ao recebível; se cobrir o valor integral, o atendimento fica pago.';
++
++type CreditData = { amount: number; count: number; period: string };
++
++/** P-35: a mesma cópia determina as quebras nas duas fases, inclusive no aviso com o link. */
++export function CreditsAndNotice({ data }: { data: CreditData | null }) {
++  const text = (content: ReactNode) =>
++    data ? (
++      content
++    ) : (
++      <span className="relative block">
++        <span className="invisible">{content}</span>
++        <SkeletonText className={styles.placeholder} />
++      </span>
++    );
++
++  return (
++    <div className={styles.halves}>
++      <section aria-label={TITLE} className={styles.credits}>
++        <div className={styles.creditsValue}>
++          <h2>{text(TITLE)}</h2>
++          <p className={styles.amount}>
++            {data ? formatBRL(data.amount) : <SkeletonLine className="w-28" sample="0" />}
++          </p>
++          <p className={styles.count}>
++            {data ? (
++              <>
++                {data.count} crédito{data.count === 1 ? '' : 's'} com saldo não aplicado
++              </>
++            ) : (
++              <SkeletonLine className="w-44" />
++            )}
++          </p>
++        </div>
++        <p className={styles.creditsNote}>{text(NOTE)}</p>
++      </section>
++
++      <div className={styles.notice}>
++        <Info aria-hidden="true" className={data ? undefined : 'invisible'} />
++        <p>
++          {text(
++            <>
++              Esta é a visão gerencial do mês. Recebimentos e pagamentos do dia são operados no{' '}
++              {data ? (
++                <Link href="/caixa" className="font-semibold text-link hover:underline">
++                  Caixa
++                </Link>
++              ) : (
++                <span className="font-semibold">Caixa</span>
++              )}
++              .
++            </>,
++          )}
++        </p>
++        <span className={styles.period}>{text(data?.period ?? '00/00/0000 – 00/00/0000')}</span>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/app/(app)/(shell)/financeiro/financeiro.module.css b/src/app/(app)/(shell)/financeiro/financeiro.module.css
+index 1242d64f4519d2d14eca0e3b20d5480bbbd0bde2..67c40c49898bbca931f94035c6c933ec96a67110 100644
+--- a/src/app/(app)/(shell)/financeiro/financeiro.module.css
++++ b/src/app/(app)/(shell)/financeiro/financeiro.module.css
+@@ -1,5 +1,47 @@
+ /* Financeiro — app v5: faixa de cinco indicadores, créditos e aviso lado a lado,
+    e a tabela de lançamentos num cartão. */
++/* O mês da clínica só chega com a página pronta. A coluna já desconta
++   os filtros e a barra lateral, inclusive quando ela está fixada. */
++.header [data-slot='page-header-copy'] {
++  container-type: inline-size;
++}
++
++/* Quando a coluna central encolhe, o mês por extenso ainda precisa
++   de espaço antes do primeiro segmento do filtro. */
++@media (width > 720px) {
++  .header[data-slot='page-header'] {
++    column-gap: 1rem;
++  }
++}
++
++.header [data-slot='page-header-copy'] p:not([data-slot]) {
++  font-variant-numeric: tabular-nums;
++}
++
++/* Abaixo do espaço para mês por extenso e ano, ambos reservam duas linhas.
++   min-block-size deixa o título crescer com a fonte do usuário. */
++@container (inline-size < 14rem) {
++  .header [data-slot='page-header-headline'] {
++    min-block-size: 2lh;
++  }
++}
++
++/* Na barra móvel a ação principal depende da permissão. Reservamos o menu
++   e o espaço do botão pequeno com seu intervalo, inclusive em modo de leitura. */
++@media (max-width: 720px) {
++  .header [data-slot='page-header-actions'] {
++    flex-basis: calc(var(--hit-target) + 13em);
++    justify-content: flex-end;
++    font-size: var(--btn-sm-fs);
++  }
++}
++
++/* A lista vazia pode dispensar a barra vertical. Manter a largura da grade
++   só nesta tela evita trocar o número de colunas ao terminar a carga. */
++html:has(.page) {
++  scrollbar-gutter: stable;
++}
++
+ .page {
+   display: flex;
+   min-width: 0;
+@@ -7,8 +49,163 @@
+   gap: 16px;
+ }
+
++/* Os valores usam pixels, mesmo se mudar a fonte raiz. A coluna de 336px
++   deixa 312px úteis para sinal, moeda e centavos na fonte de 24px. */
+ .metrics {
+-  --kc-min: 160px;
++  container: indicadores / inline-size;
++  display: grid;
++  grid-template-columns: repeat(auto-fit, minmax(min(100%, 336px), 1fr));
++  /* Nas telas menores, use até a margem interna da página antes de perder espaço. */
++  margin-inline: clamp(-16px, 50% - 144px, 0px);
++}
++
++.metrics > [data-slot='stat-card'] {
++  container-type: inline-size;
++  gap: 4px;
++  padding-block: 6px;
++  padding-inline: clamp(6px, 50% - 128px, 12px);
++}
++
++.metrics [data-slot='stat-value'] {
++  /* A margem compensa o espaço vertical das letras sem aumentar
++     a linha. Só há rolagem se o número ultrapassar a largura disponível. */
++  margin-block: -4px;
++  padding-block: 4px;
++  overflow-x: auto;
++  white-space: nowrap;
++}
++
++.metrics [data-slot='stat-label'],
++.metrics [data-slot='stat-hint'] {
++  line-height: 18px;
++}
++
++.metrics [data-slot='stat-hint'] {
++  font-variant-numeric: tabular-nums;
++}
++
++.metrics [data-receivable-split] {
++  text-wrap: balance;
++}
++
++/* Em uma ou duas colunas, reduza apenas os intervalos entre as linhas. */
++@container indicadores (inline-size < 1008px) {
++  .metrics > [data-slot='stat-card'] {
++    padding-block: 4px;
++  }
++}
++
++/* Quando o espaço vertical é mais disputado, as três contagens curtas
++   dividem uma linha com o rótulo. O valor continua com a largura inteira. */
++@container indicadores (288px <= inline-size < 432px) or (672px <= inline-size < 1008px) {
++  .metrics > [data-slot='stat-card']:not(:first-child, :last-child) {
++    display: grid;
++    grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
++    align-content: start;
++  }
++
++  .metrics > [data-slot='stat-card']:not(:first-child, :last-child) [data-slot='stat-hint'] {
++    grid-row: 1;
++    grid-column: 2;
++    justify-content: flex-end;
++  }
++
++  .metrics > [data-slot='stat-card']:not(:first-child, :last-child) [data-slot='stat-value'] {
++    grid-column: 1 / -1;
++  }
++}
++
++/* Em uma coluna larga, rótulo e valor dividem a linha. O brilho da carga
++   e o número usam a mesma borda e as mesmas colunas. */
++@container indicadores (432px <= inline-size < 672px) {
++  .metrics > [data-slot='stat-card'] {
++    display: grid;
++    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
++    align-items: center;
++  }
++
++  .metrics [data-slot='stat-value'] {
++    text-align: right;
++  }
++
++  .metrics [data-slot='stat-value'] > [aria-hidden] {
++    justify-items: end;
++  }
++
++  .metrics [data-slot='stat-hint'] {
++    grid-column: 1 / -1;
++  }
++}
++
++/* Com três colunas, A receber ocupa a primeira nas duas linhas. */
++@container indicadores (1008px <= inline-size < 1344px) {
++  .metrics > [data-slot='stat-card']:first-child {
++    grid-row: span 2;
++  }
++}
++
++/* Com duas ou quatro colunas, dê a primeira linha a A receber. As contagens
++   e as duas origens ficam ao lado do total, sem empurrar os outros cartões. */
++@container indicadores (672px <= inline-size < 1008px) or (1344px <= inline-size < 1680px) {
++  .metrics > [data-slot='stat-card']:first-child {
++    display: grid;
++    grid-column: 1 / -1;
++    grid-template-columns: repeat(2, minmax(0, 1fr));
++    align-items: center;
++  }
++
++  .metrics > [data-slot='stat-card']:first-child [data-slot='stat-hint'] {
++    grid-column: 2;
++    grid-row: 1 / 3;
++  }
++}
++
++/* A carga não conhece as contagens nem a divisão por origem. A reserva
++   acompanha a largura útil da coluna do texto, em fonte fixa de 13px. */
++.metrics > [data-slot='stat-card']:first-child [data-slot='stat-hint'] {
++  --hint-space: 7lh;
++  --hint-gap: 6px;
++
++  display: grid;
++  min-block-size: calc(var(--hint-space) + var(--hint-gap));
++  align-content: start;
++  row-gap: var(--hint-gap);
++}
++
++@container (inline-size < 176px) {
++  .metrics > [data-slot='stat-card']:not(:first-child) [data-slot='stat-hint'] {
++    min-block-size: 2lh;
++  }
++}
++
++@container (inline-size >= 160px) {
++  .metrics > [data-slot='stat-card']:first-child [data-slot='stat-hint'] {
++    --hint-space: 6lh;
++  }
++}
++
++@container (inline-size >= 240px) {
++  .metrics > [data-slot='stat-card']:first-child [data-slot='stat-hint'] {
++    --hint-space: 4lh;
++  }
++}
++
++@container (inline-size >= 320px) {
++  .metrics > [data-slot='stat-card']:first-child [data-slot='stat-hint'] {
++    --hint-space: 3lh;
++  }
++}
++
++@container (inline-size >= 520px) {
++  .metrics > [data-slot='stat-card']:first-child [data-slot='stat-hint'] {
++    --hint-space: 2lh;
++  }
++}
++
++@container indicadores (672px <= inline-size < 1008px) {
++  .metrics > [data-slot='stat-card']:first-child [data-slot='stat-hint'] {
++    --hint-space: 3lh;
++  }
+ }
+
+ .halves {
+@@ -19,20 +216,29 @@
+ }
+
+ .credits {
++  --amount-size: clamp(20px, 2.2vw, 24px);
++
+   display: flex;
+   min-width: 0;
+   flex: 1 1 420px;
+   flex-wrap: wrap;
+   align-items: center;
+-  gap: 16px 24px;
+-  padding: 18px 20px;
++  gap: 16px;
++  /* Na janela estreita, aproveitar parte da margem para o valor continuar inteiro. */
++  margin-inline: clamp(-16px, 50% - 138px, 0px);
++  padding: 18px 12px;
+   border: 1px solid var(--border);
+   border-radius: var(--card-radius);
+   background: var(--surface);
+ }
+
+ .creditsValue {
++  /* A coluna independe dos números que chegam. 12,5 em do valor comportam
++     até a amostra de R$ 15 trilhões com os centavos na fonte da página. */
++  container-type: inline-size;
+   display: flex;
++  min-width: 0;
++  flex: 1 1 calc(12.5 * var(--amount-size));
+   flex-direction: column;
+   gap: 4px;
+   color: var(--text-2);
+@@ -51,16 +257,36 @@
+ .amount {
+   color: var(--text);
+   font-family: var(--font-display);
+-  font-size: clamp(20px, 2.2vw, 24px);
++  font-size: var(--amount-size);
+   font-weight: 600;
+   line-height: 1.2;
+   letter-spacing: -0.02em;
+   font-variant-numeric: tabular-nums;
+ }
+
++/* A contagem pode ter dez dígitos. Na coluna estreita, tanto o singular
++   quanto o marcador de carga reservam a segunda linha do plural. */
++@container (inline-size < 292px) {
++  .count {
++    min-block-size: 2lh;
++  }
++}
++
++/* Uma barra por linha da amostra, mesmo quando a nota ou o aviso quebram. */
++.placeholder {
++  position: absolute;
++  inset: 0;
++  mask: linear-gradient(transparent 15%, black 15% 85%, transparent 85%) 0 0 / 100% 1lh;
++}
++
++/* O fundo do aviso já usa a mesma cor do marcador padrão. */
++.notice .placeholder {
++  --surface-inset: var(--border);
++}
++
+ .creditsNote {
+   min-width: 0;
+-  flex: 1 1 280px;
++  flex: 4 1 240px;
+   margin: 0;
+   color: var(--text-body);
+   font-size: 13px;
+@@ -102,3 +328,221 @@
+   font-size: 12px;
+   font-variant-numeric: tabular-nums;
+ }
++
++/* O acionador é o mesmo do layout. O menu termina antes dele e a lista
++   mantém toda a largura do painel, mesmo durante a rolagem horizontal. */
++body:has(.page) [data-feedback-launcher] {
++  width: var(--rail-w);
++  height: var(--rail-w);
++  inset: auto auto var(--shell-gap) var(--shell-gap);
++}
++
++@media (width > 720px) {
++  body:has(.page):has([data-feedback-launcher]) [data-slot='tenant-rail'] {
++    height: calc(100dvh - 3 * var(--shell-gap) - var(--rail-w));
++  }
++
++  /* Evite que a máscara ou o arredondamento da rolagem corte o foco nas pontas. */
++  body:has(.page) :global(.qoro-rail-nav) {
++    padding-block: calc(var(--sp-1) / 2);
++    animation: none;
++    scroll-padding-block: var(--sp-2);
++  }
++
++  /* O foco precisa da largura aberta já no primeiro Tab. */
++  body:has(.page) :global(.qoro-rail-inner):has(:focus-visible) {
++    min-width: var(--rail-pin-w);
++    background: var(--shell-bg);
++  }
++}
++
++/* Só em pouca altura a busca, os destinos e a conta rolam juntos.
++   Nas demais alturas a lista rola entre os controles fixos do painel. */
++@media (width > 720px) and (max-height: 480px) {
++  body:has(.page) :global(.qoro-rail-inner) {
++    overflow-y: auto;
++    scrollbar-width: none;
++    scroll-padding-block: var(--sp-2);
++  }
++
++  body:has(.page) :global(.qoro-rail-nav) {
++    flex-shrink: 0;
++    overflow: visible;
++  }
++
++  html[data-qoro-rail='pinned'] body:has(.page) :global(.qoro-rail-inner),
++  body:has(.page) :global(.qoro-rail-inner):has(:focus-visible) {
++    scrollbar-width: thin;
++  }
++}
++
++/* No celular, o menu de 60px e o feedback ficam lado a lado acima da
++   área de leitura. A reserva de rolagem acompanha quem rola desde a carga. */
++@media screen and (max-width: 720px) {
++  body:has(.page) [data-feedback-launcher] {
++    inset: var(--sp-2) var(--shell-gap) auto auto;
++  }
++
++  body:has([data-feedback-launcher]) [data-qoro-shell='tenant']:has(.page) {
++    display: flex;
++    height: 100dvh;
++    flex-direction: column;
++    gap: 0;
++  }
++
++  body:has(.page):has([data-feedback-launcher]) [data-slot='tenant-rail'] {
++    flex: none;
++    align-self: stretch;
++    margin-inline-end: calc(var(--rail-w) + var(--shell-gap));
++  }
++
++  html:has(.page):has([data-feedback-launcher]) {
++    scrollbar-gutter: auto;
++  }
++
++  body:has([data-feedback-launcher]) main:has(.page) {
++    overflow-y: auto;
++    scrollbar-gutter: stable;
++  }
++}
++
++.page > [data-slot='table-wrap'] {
++  container: lancamentos / inline-size;
++}
++
++/* A primeira coluna precisa acomodar uma descrição curta e a natureza.
++   Nomes extensos e identificadores sem espaços continuam legíveis. */
++.page td:first-child > div {
++  min-inline-size: 14ch;
++  overflow-wrap: anywhere;
++}
++
++/* Abaixo da largura dos cinco títulos e do estado parcial, deixar o texto
++   quebrar antes de sacrificar o espaço da descrição. */
++@container lancamentos (width < 42rem) {
++  .page [data-slot='table-wrap'] :is(th, td) {
++    padding-inline: min(1cqi, var(--sp-2));
++  }
++
++  .page [data-slot='table-wrap'] tr > :is(th, td):first-child {
++    padding-inline-start: min(2cqi, var(--sp-2));
++  }
++
++  .page [data-slot='table-wrap'] tr > :is(th, td):last-child {
++    padding-inline-end: min(2cqi, var(--sp-2));
++  }
++
++  .page th {
++    white-space: normal;
++    text-wrap: balance;
++  }
++
++  .page [data-slot='table-wrap'] td:has(.partial) {
++    padding-inline-end: calc(var(--sp-1) / 2);
++  }
++
++  .page [data-slot='table-wrap'] [data-slot='badge'][data-dot='true'] {
++    gap: var(--sp-1);
++    padding-inline: var(--sp-1);
++  }
++}
++
++/* O saldo pode precisar de mais de uma linha mesmo na tabela larga.
++   O ponto acompanha a primeira palavra e libera as linhas de baixo. */
++.page [data-slot='table-wrap'] [data-slot='badge'].partial {
++  display: inline-block;
++  min-inline-size: 6em;
++  height: auto;
++  padding: calc(var(--sp-1) / 2);
++  white-space: normal;
++  text-wrap: balance;
++  line-height: 1.25;
++}
++
++.page .partial > span {
++  display: inline-block;
++  margin-inline-end: var(--sp-1);
++  vertical-align: middle;
++}
++
++.page [data-slot='table-wrap'] td:has(.partial) {
++  padding-block: calc(var(--sp-1) / 2);
++}
++
++/* Quando as cinco colunas não cabem lado a lado, título e valor ocupam
++   a primeira faixa. Datas e status ficam juntos na segunda. O cabeçalho
++   e cada lançamento compartilham as colunas da mesma tabela. */
++@container lancamentos (width < 450px) {
++  .page table {
++    display: grid;
++    grid-template-columns: max-content max-content 1fr max-content;
++  }
++
++  .page :is(thead, tbody, tr) {
++    display: grid;
++    grid-column: 1 / -1;
++    grid-template-columns: subgrid;
++  }
++
++  .page tr {
++    align-items: center;
++    row-gap: calc(var(--sp-1) / 2);
++    padding-block: var(--sp-1);
++    border-block-end: 1px solid var(--border-soft);
++  }
++
++  .page thead tr {
++    background: var(--table-header-bg);
++  }
++
++  .page [data-slot='table-wrap'] :is(thead th, tbody td) {
++    height: auto;
++    padding-block: 0;
++    border: 0;
++  }
++
++  .page [data-slot='table-wrap'] tr > :is(th, td):first-child {
++    grid-column: 1 / 4;
++    padding-inline: min(2cqi, var(--sp-2));
++  }
++
++  .page td:first-child > div {
++    display: block;
++    min-inline-size: 0;
++  }
++
++  .page td:first-child > div > span:last-child {
++    display: inline-flex;
++    margin-inline-start: var(--sp-2);
++  }
++
++  .page [data-slot='table-wrap'] tr > :is(th, td):nth-child(2) {
++    padding-inline-start: min(2cqi, var(--sp-2));
++  }
++
++  .page [data-slot='table-wrap'] tr > :nth-child(4) {
++    grid-column: 3 / -1;
++    padding-inline-end: min(2cqi, var(--sp-2));
++    text-align: right;
++  }
++
++  .page tr > :last-child {
++    grid-row: 1;
++    grid-column: 4;
++    align-self: baseline;
++  }
++
++  .page tr:has(.partial) {
++    padding-block: calc(var(--sp-1) / 2);
++  }
++
++  .page [data-slot='table-wrap'] td:has(.partial) {
++    display: flex;
++    justify-content: flex-end;
++    padding-block: 0;
++  }
++
++  .page [data-slot='table-wrap'] [data-slot='badge'].partial {
++    padding-block: calc(var(--sp-1) / 4);
++  }
++}
+diff --git a/src/app/(app)/(shell)/financeiro/loading.test.tsx b/src/app/(app)/(shell)/financeiro/loading.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..a23c07d605e98d2d284983ff13bf0a74b335ba00
+--- /dev/null
++++ b/src/app/(app)/(shell)/financeiro/loading.test.tsx
+@@ -0,0 +1,45 @@
++// @vitest-environment happy-dom
++import { readFileSync } from 'node:fs';
++import { resolve } from 'node:path';
++
++import { cleanup, render, screen } from '@testing-library/react';
++import { afterEach, describe, expect, it } from 'vitest';
++
++import styles from './financeiro.module.css';
++import Loading from './loading';
++
++afterEach(cleanup);
++
++const DIR = resolve(process.cwd(), 'src/app/(app)/(shell)/financeiro');
++
++// P-35 (docs/desing_novo.md): "O PageSkeleton desenha quatro KPIs quando Dashboard e Financeiro
++// usam cinco". O esqueleto genérico ainda punha um cabeçalho sem título e uma grade de quatro
++// cartões no lugar da faixa única de indicadores, e a tela pulava ao terminar de carregar.
++describe('P-35 — esqueleto do Financeiro na anatomia da tela', () => {
++  it('tem a faixa de indicadores com a mesma contagem da tela pronta', () => {
++    const { container } = render(<Loading />);
++    const pagina = readFileSync(resolve(DIR, 'page.tsx'), 'utf8');
++    const indicadores = pagina.match(/<StatCard\b/g)?.length ?? 0;
++    expect(indicadores).toBe(5);
++
++    const faixa = container.querySelector(`.${styles.metrics}`);
++    expect(faixa).not.toBeNull();
++    expect(faixa!.getAttribute('data-variant')).toBe('joined');
++    expect(faixa!.querySelectorAll(':scope > [data-slot="stat-card"]')).toHaveLength(indicadores);
++  });
++
++  it('reserva o bloco de créditos e o aviso abaixo dos indicadores', () => {
++    const { container } = render(<Loading />);
++    const pagina = container.querySelector(`.${styles.page}`);
++    expect(pagina).not.toBeNull();
++    expect(pagina!.querySelector(`.${styles.halves} > .${styles.credits}`)).not.toBeNull();
++    expect(pagina!.querySelector(`.${styles.halves} > .${styles.notice}`)).not.toBeNull();
++  });
++
++  it('mantém o título da tela e anuncia o carregamento', () => {
++    const { container } = render(<Loading />);
++    expect(screen.getByRole('heading', { level: 1, name: 'Financeiro' })).not.toBeNull();
++    expect(screen.getByRole('status').textContent).toBe('Carregando o Financeiro');
++    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
++  });
++});
+diff --git a/src/app/(app)/(shell)/financeiro/loading.tsx b/src/app/(app)/(shell)/financeiro/loading.tsx
+index c5806ee3367575456da9c2a15abab0a02f5e2626..b4a44525af9f37b27c8375ec444d602da52c8a76 100644
+--- a/src/app/(app)/(shell)/financeiro/loading.tsx
++++ b/src/app/(app)/(shell)/financeiro/loading.tsx
+@@ -1,5 +1,73 @@
+-import { PageSkeleton } from '@/components/ui/page-skeleton';
++import { Filter, Wallet } from 'lucide-react';
+
++import { buttonVariants } from '@/components/ui/button';
++import { LinkSegmentedSkeleton } from '@/components/ui/link-segmented';
++import { MetricStrip } from '@/components/ui/metric-strip';
++import { PageHeader } from '@/components/ui/page-header';
++import { Skeleton, SkeletonLine, SkeletonTable } from '@/components/ui/skeleton';
++import { StatCardSkeleton } from '@/components/ui/stat-card';
++import { cn } from '@/lib/ui/cn';
++
++import { balanceHint, TIPOS_LANCAMENTO } from '../_painel/financial-copy';
++import { CreditsAndNotice } from './credits-and-notice';
++import styles from './financeiro.module.css';
++
++/** Os cinco indicadores da tela pronta: A receber, Recebido, A pagar, Pago e Saldo do mês. */
++const INDICADORES = 5;
++
++/**
++ * P-35 (docs/desing_novo.md): mesmo cabeçalho, faixa única de cinco indicadores,
++ * bloco de créditos com o aviso ao lado e tabela da tela pronta, reaproveitando
++ * as classes do `financeiro.module.css`, para o conteúdo não saltar. O esqueleto
++ * genérico desenhava quatro cartões soltos sob um cabeçalho sem título.
++ * O `role="status"` fica fora do `aria-busy`, como no Dashboard.
++ */
+ export default function Loading() {
+-  return <PageSkeleton variant="stats-table" />;
++  return (
++    <>
++      <span role="status" className="sr-only">
++        Carregando o Financeiro
++      </span>
++      <div aria-busy="true">
++        <PageHeader
++          className={styles.header ?? ''}
++          icon={<Wallet aria-hidden="true" />}
++          title="Financeiro"
++          headline={<SkeletonLine className="w-48" />}
++          description={<SkeletonLine className="w-32" sample="Atualizado às 00:00" />}
++          actions={
++            <>
++              <Skeleton className="size-(--hit-target) md:w-36" />
++              <Skeleton className="h-(--hit-target) w-36" />
++            </>
++          }
++          controls={
++            <>
++              <LinkSegmentedSkeleton items={TIPOS_LANCAMENTO} />
++              <div className="flex flex-wrap items-center gap-2">
++                <Skeleton className="h-(--control-h) min-h-(--hit-target) w-46" />
++                <Skeleton className="h-(--control-h) min-h-(--hit-target) w-52" />
++                <Skeleton className="flex">
++                  <span className={cn(buttonVariants({ variant: 'secondary' }), 'invisible')}>
++                    <Filter aria-hidden="true" className="size-4" />
++                    Filtrar
++                  </span>
++                </Skeleton>
++              </div>
++            </>
++          }
++        />
++        <div className={styles.page} aria-hidden="true">
++          <MetricStrip variant="joined" className={styles.metrics ?? ''}>
++            {Array.from({ length: INDICADORES - 1 }).map((_, i) => (
++              <StatCardSkeleton key={i} />
++            ))}
++            <StatCardSkeleton hintSample={balanceHint('00/00')} />
++          </MetricStrip>
++          <CreditsAndNotice data={null} />
++          <SkeletonTable rows={8} />
++        </div>
++      </div>
++    </>
++  );
+ }
+diff --git a/src/app/(app)/(shell)/financeiro/page.test.tsx b/src/app/(app)/(shell)/financeiro/page.test.tsx
+index b0cb7dd34e05d440a81b1a56cd1575b4e48c49e7..b8091032863b2debe4b8b931734e7510f59551ff 100644
+--- a/src/app/(app)/(shell)/financeiro/page.test.tsx
++++ b/src/app/(app)/(shell)/financeiro/page.test.tsx
+@@ -1,5 +1,8 @@
+ // @vitest-environment happy-dom
++import { readFileSync } from 'node:fs';
++
+ import { cleanup, render, screen, within } from '@testing-library/react';
++import { DetachedWindowAPI } from 'happy-dom';
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+ const mocks = vi.hoisted(() => ({
+@@ -37,9 +40,11 @@ vi.mock('@/contexts/financial/queries', () => ({
+   getOpenReceivablesByOrigin: mocks.getOpenReceivablesByOrigin,
+ }));
+ vi.mock('@/contexts/patient/queries', () => ({ listPatientCards: mocks.listPatientCards }));
+-vi.mock('./new-lancamento-drawer', () => ({ NewLancamentoDrawer: () => null }));
++vi.mock('./lancamento-form', () => ({ LancamentoForm: () => null }));
+
+ import { PERMISSIONS } from '@/lib/auth/permissions';
++import styles from './financeiro.module.css';
++import Loading from './loading';
+ import FinanceiroPage from './page';
+
+ beforeEach(() => {
+@@ -73,7 +78,759 @@ beforeEach(() => {
+
+ afterEach(cleanup);
+
++// O Vitest mapeia os nomes do módulo, mas o happy-dom não aplica o CSS da página.
++function aplicarEstilos(
++  larguraCartaoPx?: number,
++  larguraFaixaPx?: number,
++  larguraTabelaPx?: number,
++) {
++  const sheet = document.createElement('style');
++  sheet.textContent = readFileSync('src/app/(app)/(shell)/financeiro/financeiro.module.css', 'utf8')
++    .replaceAll('.metrics', `.${styles.metrics}`)
++    .replaceAll('.page', `.${styles.page}`)
++    .replaceAll('.header', `.${styles.header}`)
++    .replaceAll('.partial', `.${styles.partial}`)
++    .replace(/:global\(([^)]+)\)/gu, '$1')
++    // O happy-dom não mede contêineres. Ative apenas as regras da largura do caso.
++    .replace(/@container lancamentos \(width < (\d+)px\)/gu, (regra, limite: string) => {
++      if (larguraTabelaPx === undefined) return regra;
++      return larguraTabelaPx < Number(limite) ? '@media all' : '@media not all';
++    })
++    .replace(
++      /@container \(inline-size (>=|<) (\d+)px\)/gu,
++      (regra, sinal: string, limite: string) => {
++        if (larguraCartaoPx === undefined) return regra;
++        const acima = larguraCartaoPx >= Number(limite);
++        return (sinal === '>=' ? acima : !acima) ? '@media all' : '@media not all';
++      },
++    )
++    .replace(
++      /@container indicadores \((\d+)px <= inline-size < (\d+)px\)(?= \{)/gu,
++      (regra, inicio: string, fim: string) => {
++        if (larguraFaixaPx === undefined) return regra;
++        return larguraFaixaPx >= Number(inicio) && larguraFaixaPx < Number(fim)
++          ? '@media all'
++          : '@media not all';
++      },
++    );
++  document.head.append(sheet);
++  return sheet;
++}
++
+ describe('FinanceiroPage', () => {
++  it.each([
++    { paciente: 0, operadora: 0, total: '0,00', detalhe: null, vencidos: 0 },
++    { paciente: 200, operadora: 0, total: '200,00', detalhe: null, vencidos: 0 },
++    {
++      paciente: 0,
++      operadora: 10,
++      total: '10,00',
++      detalhe: 'Pacientes R$ 0,00 · Operadoras R$ 10,00',
++      vencidos: 0,
++    },
++    {
++      paciente: 200,
++      operadora: 120,
++      total: '320,00',
++      detalhe: 'Pacientes R$ 200,00 · Operadoras R$ 120,00',
++      vencidos: 0,
++    },
++    {
++      paciente: 0,
++      operadora: 10,
++      total: '10,00',
++      detalhe: 'Pacientes R$ 0,00 · Operadoras R$ 10,00',
++      vencidos: 1,
++    },
++    {
++      paciente: 200,
++      operadora: 120,
++      total: '320,00',
++      detalhe: 'Pacientes R$ 200,00 · Operadoras R$ 120,00',
++      vencidos: 2,
++    },
++    {
++      paciente: 1500,
++      operadora: 0,
++      total: '1.500,00',
++      detalhe: null,
++      vencidos: 100,
++      quantidades: { paciente: 1000, operadora: 0 },
++      larguraPx: 208,
++      reserva: 6,
++    },
++    {
++      paciente: 1234567.89,
++      operadora: 987654.32,
++      total: '2.222.222,21',
++      detalhe: 'Pacientes R$ 1.234.567,89 · Operadoras R$ 987.654,32',
++      vencidos: 321,
++      quantidades: { paciente: 800, operadora: 434 },
++      larguraPx: 176,
++      reserva: 6,
++    },
++    {
++      paciente: 1500,
++      operadora: 0,
++      total: '1.500,00',
++      detalhe: null,
++      vencidos: 1000,
++      quantidades: { paciente: 1000, operadora: 0 },
++      larguraPx: 216,
++      reserva: 6,
++    },
++    {
++      paciente: 10000000,
++      operadora: 90000000,
++      total: '100.000.000,00',
++      detalhe: 'Pacientes R$ 10.000.000,00 · Operadoras R$ 90.000.000,00',
++      vencidos: 10000,
++      quantidades: { paciente: 9000, operadora: 1000 },
++      larguraPx: 176,
++      reserva: 6,
++    },
++    {
++      paciente: 90000000,
++      operadora: 10000000,
++      total: '100.000.000,00',
++      detalhe: 'Pacientes R$ 90.000.000,00 · Operadoras R$ 10.000.000,00',
++      vencidos: 10000,
++      quantidades: { paciente: 1000, operadora: 9000 },
++      larguraPx: 184,
++      reserva: 6,
++    },
++    ...[
++      { vencidos: 321, larguraPx: 180, reserva: 6 },
++      { vencidos: 1000, larguraPx: 184, reserva: 6 },
++      { vencidos: 1000, larguraPx: 220, reserva: 6 },
++      { vencidos: 1000, larguraPx: 240, reserva: 4 },
++      { vencidos: 1000, larguraPx: 272, reserva: 4 },
++      { vencidos: 1000, larguraPx: 320, reserva: 3 },
++      { vencidos: 1000, larguraPx: 448, reserva: 3 },
++      { vencidos: 1000, larguraPx: 520, reserva: 2 },
++      // QA da R6: 9.000 + 1.000 lançamentos, 1.000 vencidos, perto de 120, 184 e 220 px.
++      {
++        vencidos: 1000,
++        larguraPx: 120,
++        reserva: 7,
++        quantidades: { paciente: 9000, operadora: 1000 },
++      },
++      {
++        vencidos: 1000,
++        larguraPx: 184,
++        reserva: 6,
++        quantidades: { paciente: 9000, operadora: 1000 },
++      },
++      {
++        vencidos: 1000,
++        larguraPx: 220,
++        reserva: 6,
++        quantidades: { paciente: 9000, operadora: 1000 },
++      },
++      {
++        vencidos: 10000,
++        larguraPx: 236,
++        reserva: 6,
++        quantidades: { paciente: 9000, operadora: 1000 },
++      },
++      {
++        vencidos: 9999,
++        larguraPx: 220,
++        reserva: 6,
++        quantidades: { paciente: 9000, operadora: 999 },
++      },
++    ].map((limite) => ({
++      paciente: 987654.32,
++      operadora: 1234567.89,
++      total: '2.222.222,21',
++      detalhe: 'Pacientes R$ 987.654,32 · Operadoras R$ 1.234.567,89',
++      quantidades: { paciente: 800, operadora: 434 },
++      ...limite,
++    })),
++  ])(
++    'P-35: reserva o apoio, paciente $paciente, operadora $operadora e vencidos $vencidos (%#)',
++    async ({ paciente, operadora, total, detalhe, vencidos, quantidades, larguraPx, reserva }) => {
++      const qtdPaciente = quantidades?.paciente ?? Number(paciente > 0);
++      const qtdOperadora = quantidades?.operadora ?? Number(operadora > 0);
++      const qtd = qtdPaciente + qtdOperadora;
++      mocks.requireUser.mockResolvedValue({
++        clinicId: 'clinic-a',
++        permissions: [PERMISSIONS.VIEW_FINANCIAL],
++      });
++      mocks.getCashFlowToday.mockResolvedValue({
++        receber: paciente + operadora,
++        pagar: 0,
++        recebidoHoje: 0,
++        pagoHoje: 0,
++        saldoHoje: 0,
++        contagens: {
++          receber: qtd,
++          receberVencidos: vencidos,
++          pagar: 0,
++          recebimentos: 0,
++          pagamentos: 0,
++        },
++      });
++      mocks.getOpenReceivablesByOrigin.mockResolvedValue({
++        paciente: { valor: paciente, qtd: qtdPaciente },
++        operadora: { valor: operadora, qtd: qtdOperadora },
++      });
++      const carga = render(<Loading />);
++      expect(mocks.getOpenReceivablesByOrigin).not.toHaveBeenCalled();
++      const pronto = render(await FinanceiroPage({ searchParams: Promise.resolve({}) }));
++      expect(mocks.getOpenReceivablesByOrigin).toHaveBeenCalledTimes(1);
++      const cartao = '[data-slot="metric-strip"] > [data-slot="stat-card"]:first-child';
++      const texto = (selector: string) =>
++        pronto.container
++          .querySelector(`${cartao} ${selector}`)
++          ?.textContent?.replace(/\s+/gu, ' ') ?? null;
++      expect(texto('[data-slot="stat-value"]')).toBe(`R$ ${total}`);
++      expect(texto('[data-slot="stat-hint"]')).toContain(
++        `${qtd} lançamento${qtd === 1 ? '' : 's'}`,
++      );
++      expect(texto('[data-receivable-split]')).toBe(detalhe);
++      if (vencidos) {
++        expect(texto('[data-slot="stat-hint"]')).toContain(
++          vencidos === 1 ? ' · 1 vencido' : ` · ${vencidos} vencidos`,
++        );
++      }
++      const sheet = aplicarEstilos(larguraPx ?? 160);
++      try {
++        for (const view of [carga, pronto]) {
++          const apoio = view.container.querySelector(`${cartao} [data-slot="stat-hint"]`);
++          if (!apoio) throw new Error('Indicador sem apoio');
++          const css = getComputedStyle(apoio);
++          expect(css.display).toBe('grid');
++          expect(css.minBlockSize).toBe(`calc(${reserva ?? 6}lh + 6px)`);
++          expect(css.rowGap).toBe('6px');
++          expect(css.alignContent).toBe('start');
++          expect(css.gridTemplateRows).not.toContain('minmax(');
++        }
++      } finally {
++        sheet.remove();
++      }
++    },
++  );
++
++  it.each([
++    { saldo: 2691356.91, textoSaldo: 'R$ 2.691.356,91' },
++    { saldo: -9999999.99, textoSaldo: '-R$ 9.999.999,99' },
++  ])(
++    'P-35: a grade distribui os cinco cartões sem reduzir a fonte dos valores ($textoSaldo)',
++    async ({ saldo, textoSaldo }) => {
++      mocks.requireUser.mockResolvedValue({
++        clinicId: 'clinic-a',
++        permissions: [PERMISSIONS.VIEW_FINANCIAL],
++      });
++      // QA da R6: a 1.074 px com a barra fixada, R$ 2.222.222,21 invadia o cartão vizinho.
++      mocks.getCashFlowToday.mockResolvedValue({
++        receber: 2222222.21,
++        pagar: 876543.21,
++        recebidoHoje: 3456789.01,
++        pagoHoje: 765432.1,
++        saldoHoje: saldo,
++        contagens: {
++          receber: 10000,
++          receberVencidos: 1000,
++          pagar: 987,
++          recebimentos: 1234,
++          pagamentos: 876,
++        },
++      });
++      mocks.getOpenReceivablesByOrigin.mockResolvedValue({
++        paciente: { valor: 987654.32, qtd: 9000 },
++        operadora: { valor: 1234567.89, qtd: 1000 },
++      });
++      const carga = render(<Loading />);
++      const pronto = render(await FinanceiroPage({ searchParams: Promise.resolve({}) }));
++      const faixa = '[data-slot="metric-strip"]';
++      const valores = Array.from(
++        pronto.container.querySelectorAll(
++          `${faixa} > [data-slot="stat-card"] [data-slot="stat-value"]`,
++        ),
++        (valor) => valor.textContent?.replace(/\s+/gu, ' '),
++      );
++      expect(valores).toEqual([
++        'R$ 2.222.222,21',
++        'R$ 3.456.789,01',
++        'R$ 876.543,21',
++        'R$ 765.432,10',
++        textoSaldo,
++      ]);
++      const sheet = aplicarEstilos(120);
++      try {
++        for (const view of [carga, pronto]) {
++          const grade = view.container.querySelector(faixa);
++          if (!grade) throw new Error('Faixa de indicadores ausente');
++          expect(getComputedStyle(grade).display).toBe('grid');
++          const cartoes = view.container.querySelectorAll(`${faixa} > [data-slot="stat-card"]`);
++          expect(cartoes).toHaveLength(5);
++          for (const cartao of cartoes) {
++            expect(getComputedStyle(cartao).containerType).toBe('inline-size');
++            const valor = cartao.querySelector('[data-slot="stat-value"]');
++            if (!valor) throw new Error('Indicador sem valor');
++            const css = getComputedStyle(valor);
++            expect(css.getPropertyValue('--stat-value-size').trim()).toBe('');
++            expect(css.textOverflow).not.toBe('ellipsis');
++            expect(css.overflow).not.toBe('hidden');
++          }
++        }
++      } finally {
++        sheet.remove();
++      }
++    },
++  );
++
++  it('P-35: alinha o marcador da carga à borda direita do valor na faixa de 432px', async () => {
++    mocks.requireUser.mockResolvedValue({
++      clinicId: 'clinic-a',
++      permissions: [PERMISSIONS.VIEW_FINANCIAL],
++    });
++    const carga = render(<Loading />);
++    const pronto = render(await FinanceiroPage({ searchParams: Promise.resolve({}) }));
++    const sheet = aplicarEstilos(408, 432);
++    try {
++      const seletor = '[data-slot="metric-strip"] [data-slot="stat-value"]';
++      const marcadores = carga.container.querySelectorAll(seletor + ' > [aria-hidden="true"]');
++      const valores = pronto.container.querySelectorAll(seletor);
++      expect(marcadores).toHaveLength(5);
++      expect(valores).toHaveLength(5);
++      for (const marcador of marcadores)
++        expect(getComputedStyle(marcador).justifyItems).toBe('end');
++      for (const valor of valores) expect(getComputedStyle(valor).textAlign).toBe('right');
++    } finally {
++      sheet.remove();
++    }
++  });
++
++  it.each([
++    { pago: 1_000_000_000.21, saldo: '-R$ 1.000.000.000,21', pagamentos: 10000 },
++    { pago: 9_999_999_999.99, saldo: '-R$ 9.999.999.999,99', pagamentos: 200 },
++    { pago: 10_000_000_000, saldo: '-R$ 10.000.000.000,00', pagamentos: 200 },
++    { pago: 10_000_000_000.09, saldo: '-R$ 10.000.000.000,09', pagamentos: 10000 },
++    { pago: 100_000_000_000.09, saldo: '-R$ 100.000.000.000,09', pagamentos: 10000 },
++  ])(
++    'P-35: mantém $saldo em uma linha e reserva as contagens de $pagamentos pagamentos',
++    async ({ pago, saldo, pagamentos }) => {
++      mocks.requireUser.mockResolvedValue({
++        clinicId: 'clinic-a',
++        permissions: [PERMISSIONS.VIEW_FINANCIAL],
++      });
++      mocks.getCashFlowToday.mockResolvedValue({
++        receber: 0,
++        recebidoHoje: 0,
++        pagar: 1_000_000_000,
++        pagoHoje: pago,
++        saldoHoje: -pago,
++        contagens: {
++          receber: 0,
++          receberVencidos: 0,
++          pagar: 10000,
++          recebimentos: 0,
++          pagamentos,
++        },
++      });
++      const carga = render(<Loading />);
++      const pronto = render(await FinanceiroPage({ searchParams: Promise.resolve({}) }));
++      const seletor = '[data-slot="metric-strip"] [data-slot="stat-hint"]';
++      const apoios = pronto.container.querySelectorAll(seletor);
++      expect(apoios[2]?.textContent).toBe('10000 lançamentos');
++      expect(apoios[3]?.textContent).toBe(`${pagamentos} pagamentos`);
++      const valores = '[data-slot="metric-strip"] [data-slot="stat-value"]';
++      const montantes = pronto.container.querySelectorAll(valores);
++      expect(montantes[3]?.textContent?.replace(/\s+/gu, ' ')).toBe(saldo.slice(1));
++      expect(montantes[4]?.textContent?.replace(/\s+/gu, ' ')).toBe(saldo);
++      const sheet = aplicarEstilos(120);
++      try {
++        for (const view of [carga, pronto]) {
++          const caixas = view.container.querySelectorAll(valores);
++          expect(caixas).toHaveLength(5);
++          for (const caixa of caixas) {
++            expect(getComputedStyle(caixa).whiteSpace).toBe('nowrap');
++          }
++          const itens = Array.from(view.container.querySelectorAll(seletor)).slice(2, 4);
++          expect(itens.map((item) => getComputedStyle(item).minBlockSize)).toEqual(['2lh', '2lh']);
++        }
++      } finally {
++        sheet.remove();
++      }
++    },
++  );
++
++  it.each([
++    { perfil: 'leitura', permissoes: [PERMISSIONS.VIEW_FINANCIAL] },
++    { perfil: 'gestão', permissoes: [PERMISSIONS.VIEW_FINANCIAL, PERMISSIONS.MANAGE_FINANCIAL] },
++  ])('P-35: separa o mês dos filtros e estabiliza o horário em $perfil', async ({ permissoes }) => {
++    mocks.requireUser.mockResolvedValue({ clinicId: 'clinic-a', permissions: permissoes });
++    const pronto = render(
++      await FinanceiroPage({ searchParams: Promise.resolve({ origem: 'operadora' }) }),
++    );
++    const carga = render(<Loading />);
++    const sheet = aplicarEstilos();
++    try {
++      for (const view of [carga, pronto]) {
++        const header = view.container.querySelector('[data-slot="page-header"]');
++        const hora = header?.querySelector('[data-slot="page-header-copy"] p:not([data-slot])');
++        if (!header || !hora) throw new Error('Cabeçalho incompleto');
++        expect(header.querySelector('[data-slot="link-segmented"]')).toBeTruthy();
++        expect(getComputedStyle(header).getPropertyValue('column-gap')).toBe('1rem');
++        expect(getComputedStyle(hora).getPropertyValue('font-variant-numeric')).toBe(
++          'tabular-nums',
++        );
++      }
++    } finally {
++      sheet.remove();
++    }
++  });
++
++  it.each([
++    { instante: '2026-02-01T02:30:00Z', mes: 'Janeiro de 2026' },
++    { instante: '2027-01-01T02:30:00Z', mes: 'Dezembro de 2026' },
++  ])(
++    'P-35: reserva a mesma coluna sem antecipar $mes no carregamento',
++    async ({ instante, mes }) => {
++      mocks.requireUser.mockResolvedValue({
++        clinicId: 'clinic-a',
++        permissions: [PERMISSIONS.VIEW_FINANCIAL],
++      });
++      vi.useFakeTimers({ toFake: ['Date'] });
++      // No fuso da clínica ainda é o último dia do mês anterior ao de UTC.
++      vi.setSystemTime(new Date(instante));
++      try {
++        const pronto = render(await FinanceiroPage({ searchParams: Promise.resolve({}) }));
++        const carregando = render(<Loading />);
++        const titulo = '[data-slot="page-header-headline"]';
++        expect(pronto.container.querySelector(titulo)?.textContent).toBe(mes);
++        expect(carregando.container.querySelector(titulo)?.textContent).toBe('');
++        for (const view of [pronto, carregando]) {
++          const header = view.container.querySelector('[data-slot="page-header"]');
++          expect(header?.classList).toContain(styles.header);
++          expect(header?.querySelector('[data-slot="page-header-controls"]')).toBeTruthy();
++        }
++        const linha = '[data-slot="page-header-copy"] p:not([data-slot])';
++        const texto = pronto.container.querySelector(linha)?.textContent;
++        const amostra = carregando.container.querySelector(linha + ' .invisible');
++        expect(texto).toBeTruthy();
++        expect(amostra?.textContent).toBe(texto?.replace(/\d/g, '0'));
++        expect(amostra?.closest('[aria-hidden="true"]')).toBeTruthy();
++        expect(amostra?.parentElement?.classList.contains('w-full')).toBe(true);
++      } finally {
++        vi.useRealTimers();
++      }
++    },
++  );
++
++  it.each(['leitura', 'gestão'])(
++    'P-35: reserva as ações sem antecipar permissões (%s)',
++    async (perfil) => {
++      const gestao = perfil === 'gestão';
++      mocks.requireUser.mockResolvedValue({
++        clinicId: 'clinic-a',
++        permissions: gestao
++          ? [PERMISSIONS.VIEW_FINANCIAL, PERMISSIONS.MANAGE_FINANCIAL]
++          : [PERMISSIONS.VIEW_FINANCIAL],
++      });
++      const carga = render(<Loading />);
++      expect(mocks.requireUser).not.toHaveBeenCalled();
++      expect(carga.container.querySelector('a, button, input, select, [tabindex]')).toBeNull();
++      const pronto = render(await FinanceiroPage({ searchParams: Promise.resolve({}) }));
++      const acoes = within(pronto.container).getByRole('group', { name: 'Ações do financeiro' });
++      const novo = within(acoes).queryByRole('button', { name: 'Novo lançamento' });
++      expect(Boolean(novo)).toBe(gestao);
++      const menu = within(acoes).getByRole('button', { name: 'Mais ações' });
++      const reserva = carga.container.querySelector(
++        '[data-slot="page-header-actions"] [aria-hidden]',
++      );
++      expect(reserva?.classList).toContain('size-(--hit-target)');
++      expect(menu.classList).toContain('size-(--hit-target)');
++    },
++  );
++
++  it('P-35: reserva título, valor, contagem e nota na mesma coluna dos créditos', async () => {
++    mocks.requireUser.mockResolvedValue({
++      clinicId: 'clinic-a',
++      permissions: [PERMISSIONS.VIEW_FINANCIAL],
++    });
++    const carga = render(<Loading />);
++    expect(mocks.getAvailablePatientCreditSummary).not.toHaveBeenCalled();
++    const pronto = render(await FinanceiroPage({ searchParams: Promise.resolve({}) }));
++
++    const reserva = carga.container.querySelector('.' + styles.credits);
++    const dados = within(pronto.container).getByRole('region', {
++      name: 'Créditos antecipados e excedentes',
++    });
++    if (!reserva) throw new Error('Falta a reserva dos créditos');
++    expect(reserva.closest('[aria-hidden="true"]')).toBeTruthy();
++    for (const seletor of ['h2', '.' + styles.creditsNote]) {
++      const amostra = reserva.querySelector(seletor + ' .invisible');
++      expect(amostra?.textContent).toBe(dados.querySelector(seletor)?.textContent);
++      expect(amostra?.textContent).toBeTruthy();
++    }
++    const coluna = '.' + styles.creditsValue + ' > p';
++    const linhas = Array.from(reserva.querySelectorAll(coluna));
++    expect(linhas).toHaveLength(2);
++    expect(linhas.map((el) => el.className)).toEqual(
++      Array.from(dados.querySelectorAll(coluna), (el) => el.className),
++    );
++    expect(linhas.every((el) => el.querySelector('.h-lh'))).toBe(true);
++    expect(reserva.textContent).not.toContain('R$');
++  });
++
++  it('P-35: preserva as quebras do aviso e do período sem link durante a carga', async () => {
++    mocks.requireUser.mockResolvedValue({
++      clinicId: 'clinic-a',
++      permissions: [PERMISSIONS.VIEW_FINANCIAL],
++    });
++    const carga = render(<Loading />);
++    const pronto = render(await FinanceiroPage({ searchParams: Promise.resolve({}) }));
++    const reserva = carga.container.querySelector('.' + styles.notice);
++    const aviso = pronto.container.querySelector('.' + styles.notice);
++    if (!reserva || !(aviso instanceof HTMLElement)) throw new Error('Aviso incompleto');
++    expect(reserva.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
++    expect(reserva.querySelector('p .invisible')?.textContent).toBe(
++      aviso.querySelector('p')?.textContent,
++    );
++    expect(reserva.querySelector('.font-semibold')?.textContent).toBe('Caixa');
++    expect(reserva.querySelector('a, button, [tabindex]')).toBeNull();
++    expect(within(aviso).getByRole('link', { name: 'Caixa' }).getAttribute('href')).toBe('/caixa');
++    const periodo = '.' + styles.period;
++    expect(reserva.querySelector(periodo + ' .invisible')?.textContent).toBe(
++      aviso.querySelector(periodo)?.textContent?.replace(/\d/g, '0'),
++    );
++  });
++
++  it('P-35: vincula a reserva da rolagem à página nas duas fases', async () => {
++    mocks.requireUser.mockResolvedValue({
++      clinicId: 'clinic-a',
++      permissions: [PERMISSIONS.VIEW_FINANCIAL],
++    });
++    const carga = render(<Loading />);
++    const pronto = render(await FinanceiroPage({ searchParams: Promise.resolve({}) }));
++    const folha = aplicarEstilos();
++    try {
++      // O happy-dom guarda o primeiro resultado de :has() após desmontar a página.
++      const pagina = '.' + styles.page;
++      const reservas = Array.from(folha.sheet?.cssRules ?? []).filter(
++        (regra) =>
++          regra instanceof CSSStyleRule &&
++          regra.style.getPropertyValue('scrollbar-gutter') === 'stable',
++      );
++      expect(reservas).toHaveLength(1);
++      expect(reservas[0]).toHaveProperty('selectorText', `html:has(${pagina})`);
++      for (const view of [carga, pronto]) {
++        expect(view.container.querySelector(pagina + ' > [data-slot="metric-strip"]')).toBeTruthy();
++      }
++    } finally {
++      folha.remove();
++    }
++  });
++
++  it('P-35: os três segmentos quebram individualmente sem criar links durante a carga', async () => {
++    mocks.requireUser.mockResolvedValue({
++      clinicId: 'clinic-a',
++      permissions: [PERMISSIONS.VIEW_FINANCIAL],
++    });
++    const pronto = render(await FinanceiroPage({ searchParams: Promise.resolve({}) }));
++    const carga = render(<Loading />);
++    const tipo = within(pronto.container).getByRole('group', { name: 'Tipo de lançamento' });
++    const links = within(tipo).getAllByRole('link');
++    expect(links).toHaveLength(3);
++    const reserva = carga.container.querySelector('[data-slot="link-segmented"]');
++    expect(reserva?.getAttribute('aria-hidden')).toBe('true');
++    expect(reserva?.className).toBe(tipo.className);
++    const barras = Array.from(reserva?.children ?? []);
++    expect(barras.map((el) => el.textContent)).toEqual(links.map((el) => el.textContent));
++    for (const barra of barras) {
++      expect(barra.querySelector('.invisible')).toBeTruthy();
++    }
++    expect(carga.container.querySelector('[data-slot="page-header-controls"] a')).toBeNull();
++  });
++
++  it.each([
++    { perfil: 'leitura', permissoes: [PERMISSIONS.VIEW_FINANCIAL] },
++    {
++      perfil: 'gestão',
++      permissoes: [PERMISSIONS.VIEW_FINANCIAL, PERMISSIONS.MANAGE_FINANCIAL],
++    },
++  ])('reserva o feedback fora dos lançamentos em $perfil', async ({ permissoes }) => {
++    mocks.requireUser.mockResolvedValue({ clinicId: 'clinic-a', permissions: permissoes });
++    const items = [11.55, 10, 100_000].map((valor, i) => ({
++      id: String(i),
++      descricao: 'Dados fictícios ' + (i + 1),
++      tipo: 'receber',
++      status: i === 0 ? 'parcial' : 'pendente',
++      valorPago: i === 0 ? 1 : 0,
++      valorGlosado: 0,
++      createdAt: '2026-12-31T11:00:00Z',
++      dueDate: null,
++      valor,
++    }));
++    mocks.listLancamentosPage.mockResolvedValue({ items, total: items.length, pageSize: 50 });
++    render(
++      <>
++        <div data-qoro-shell="tenant">
++          <aside data-slot="tenant-rail" />
++          <main>{await FinanceiroPage({ searchParams: Promise.resolve({}) })}</main>
++        </div>
++        <button data-feedback-launcher="">Enviar feedback</button>
++      </>,
++    );
++    const tabela = screen.getByRole('table');
++    const botao = screen.getByRole('button', { name: 'Enviar feedback' });
++    botao.style.setProperty('--shell-gap', '12px');
++    botao.style.setProperty('--rail-w', '44px');
++    const folha = aplicarEstilos();
++    try {
++      const coluna = Array.from(tabela.querySelectorAll('tr > :last-child'));
++      expect(coluna.map((el) => el.textContent?.replace(/\s+/gu, ' '))).toEqual([
++        'Valor',
++        '+ R$ 11,55',
++        '+ R$ 10,00',
++        '+ R$ 100.000,00',
++      ]);
++      expect(within(tabela).getByText('Parcial · R$ 10,55 em aberto')).toBeTruthy();
++      const pilha = within(tabela).getByText('Dados fictícios 1').parentElement;
++      if (!pilha) throw new Error('O lançamento perdeu a coluna de descrição e natureza');
++      expect(getComputedStyle(pilha).minInlineSize).toBe('14ch');
++      expect(getComputedStyle(pilha).overflowWrap).toBe('anywhere');
++      expect(getComputedStyle(botao).width).toBe('44px');
++      expect(getComputedStyle(botao).inset).toBe('auto auto 12px 12px');
++    } finally {
++      folha.remove();
++    }
++  });
++
++  it.each([true, false])(
++    'rola só a lista quando há altura para a busca e a conta com feedback = %s',
++    (feedback) => {
++      if (!('happyDOM' in window) || !(window.happyDOM instanceof DetachedWindowAPI)) {
++        throw new Error('A janela simulada do teste não está disponível');
++      }
++      const anterior = { width: window.innerWidth, height: window.innerHeight };
++      const { container } = render(
++        <>
++          <aside data-slot="tenant-rail">
++            <div className="qoro-rail-inner">
++              <input aria-label="Buscar no menu" />
++              <nav className="qoro-rail-nav">
++                <a href="#dashboard">Dashboard</a>
++              </nav>
++              <button type="button">Sair</button>
++            </div>
++          </aside>
++          <Loading />
++          {feedback && <button data-feedback-launcher="">Enviar feedback</button>}
++        </>,
++      );
++      const conjunto = container.querySelector('.qoro-rail-inner');
++      if (!conjunto) throw new Error('Menu ausente');
++      const destino = screen.getByRole('link', { name: 'Dashboard' });
++      try {
++        destino.focus();
++        for (const height of [360, 480, 481, 500, 540, 844, 481, 480, 360]) {
++          window.happyDOM.setViewport({ width: 824, height });
++          // O ambiente simulado só reavalia as consultas de mídia ao inserir a folha.
++          const folha = aplicarEstilos();
++          try {
++            expect(document.activeElement).toBe(destino);
++            const destinos = getComputedStyle(screen.getByRole('navigation'));
++            if (height <= 480) {
++              expect(getComputedStyle(conjunto).overflowY).toBe('auto');
++              expect(destinos.flexShrink).toBe('0');
++              expect(destinos.overflow).toBe('visible');
++            } else {
++              // A folha do Financeiro deixa valer a lista rolável do shell.
++              expect(getComputedStyle(conjunto).overflowY).not.toBe('auto');
++              expect(destinos.flexShrink).not.toBe('0');
++              expect(destinos.overflow).not.toBe('visible');
++            }
++          } finally {
++            folha.remove();
++          }
++        }
++      } finally {
++        window.happyDOM.setViewport(anterior);
++      }
++    },
++  );
++
++  it('associa a descrição inteira ao valor e ao status na grade estreita', async () => {
++    mocks.requireUser.mockResolvedValue({
++      clinicId: 'clinic-a',
++      permissions: [PERMISSIONS.VIEW_FINANCIAL],
++    });
++    const descricao = 'Teste' + 'Comprido'.repeat(12);
++    const items = [
++      {
++        id: 'um',
++        descricao,
++        tipo: 'receber',
++        status: 'pendente',
++        valorPago: 0,
++        valorGlosado: 0,
++        createdAt: '2026-12-31T11:00:00Z',
++        dueDate: null,
++        valor: 11.55,
++      },
++    ];
++    mocks.listLancamentosPage.mockResolvedValue({ items, total: 1, pageSize: 50 });
++    render(await FinanceiroPage({ searchParams: Promise.resolve({}) }));
++    const tabela = screen.getByRole('table');
++    const linha = within(tabela).getByText(descricao).closest('tr');
++    if (!linha) throw new Error('Lançamento sem linha');
++    expect(within(linha).getByText('Pendente')).toBeTruthy();
++    expect(within(linha).getByText('+ R$ 11,55')).toBeTruthy();
++    expect(within(tabela).getAllByRole('columnheader')).toHaveLength(5);
++    const folha = aplicarEstilos(undefined, undefined, 320);
++    try {
++      expect(getComputedStyle(tabela).display).toBe('grid');
++      expect(getComputedStyle(linha).display).toBe('grid');
++      expect(
++        getComputedStyle(within(linha).getByRole('cell', { name: /TesteComprido/ })).gridColumn,
++      ).toBe('1 / 4');
++      expect(getComputedStyle(within(linha).getByText('+ R$ 11,55')).gridRow).toBe('1');
++    } finally {
++      folha.remove();
++    }
++  });
++
++  it.each([
++    { valor: 1_250.55, aberto: '1.249,55' },
++    { valor: 100_000, aberto: '99.999,00' },
++  ])(
++    'permite quebrar o saldo parcial de $aberto sem alterar as demais quantias',
++    async ({ valor, aberto }) => {
++      mocks.requireUser.mockResolvedValue({
++        clinicId: 'clinic-a',
++        permissions: [PERMISSIONS.VIEW_FINANCIAL],
++      });
++      const items = Array.from({ length: 50 }, (_, i) => ({
++        id: String(i),
++        descricao: 'Dados fictícios ' + (i + 1),
++        tipo: 'receber',
++        status: i === 0 ? 'parcial' : 'pendente',
++        valorPago: i === 0 ? 1 : 0,
++        valorGlosado: 0,
++        createdAt: '2026-12-31T11:00:00Z',
++        dueDate: null,
++        valor: i === 0 ? valor : 11.55,
++      }));
++      mocks.listLancamentosPage.mockResolvedValue({ items, total: items.length, pageSize: 50 });
++      render(await FinanceiroPage({ searchParams: Promise.resolve({}) }));
++      const tabela = screen.getByRole('table');
++      const parcial = within(tabela).getByText(`Parcial · R$ ${aberto} em aberto`);
++      expect(within(tabela).getAllByText('+ R$ 11,55')).toHaveLength(49);
++      const folha = aplicarEstilos();
++      try {
++        const estilo = getComputedStyle(parcial);
++        expect(estilo.whiteSpace).toBe('normal');
++        expect(estilo.height).toBe('auto');
++      } finally {
++        folha.remove();
++      }
++    },
++  );
++
+   it('exibe pagamento antecipado separado de recebível e de recebido no mês', async () => {
+     mocks.requireUser.mockResolvedValue({
+       clinicId: 'clinic-a',
+diff --git a/src/app/(app)/(shell)/financeiro/page.tsx b/src/app/(app)/(shell)/financeiro/page.tsx
+index eb17fdbfcbe61f63b5aa1a06a68e2cc02fff75df..6181ccf5aa441b503fdaedbf8bfb6d48e5f1acf2 100644
+--- a/src/app/(app)/(shell)/financeiro/page.tsx
++++ b/src/app/(app)/(shell)/financeiro/page.tsx
+@@ -1,6 +1,5 @@
+-import Link from 'next/link';
+ import { redirect } from 'next/navigation';
+-import { ArrowDownLeft, ArrowUpRight, Filter, Info, Truck, Wallet } from 'lucide-react';
++import { ArrowDownLeft, ArrowUpRight, Filter, Truck, Wallet } from 'lucide-react';
+
+ import { clinicMonthBounds } from '@/contexts/financial/logic';
+ import {
+@@ -46,6 +45,8 @@ import { withQueryDeadline } from '@/lib/db/query-timeout';
+ import { formatBRL } from '@/lib/format';
+ import { cn } from '@/lib/ui/cn';
+
++import { balanceHint, TIPOS_LANCAMENTO } from '../_painel/financial-copy';
++import { CreditsAndNotice } from './credits-and-notice';
+ import { NewLancamentoDrawer } from './new-lancamento-drawer';
+ import { financeiroPageHref, parseFinanceiroPage } from './pagination';
+
+@@ -197,6 +198,7 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
+   return (
+     <>
+       <PageHeader
++        className={styles.header ?? ''}
+         icon={<Wallet aria-hidden="true" />}
+         title="Financeiro"
+         headline={mesTitulo}
+@@ -233,11 +235,7 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
+           <>
+             <LinkSegmented
+               label="Tipo de lançamento"
+-              items={[
+-                { label: 'Todos os tipos', tipo: undefined },
+-                { label: 'A receber', tipo: 'receber' as const },
+-                { label: 'A pagar', tipo: 'pagar' as const },
+-              ].map((option) => ({
++              items={TIPOS_LANCAMENTO.map((option) => ({
+                 label: option.label,
+                 href: financeiroPageHref(
+                   {
+@@ -324,41 +322,11 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
+             label="Saldo do mês"
+             value={formatBRL(flow.saldoHoje)}
+             valueTone={flow.saldoHoje >= 0 ? 'default' : 'negative'}
+-            hint={`Recebido menos pago, até ${diaCurto(new Date())}`}
++            hint={balanceHint(diaCurto(new Date()))}
+           />
+         </MetricStrip>
+
+-        <div className={styles.halves}>
+-          <section aria-label="Créditos antecipados e excedentes" className={styles.credits}>
+-            <div className={styles.creditsValue}>
+-              <h2>Créditos antecipados e excedentes</h2>
+-              <p className={styles.amount}>{formatBRL(advanceCredits.amount)}</p>
+-              <p>
+-                {advanceCredits.count} crédito{advanceCredits.count === 1 ? '' : 's'} com saldo não
+-                aplicado
+-              </p>
+-            </div>
+-            <p className={styles.creditsNote}>
+-              Pagamentos confirmados ainda não aplicados a um recebível. Podem anteceder a consulta
+-              ou ser um excedente. Este saldo não entra em “A receber”. Após a consulta, o crédito é
+-              aplicado ao recebível; se cobrir o valor integral, o atendimento fica pago.
+-            </p>
+-          </section>
+-
+-          <div className={styles.notice}>
+-            <Info aria-hidden="true" />
+-            <p>
+-              Esta é a visão gerencial do mês. Recebimentos e pagamentos do dia são operados no{' '}
+-              <Link href="/caixa" className="font-semibold text-link hover:underline">
+-                Caixa
+-              </Link>
+-              .
+-            </p>
+-            {/* Faixa do mês ao lado do aviso: é o recorte que os números acima
+-              usam, e sem ele "do mês" fica sem começo nem fim. */}
+-            <span className={styles.period}>{periodoLabel}</span>
+-          </div>
+-        </div>
++        <CreditsAndNotice data={{ ...advanceCredits, period: periodoLabel }} />
+
+         <DataTable
+           title="Lançamentos"
+@@ -445,7 +413,7 @@ export default async function FinanceiroPage({ searchParams }: { searchParams: P
+                       tabela, "quanto ainda falta" é a resposta que o operador
+                       viria buscar, e ela não cabe no badge compartilhado. */}
+                   {diasVencido(l) === 0 && l.status === 'parcial' ? (
+-                    <Badge tone="amber" dot>
++                    <Badge tone="amber" dot className={styles.partial}>
+                       Parcial · {formatBRL(l.valor - l.valorPago - l.valorGlosado)} em aberto
+                     </Badge>
+                   ) : (
+diff --git a/src/app/route-loading-coverage.test.tsx b/src/app/route-loading-coverage.test.tsx
+index 63f45c2e106a28d15dbff91c2ca7bd8d74ddd698..8a80c1224d8c498096094f35371a5e553a448d5b 100644
+--- a/src/app/route-loading-coverage.test.tsx
++++ b/src/app/route-loading-coverage.test.tsx
+@@ -7,16 +7,95 @@ import { cleanup, render } from '@testing-library/react';
+ import { afterEach, describe, expect, it } from 'vitest';
+
+ import AgendaImportLoading from './(app)/(shell)/agenda/importar/loading';
++import CaixaLoading from './(app)/(shell)/caixa/loading';
+ import AssinaturaLoading from './(app)/(shell)/configuracoes/assinatura/loading';
+ import ConfiguracoesLoading from './(app)/(shell)/configuracoes/loading';
+ import ProcedimentosLoading from './(app)/(shell)/configuracoes/procedimentos/loading';
+ import RecursosLoading from './(app)/(shell)/configuracoes/recursos/loading';
+ import SugestoesLoading from './(app)/(shell)/configuracoes/sugestoes/loading';
++import ConsultorioLoading from './(app)/(shell)/consultorio/loading';
+ import FornecedoresLoading from './(app)/(shell)/financeiro/fornecedores/loading';
++import FinanceiroLoading from './(app)/(shell)/financeiro/loading';
+ import ModelosReceitaLoading from './(app)/(shell)/modelos-receita/loading';
+
+ afterEach(cleanup);
+
++describe('P-35 — altura das linhas durante o carregamento', () => {
++  it.each([
++    { route: '/consultorio', Loading: ConsultorioLoading },
++    { route: '/financeiro', Loading: FinanceiroLoading },
++    { route: '/caixa', Loading: CaixaLoading },
++  ])('$route reserva uma linha da descrição sob o título', ({ Loading }) => {
++    const { container } = render(<Loading />);
++    const copy = container.querySelector('[data-slot="page-header-copy"]');
++    expect(copy?.querySelector('p:not([data-slot]) .h-lh[aria-hidden="true"]')).toBeTruthy();
++    expect(container.querySelector('[role="status"]')?.closest('[aria-busy]')).toBeNull();
++  });
++
++  it.each([
++    {
++      route: '/caixa',
++      Loading: CaixaLoading,
++      selector: '[data-slot="page-header-copy"] p:not([data-slot])',
++      text: /^Recebimentos e pagamentos do dia · atualizado às \d{2}:\d{2}$/u,
++    },
++    {
++      route: '/financeiro',
++      Loading: FinanceiroLoading,
++      selector: '[data-slot="stat-card"]:last-child [data-slot="stat-hint"]',
++      text: /^Recebido menos pago, até \d{2}\/\d{2}$/u,
++    },
++  ])(
++    '$route reserva as quebras do texto longo sem exibir nem anunciar a amostra',
++    ({ Loading, selector, text }) => {
++      const { container } = render(<Loading />);
++      const sample = container.querySelector(selector)?.querySelector('.invisible');
++      expect(sample?.textContent ?? '').toMatch(text);
++      expect(sample?.closest('[aria-hidden="true"]')).toBeTruthy();
++      expect(sample?.parentElement?.classList.contains('grid')).toBe(true);
++    },
++  );
++
++  it.each([
++    { route: '/financeiro', Loading: FinanceiroLoading, count: 5 },
++    { route: '/caixa', Loading: CaixaLoading, count: 3 },
++  ])('$route mede cada valor com um dígito invisível e sem foco', ({ Loading, count }) => {
++    const { container } = render(<Loading />);
++    const values = container.querySelectorAll(
++      '[data-slot="metric-strip"] [data-slot="stat-value"]',
++    );
++    expect(values).toHaveLength(count);
++    for (const value of values) {
++      const sample = value.querySelector('.invisible');
++      expect(sample?.textContent ?? '').toMatch(/^\d$/u);
++      expect(sample?.parentElement?.getAttribute('aria-hidden')).toBe('true');
++      expect(value.querySelector('a, button, input, [tabindex]')).toBeNull();
++    }
++  });
++
++  it.each([
++    { route: '/financeiro', Loading: FinanceiroLoading, count: 5, icons: false },
++    { route: '/caixa', Loading: CaixaLoading, count: 3, icons: true },
++  ])(
++    '$route reserva as linhas do rótulo, valor e apoio de cada indicador',
++    ({ Loading, count, icons }) => {
++      const { container } = render(<Loading />);
++      const cells = container.querySelectorAll(
++        '[data-slot="metric-strip"] > [data-slot="stat-card"]',
++      );
++      expect(cells).toHaveLength(count);
++      for (const cell of cells) {
++        expect(cell.closest('[aria-hidden="true"]')).toBeTruthy();
++        for (const slot of ['stat-label', 'stat-value', 'stat-hint']) {
++          expect(cell.querySelector(`:scope > [data-slot="${slot}"] .h-lh`)).toBeTruthy();
++        }
++        const label = cell.querySelector('[data-slot="stat-label"]');
++        expect(label?.children).toHaveLength(icons ? 2 : 1);
++      }
++    },
++  );
++});
++
+ type SkeletonVariant = 'cards' | 'detail' | 'table';
+
+ const COVERAGE: Array<{
+diff --git a/src/components/painel/painel-shell.test.tsx b/src/components/painel/painel-shell.test.tsx
+index cd3290e8f120861eeb8ecf3e2a06559ffed0c7bd..c90cce8f2bdf6995becba6bc001610f141bb5810 100644
+--- a/src/components/painel/painel-shell.test.tsx
++++ b/src/components/painel/painel-shell.test.tsx
+@@ -2,7 +2,7 @@
+ import { act, type ComponentProps } from 'react';
+ import { hydrateRoot } from 'react-dom/client';
+ import { renderToString } from 'react-dom/server';
+-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
++import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+ import { afterEach, describe, expect, it, vi } from 'vitest';
+
+ const { navigation, toggleTheme, linkStatus } = vi.hoisted(() => ({
+@@ -23,6 +23,8 @@ vi.mock('@/components/shared/use-theme', () => ({
+ }));
+ vi.mock('./handoff-store', () => ({ useOpenHandoffCount: () => 2 }));
+
++import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
++import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from '@/components/ui/drawer';
+ import { PainelShell } from './painel-shell';
+
+ afterEach(() => {
+@@ -42,6 +44,98 @@ function renderShell() {
+ }
+
+ describe('shell tenant das referências HTML', () => {
++  it('revela o Financeiro na entrada e na volta da busca sem tomar o foco do painel', () => {
++    const shell = () => (
++      <PainelShell settingsHref="/configuracoes/horarios">
++        <button type="button">Conteúdo</button>
++      </PainelShell>
++    );
++    const { container, rerender } = render(shell());
++    const menu = container.querySelector<HTMLElement>('.qoro-rail-inner');
++    if (!menu) throw new Error('Menu ausente');
++    const lista = screen.getByRole('navigation', { name: 'Navegação principal' });
++    const atual = lista.querySelector('a[href="/financeiro"]');
++    if (!atual) throw new Error('Financeiro ausente');
++    const conteudo = screen.getByRole('button', { name: 'Conteúdo' });
++    conteudo.focus();
++    vi.spyOn(menu, 'getBoundingClientRect').mockReturnValue(new DOMRect(12, 12, 176, 280));
++    vi.spyOn(atual, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 452, 150, 40));
++    navigation.pathname = '/financeiro';
++    rerender(shell());
++    expect(menu.scrollTop).toBeGreaterThan(0);
++    expect(lista.scrollTop).toBe(0);
++    expect(document.activeElement).toBe(conteudo);
++
++    const busca = screen.getByRole('searchbox', { name: 'Buscar no menu' });
++    busca.focus();
++    fireEvent.change(busca, { target: { value: 'financeiro' } });
++    expect(menu.scrollTop).toBe(0);
++    fireEvent.pointerDown(conteudo);
++    conteudo.focus();
++    expect(busca).toHaveProperty('value', '');
++    expect(menu.scrollTop).toBeGreaterThan(0);
++    expect(document.activeElement).toBe(conteudo);
++
++    busca.focus();
++    fireEvent.change(busca, { target: { value: 'financeiro' } });
++    fireEvent.pointerDown(screen.getByRole('main'));
++    busca.blur();
++    expect(menu.scrollTop).toBeGreaterThan(0);
++    expect(document.activeElement).toBe(document.body);
++  });
++
++  it('acompanha o foco ao passar a rolagem do menu para a lista e de volta', () => {
++    navigation.pathname = '/financeiro';
++    const { container } = renderShell();
++    const menu = container.querySelector<HTMLElement>('.qoro-rail-inner');
++    if (!menu) throw new Error('Menu ausente');
++    const lista = screen.getByRole('navigation', { name: 'Navegação principal' });
++    const ajuda = screen.getByRole('link', { name: 'Ajuda' });
++    ajuda.focus();
++    const foco = vi.spyOn(ajuda, 'focus');
++    vi.spyOn(menu, 'getBoundingClientRect').mockReturnValue(new DOMRect(12, 12, 176, 400));
++    vi.spyOn(lista, 'getBoundingClientRect').mockReturnValue(new DOMRect(12, 112, 176, 119));
++    vi.spyOn(lista, 'scrollHeight', 'get').mockReturnValue(606);
++    const altura = vi.spyOn(lista, 'clientHeight', 'get').mockReturnValue(119);
++    vi.spyOn(ajuda, 'getBoundingClientRect').mockReturnValue(new DOMRect(16, 580, 150, 36));
++    fireEvent(window, new Event('resize'));
++    expect(lista.scrollTop).toBeGreaterThan(0);
++    expect(menu.scrollTop).toBe(0);
++    altura.mockReturnValue(606);
++    fireEvent(window, new Event('resize'));
++    expect(menu.scrollTop).toBeGreaterThan(0);
++    expect(document.activeElement).toBe(ajuda);
++    expect(foco).not.toHaveBeenCalled();
++  });
++
++  it('revela o destino no Financeiro ao encolher a janela sem refocar nem rolar o painel', () => {
++    navigation.pathname = '/financeiro';
++    const { container } = renderShell();
++    const menu = container.querySelector<HTMLElement>('.qoro-rail-inner');
++    const painel = container.querySelector<HTMLElement>('#qoro-main');
++    if (!menu || !painel) throw new Error('Painel sem menu');
++    const ajuda = screen.getByRole('link', { name: 'Ajuda' });
++    ajuda.focus();
++    const foco = vi.spyOn(ajuda, 'focus');
++    vi.spyOn(menu, 'getBoundingClientRect').mockReturnValue(new DOMRect(12, 12, 176, 280));
++    const caixa = vi.spyOn(ajuda, 'getBoundingClientRect');
++    caixa.mockReturnValue(new DOMRect(16, 550, 150, 36));
++    fireEvent(window, new Event('resize'));
++    expect(menu.scrollTop).toBeGreaterThan(0);
++    const posicao = menu.scrollTop;
++    caixa.mockReturnValue(new DOMRect(16, 140, 150, 36));
++    fireEvent(window, new Event('resize'));
++    expect(menu.scrollTop).toBe(posicao);
++    expect(document.activeElement).toBe(ajuda);
++    expect(foco).not.toHaveBeenCalled();
++    expect(painel.scrollTop).toBe(0);
++    painel.tabIndex = -1;
++    painel.focus();
++    fireEvent(window, new Event('resize'));
++    expect(document.activeElement).toBe(painel);
++    expect(menu.scrollTop).toBe(posicao);
++  });
++
+   it('hidrata o shell da assinatura sem reconstruir o conteúdo principal', async () => {
+     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+     navigation.pathname = '/configuracoes/assinatura';
+@@ -90,10 +184,13 @@ describe('shell tenant das referências HTML', () => {
+     expect(link.getAttribute('href')).toBe('/configuracoes/horarios');
+     expect(screen.queryByRole('link', { name: 'Documentação' })).toBeNull();
+   });
+-  it('oferece tema e logout POST diretamente no rodapé', () => {
++  it('oferece tema e logout POST diretamente no rodapé', async () => {
+     renderShell();
+-    fireEvent.click(screen.getByRole('button', { name: 'Tema claro. Alternar tema' }));
++    const tema = screen.getByRole('button', { name: 'Tema claro. Alternar tema' });
++    fireEvent.click(tema);
+     expect(toggleTheme).toHaveBeenCalledOnce();
++    // Aguarda a devolução do foco no próximo quadro antes de montar outro shell.
++    await waitFor(() => expect(document.activeElement).toBe(tema));
+     const logout = screen.getByRole('button', { name: 'Sair' });
+     const form = document.getElementById(logout.getAttribute('form') ?? '');
+     expect(form?.getAttribute('action')).toBe('/logout');
+@@ -123,6 +220,124 @@ describe('shell tenant das referências HTML', () => {
+     expect(document.documentElement.style.overflow).toBe('');
+     expect(document.activeElement).toBe(trigger);
+   });
++  it('prende o Tab na gaveta: do último controle volta ao primeiro e vice-versa', () => {
++    renderShell();
++    fireEvent.click(screen.getByRole('button', { name: /^Menu( \d+\+?)?: abrir navegação$/u }));
++    const drawer = screen.getByRole('dialog', { name: 'Navegação' });
++    const first = screen.getByRole('link', { name: 'Qoro — início' });
++    const last = Array.from(drawer.querySelectorAll<HTMLElement>('a[href], button')).at(-1)!;
++    last.focus();
++    expect(fireEvent.keyDown(document.activeElement!, { key: 'Tab' })).toBe(false);
++    expect(document.activeElement).toBe(first);
++    expect(fireEvent.keyDown(first, { key: 'Tab', shiftKey: true })).toBe(false);
++    expect(document.activeElement).toBe(last);
++  });
++  it('traz de volta à gaveta o Tab que parte de fora dela, nos dois sentidos', () => {
++    renderShell();
++    fireEvent.click(screen.getByRole('button', { name: /^Menu( \d+\+?)?: abrir navegação$/u }));
++    const drawer = screen.getByRole('dialog', { name: 'Navegação' });
++    const first = screen.getByRole('link', { name: 'Qoro — início' });
++    const last = Array.from(drawer.querySelectorAll<HTMLElement>('a[href], button')).at(-1)!;
++    // O foco cai no body quando o controle focado sai do DOM (o botão de tema remonta ao
++    // trocar pelo toque). Dali o Tab iria ao "Pular para o conteúdo", fora da gaveta modal.
++    (document.activeElement as HTMLElement).blur();
++    expect(document.activeElement).toBe(document.body);
++    expect(fireEvent.keyDown(document.body, { key: 'Tab' })).toBe(false);
++    expect(document.activeElement).toBe(first);
++    (document.activeElement as HTMLElement).blur();
++    expect(fireEvent.keyDown(document.body, { key: 'Tab', shiftKey: true })).toBe(false);
++    expect(document.activeElement).toBe(last);
++  });
++  it.each([false, true])('cede o Tab ao diálogo aberto fora da gaveta (Shift = %s)', (shiftKey) => {
++    renderShell();
++    fireEvent.click(screen.getByRole('button', { name: /^Menu( \d+\+?)?: abrir navegação$/u }));
++    // Como num portal, o diálogo é montado fora da árvore da gaveta.
++    render(
++      <div role="dialog" aria-modal="true" aria-label="Confirmação">
++        <button type="button">Confirmar</button>
++        <button type="button">Cancelar</button>
++      </div>,
++    );
++    const button = screen.getByRole('button', { name: shiftKey ? 'Cancelar' : 'Confirmar' });
++    button.focus();
++    expect(document.activeElement).toBe(button);
++    expect(fireEvent.keyDown(button, { key: 'Tab', shiftKey })).toBe(true);
++    expect(document.activeElement).toBe(button);
++  });
++  describe.each(['Dialog', 'Drawer'])('%s em portal', (tipo) => {
++    const Raiz = tipo === 'Dialog' ? Dialog : Drawer;
++    const Conteudo = tipo === 'Dialog' ? DialogContent : DrawerContent;
++    const Titulo = tipo === 'Dialog' ? DialogTitle : DrawerTitle;
++    const Descricao = tipo === 'Dialog' ? DialogDescription : DrawerDescription;
++
++    function abrirPortal(modo: 'padrão' | 'explícito' | 'não modal') {
++      render(
++        <Raiz defaultOpen {...(modo === 'não modal' ? { modal: false } : {})}>
++          <Conteudo showClose={false} {...(modo === 'explícito' ? { 'aria-modal': true } : {})}>
++            <Titulo>Confirmação</Titulo>
++            <Descricao>Escolha uma opção</Descricao>
++            <button type="button">Antes</button>
++            <button type="button">Meio</button>
++            <button type="button">Depois</button>
++          </Conteudo>
++        </Raiz>,
++      );
++      const meio = screen.getByRole('button', { name: 'Meio' });
++      act(() => meio.focus());
++      expect(document.activeElement).toBe(meio);
++      expect(meio.closest('.qoro-rail')).toBeNull();
++      const janela = screen.getByRole('dialog', { name: 'Confirmação' });
++      expect(janela.getAttribute('data-state')).toBe('open');
++      expect(janela.getAttribute('aria-modal')).toBe(modo === 'explícito' ? 'true' : null);
++      return meio;
++    }
++
++    for (const cenario of ['sem menu', 'com menu', 'com menu e aria-modal']) {
++      it.each([false, true])(cenario + ' deixa o Tab no botão central (Shift = %s)', (shiftKey) => {
++        renderShell();
++        if (cenario !== 'sem menu') {
++          fireEvent.click(screen.getByRole('button', { name: /^Menu.*abrir navegação/ }));
++          expect(screen.getByRole('dialog', { name: 'Navegação' })).toBeTruthy();
++        }
++        const meio = abrirPortal(cenario === 'com menu e aria-modal' ? 'explícito' : 'padrão');
++        expect(fireEvent.keyDown(meio, { key: 'Tab', shiftKey })).toBe(true);
++        expect(document.activeElement).toBe(meio);
++      });
++    }
++
++    it('Esc fecha primeiro o portal e devolve o foco à navegação', async () => {
++      renderShell();
++      const menu = screen.getByRole('button', { name: /^Menu.*abrir navegação/ });
++      fireEvent.click(menu);
++      const fechar = screen.getByRole('button', { name: 'Fechar navegação' });
++      expect(document.activeElement).toBe(fechar);
++      const meio = abrirPortal('padrão');
++      fireEvent.keyDown(meio, { key: 'Escape' });
++      await waitFor(() => expect(document.activeElement).toBe(fechar));
++      expect(menu.getAttribute('aria-expanded')).toBe('true');
++      fireEvent.keyDown(fechar, { key: 'Escape' });
++      expect(document.activeElement).toBe(menu);
++    });
++
++    it('recupera o Tab de um portal não modal', () => {
++      renderShell();
++      fireEvent.click(screen.getByRole('button', { name: /^Menu.*abrir navegação/ }));
++      const meio = abrirPortal('não modal');
++      expect(fireEvent.keyDown(meio, { key: 'Tab' })).toBe(false);
++      expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Qoro — início' }));
++    });
++  });
++  it('só recupera o foco externo se o Tab ainda não foi consumido', () => {
++    renderShell();
++    fireEvent.click(screen.getByRole('button', { name: /^Menu.*abrir navegação/ }));
++    const externo = screen.getByRole('link', { name: 'Pular para o conteúdo' });
++    externo.focus();
++    externo.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
++    fireEvent.keyDown(externo, { key: 'Tab' });
++    expect(document.activeElement).toBe(externo);
++    expect(fireEvent.keyDown(externo, { key: 'Tab' })).toBe(false);
++    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Qoro — início' }));
++  });
+   it('a troca de rota fecha a gaveta sem puxar o foco para o botão de menu', () => {
+     const shell = () => (
+       <PainelShell userName="Maria" settingsHref="/configuracoes">
+@@ -228,6 +443,123 @@ describe('sidebar: permissões, grupos e estados', () => {
+     ).toBe(false);
+   });
+
++  it('filtra por nome ou grupo sem acentos e conserva o destino autorizado', () => {
++    renderShell();
++    const busca = screen.getByRole('searchbox', { name: 'Buscar no menu' });
++    fireEvent.change(busca, { target: { value: '  PERMISSOES ' } });
++    expect(screen.getByRole('link', { name: 'Equipe & Permissões' }).getAttribute('href')).toBe(
++      '/equipe',
++    );
++    expect(screen.queryByRole('link', { name: 'Agenda' })).toBeNull();
++    expect(screen.getAllByRole('group')).toHaveLength(1);
++    fireEvent.change(busca, { target: { value: 'administracao' } });
++    const config = screen.getByRole('link', { name: 'Configurações' });
++    expect(config.getAttribute('href')).toBe('/configuracoes/horarios');
++    expect(config.getAttribute('aria-current')).toBe('page');
++    expect(screen.getByRole('link', { name: 'Ajuda' })).toBeTruthy();
++  });
++
++  it('busca só no menu autorizado e informa quando não há destinos', () => {
++    render(
++      <PainelShell settingsHref="/configuracoes" allowedModuleIds={['agenda', 'config']}>
++        <h1>Agenda</h1>
++      </PainelShell>,
++    );
++    const busca = screen.getByRole('searchbox', { name: 'Buscar no menu' });
++    fireEvent.change(busca, { target: { value: 'financeiro' } });
++    expect(screen.getByText('Nenhum destino encontrado.')).toBeTruthy();
++    expect(screen.queryByRole('link', { name: 'Financeiro' })).toBeNull();
++    expect(screen.queryByRole('group')).toBeNull();
++    expect(screen.getByRole('heading', { name: 'Agenda' })).toBeTruthy();
++    fireEvent.change(busca, { target: { value: 'agen' } });
++    expect(screen.queryByText('Nenhum destino encontrado.')).toBeNull();
++    expect(screen.getByText('1 destino encontrado.')).toBeTruthy();
++  });
++
++  it('leva o teclado à busca e ao primeiro resultado sem capturar a edição da página', () => {
++    render(
++      <PainelShell settingsHref="/configuracoes">
++        <textarea aria-label="Anotações" />
++      </PainelShell>,
++    );
++    const texto = screen.getByRole('textbox', { name: 'Anotações' });
++    texto.focus();
++    expect(fireEvent.keyDown(texto, { key: 'k', ctrlKey: true })).toBe(true);
++    expect(document.activeElement).toBe(texto);
++    texto.blur();
++    fireEvent.keyDown(document, { key: 'k', metaKey: true });
++    const busca = screen.getByRole('searchbox', { name: 'Buscar no menu' });
++    expect(document.activeElement).toBe(busca);
++    fireEvent.change(busca, { target: { value: 'consul' } });
++    fireEvent.keyDown(busca, { key: 'ArrowDown' });
++    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Consultório' }));
++    act(() => texto.focus());
++    expect(screen.getByRole('link', { name: 'Agenda' })).toBeTruthy();
++  });
++
++  it('abre com Enter só o destino único, depois que a composição do texto termina', () => {
++    renderShell();
++    const busca = screen.getByRole('searchbox', { name: 'Buscar no menu' });
++    const navegar = vi.fn((event: Event) => event.preventDefault());
++    const nav = screen.getByRole('navigation', { name: 'Navegação principal' });
++    nav.addEventListener('click', navegar);
++    fireEvent.change(busca, { target: { value: 'administracao' } });
++    fireEvent.keyDown(busca, { key: 'Enter' });
++    fireEvent.change(busca, { target: { value: 'config' } });
++    fireEvent.keyDown(busca, { key: 'Enter', isComposing: true });
++    expect(navegar).not.toHaveBeenCalled();
++    fireEvent.keyDown(busca, { key: 'Enter' });
++    expect(navegar).toHaveBeenCalledTimes(1);
++    expect(navegar.mock.calls[0]?.[0].target).toBe(
++      screen.getByRole('link', { name: 'Configurações' }),
++    );
++  });
++
++  it('mantém o resultado no lugar quando o foco sai sem destino antes do clique', () => {
++    renderShell();
++    const busca = screen.getByRole('searchbox', { name: 'Buscar no menu' });
++    busca.focus();
++    fireEvent.change(busca, { target: { value: 'config' } });
++    const destino = screen.getByRole('link', { name: 'Configurações' });
++    fireEvent.pointerDown(destino);
++    fireEvent.focusOut(busca, { relatedTarget: null });
++    expect(screen.queryByRole('link', { name: 'Agenda' })).toBeNull();
++    expect(screen.getByRole('link', { name: 'Configurações' })).toBe(destino);
++    fireEvent.pointerDown(screen.getByRole('main'));
++    expect(screen.getByRole('link', { name: 'Agenda' })).toBeTruthy();
++  });
++
++  it.each(['campo', 'resultado'])('Esc limpa a busca antes de fechar a gaveta (%s)', (foco) => {
++    renderShell();
++    const botao = screen.getByRole('button', { name: /^Menu.*abrir navegação/ });
++    fireEvent.click(botao);
++    const busca = screen.getByRole('searchbox', { name: 'Buscar no menu' });
++    busca.focus();
++    fireEvent.change(busca, { target: { value: 'agenda' } });
++    if (foco === 'resultado') fireEvent.keyDown(busca, { key: 'ArrowDown' });
++    const alvo = foco === 'campo' ? busca : screen.getByRole('link', { name: 'Agenda' });
++    expect(document.activeElement).toBe(alvo);
++    fireEvent.keyDown(alvo, { key: 'Escape' });
++    expect(botao.getAttribute('aria-expanded')).toBe('true');
++    expect(busca).toHaveProperty('value', '');
++    expect(document.activeElement).toBe(busca);
++    expect(screen.getByRole('link', { name: 'Ajuda' })).toBeTruthy();
++    fireEvent.keyDown(busca, { key: 'Escape' });
++    expect(botao.getAttribute('aria-expanded')).toBe('false');
++    expect(document.activeElement).toBe(botao);
++  });
++
++  it('fecha a gaveta com um único Esc sobre um destino sem busca', () => {
++    renderShell();
++    const botao = screen.getByRole('button', { name: /^Menu.*abrir navegação/ });
++    fireEvent.click(botao);
++    const destino = screen.getByRole('link', { name: 'Agenda' });
++    destino.focus();
++    fireEvent.keyDown(destino, { key: 'Escape' });
++    expect(botao.getAttribute('aria-expanded')).toBe('false');
++    expect(document.activeElement).toBe(botao);
++  });
++
+   it('nomeia cada grupo pelo título visível, na ordem do menu', () => {
+     renderShell();
+     const groups = screen
+diff --git a/src/components/painel/painel-shell.tsx b/src/components/painel/painel-shell.tsx
+index 0abc25b74e085af608df47103c4c55f3ba07d0d0..1a0e34ad64ed895aebf4eab649276e4c6fefd293 100644
+--- a/src/components/painel/painel-shell.tsx
++++ b/src/components/painel/painel-shell.tsx
+@@ -2,13 +2,22 @@
+
+ import Link, { useLinkStatus } from 'next/link';
+ import { usePathname } from 'next/navigation';
+-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
++import {
++  useCallback,
++  useEffect,
++  useId,
++  useRef,
++  useState,
++  type ReactNode,
++  type SyntheticEvent,
++} from 'react';
+ import { Laptop, LogOut, Menu, Moon, PanelLeft, Sun, X } from 'lucide-react';
+
+ import { QoroMark } from '@/components/shared/qoro-mark';
+ import { SidebarUserMenu } from '@/components/shared/shell-chrome';
+ import { resolvePageLayout } from '@/components/shared/page-layout';
+ import { useTheme } from '@/components/shared/use-theme';
++import { SearchField } from '@/components/ui/filter-bar';
+ import { Toaster } from '@/components/ui/toaster';
+ import { TooltipProvider } from '@/components/ui/tooltip';
+ import { initialsFrom } from '@/components/ui/avatar';
+@@ -46,6 +55,10 @@ function conversationsWaiting(count: number): string {
+   return `${count} ${count === 1 ? 'conversa aguardando atendimento' : 'conversas aguardando atendimento'}`;
+ }
+
++function searchText(value: string) {
++  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR');
++}
++
+ /**
+  * Chrome do app da clínica — Qoro App v5 (novembro/2026).
+  *
+@@ -96,6 +109,8 @@ export function PainelShell({
+   // ninguém alimenta o store, então o contador simplesmente não aparece.
+   const handoffCount = useOpenHandoffCount();
+   const [navOpen, setNavOpen] = useState(false);
++  const [query, setQuery] = useState('');
++  const searchRef = useRef<HTMLInputElement>(null);
+   const pageLayout = resolvePageLayout(pathname);
+   const railInnerRef = useRef<HTMLDivElement>(null);
+   const closeButtonRef = useRef<HTMLButtonElement>(null);
+@@ -107,11 +122,13 @@ export function PainelShell({
+
+   const closeNav = useCallback(() => {
+     refocusToggleOnClose.current = true;
++    setQuery('');
+     setNavOpen(false);
+   }, []);
+
+   // fecha a gaveta do celular ao trocar de rota
+   useEffect(() => {
++    setQuery('');
+     setNavOpen(false);
+   }, [pathname]);
+
+@@ -120,20 +137,77 @@ export function PainelShell({
+   // até a pessoa tirar o ponteiro dali. Volta a abrir quando o ponteiro sai e
+   // entra de novo, ou com qualquer tecla dentro do menu.
+   const railRef = useRef<HTMLElement>(null);
++  const [peekOff, setPeekOff] = useState(false);
+
+-  // Em telas baixas a lista rola em vez de espremer os itens (sidebar, 18/11): o destino atual
+-  // fica sempre à vista, sem animação e só dentro da lista (a página não se move).
+   useEffect(() => {
+-    const nav = railRef.current?.querySelector<HTMLElement>('.qoro-rail-nav');
+-    const ativo = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+-    if (!nav || !ativo || nav.scrollHeight <= nav.clientHeight) return;
+-    const topo = ativo.offsetTop - nav.offsetTop;
+-    if (topo < nav.scrollTop || topo + ativo.offsetHeight > nav.scrollTop + nav.clientHeight) {
+-      nav.scrollTop = Math.max(0, topo - (nav.clientHeight - ativo.offsetHeight) / 2);
+-    }
+-  }, [pathname]);
++    const onShortcut = (event: KeyboardEvent) => {
++      if (
++        event.defaultPrevented ||
++        event.isComposing ||
++        event.altKey ||
++        event.shiftKey ||
++        !(event.ctrlKey || event.metaKey) ||
++        event.key.toLowerCase() !== 'k' ||
++        window.matchMedia(MOBILE_BAR_QUERY).matches ||
++        document.querySelector('dialog[open], [aria-modal="true"]') ||
++        document.activeElement?.closest(
++          'input, textarea, select, [contenteditable], [role="textbox"]',
++        )
++      )
++        return;
++      event.preventDefault();
++      setPeekOff(false);
++      searchRef.current?.focus();
++    };
++    document.addEventListener('keydown', onShortcut);
++    return () => document.removeEventListener('keydown', onShortcut);
++  }, []);
++
++  // No Financeiro, quando a lista deixa de encolher, o menu inteiro rola.
++  // Priorize o foco dentro da área que rola, sem mudar o foco nem mover a página.
++  useEffect(() => {
++    const rail = railInnerRef.current;
++    const nav = rail?.querySelector<HTMLElement>('.qoro-rail-nav');
++    if (!rail || !nav) return;
++
++    const mobile = window.matchMedia(MOBILE_BAR_QUERY);
++    const reveal = () => {
++      const desktop = pathname === '/financeiro' && !mobile.matches;
++      const area = desktop && nav.scrollHeight <= nav.clientHeight ? rail : nav;
++      const active = document.activeElement;
++      const focused = desktop && area.contains(active) ? active : null;
++      if (query && (!focused || focused === searchRef.current)) {
++        area.scrollTop = 0;
++        return;
++      }
++      const target = focused ?? nav.querySelector<HTMLElement>('[aria-current="page"]');
++      if (!target) return;
++      const bounds = area.getBoundingClientRect();
++      const item = target.getBoundingClientRect();
++      if (item.height && (item.top < bounds.top || item.bottom > bounds.bottom)) {
++        area.scrollTop += item.top - bounds.top - (bounds.height - item.height) / 2;
++      }
++    };
++    reveal();
++    if (pathname !== '/financeiro') return;
++    const onResize = () => {
++      if (!mobile.matches) reveal();
++    };
++    // O pointerdown externo limpa a busca antes de o campo perder o foco.
++    const search = searchRef.current;
++    const onSearchBlur = (event: FocusEvent) => {
++      if (query || mobile.matches) return;
++      const next = event.relatedTarget;
++      if (!(next instanceof Node) || !rail.contains(next)) reveal();
++    };
++    search?.addEventListener('blur', onSearchBlur);
++    window.addEventListener('resize', onResize);
++    return () => {
++      search?.removeEventListener('blur', onSearchBlur);
++      window.removeEventListener('resize', onResize);
++    };
++  }, [pathname, query]);
+
+-  const [peekOff, setPeekOff] = useState(false);
+   const lastPathname = useRef(pathname);
+   useEffect(() => {
+     if (lastPathname.current === pathname) return;
+@@ -166,17 +240,30 @@ export function PainelShell({
+       // Prende o Tab na gaveta: o painel por trás está `inert`, mas o link de
+       // pular conteúdo e o fim do documento ainda receberiam o foco.
+       const drawer = railInnerRef.current;
+-      if (event.key !== 'Tab' || !drawer || !drawer.contains(document.activeElement)) return;
++      if (event.key !== 'Tab' || event.defaultPrevented || !drawer) return;
+       const focusables = Array.from(drawer.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+         (el) => el.getClientRects().length > 0,
+       );
+       const first = focusables[0];
+       const last = focusables[focusables.length - 1];
+       if (!first || !last) return;
+-      if (event.shiftKey && document.activeElement === first) {
++      const active = document.activeElement;
++      if (!drawer.contains(active)) {
++        // Dialog e Drawer do Radix ocultam a navegação quando são modais,
++        // mesmo sem aria-modal. Um portal não modal também tem data-state="open".
++        if (
++          active?.closest('[aria-modal="true"]') ||
++          (active?.closest('[role="dialog"][data-state="open"]') &&
++            drawer.closest('[aria-hidden="true"]'))
++        ) {
++          return;
++        }
++        event.preventDefault();
++        (event.shiftKey ? last : first).focus();
++      } else if (event.shiftKey && active === first) {
+         event.preventDefault();
+         last.focus();
+-      } else if (!event.shiftKey && document.activeElement === last) {
++      } else if (!event.shiftKey && active === last) {
+         event.preventDefault();
+         first.focus();
+       }
+@@ -184,7 +271,10 @@ export function PainelShell({
+     // Girar o aparelho pode passar de 720 px, onde não há gaveta nem como fechá-la.
+     const mobileBar = window.matchMedia(MOBILE_BAR_QUERY);
+     const onViewportChange = () => {
+-      if (!mobileBar.matches) setNavOpen(false);
++      if (!mobileBar.matches) {
++        setQuery('');
++        setNavOpen(false);
++      }
+     };
+     document.addEventListener('keydown', onKeyDown);
+     mobileBar.addEventListener('change', onViewportChange);
+@@ -214,14 +304,29 @@ export function PainelShell({
+   const visibleModules = MODULES.filter(
+     (m) => !m.soon && m.href && (!allowedModuleIds || allowedModuleIds.includes(m.id)),
+   );
+-  const visibleGroups = GROUPS.filter((group) => visibleModules.some((m) => m.group === group));
++  const term = searchText(query.trim());
++  const results = term
++    ? visibleModules.filter((m) => searchText(`${m.label} ${m.group}`).includes(term))
++    : visibleModules;
++  const visibleGroups = GROUPS.filter((group) => results.some((m) => m.group === group));
+   const handoffText = handoffCount > 9 ? '9+' : String(handoffCount);
+   const showHandoff =
+     handoffCount > 0 && visibleModules.some((module) => module.id === 'conversas');
+
++  // O foco pode sair do campo sem destino antes do clique em um resultado.
++  function clearSearchOutsideMenu({ target }: SyntheticEvent) {
++    if (query && target instanceof Node && !railRef.current?.contains(target)) setQuery('');
++  }
++
+   return (
+     <TooltipProvider delayDuration={300}>
+-      <div data-qoro-shell="tenant" className="qoro-app" data-nav-open={navOpen ? 'true' : 'false'}>
++      <div
++        data-qoro-shell="tenant"
++        className="qoro-app"
++        data-nav-open={navOpen ? 'true' : 'false'}
++        onFocusCapture={clearSearchOutsideMenu}
++        onPointerDownCapture={clearSearchOutsideMenu}
++      >
+         <a className="qoro-skip-link" href="#qoro-main">
+           Pular para o conteúdo
+         </a>
+@@ -262,7 +367,65 @@ export function PainelShell({
+               </button>
+             </div>
+
+-            <nav className="qoro-rail-nav" aria-label="Navegação principal">
++            <div className="qoro-rail-search" data-state={query ? 'open' : undefined}>
++              <SearchField
++                ref={searchRef}
++                grow={false}
++                className="w-full"
++                aria-label="Buscar no menu"
++                aria-keyshortcuts="Control+k Meta+k"
++                aria-controls={`${idBase}-destinos`}
++                autoComplete="off"
++                spellCheck={false}
++                placeholder="Buscar"
++                value={query}
++                onChange={(event) => setQuery(event.currentTarget.value)}
++                onFocus={() => setPeekOff(false)}
++                onKeyDown={(event) => {
++                  if (event.nativeEvent.isComposing) return;
++                  if (event.key === 'Escape' && query) {
++                    event.preventDefault();
++                    setQuery('');
++                  }
++                  if (
++                    event.key === 'ArrowDown' ||
++                    (event.key === 'Enter' && term && results.length === 1)
++                  ) {
++                    const first =
++                      railRef.current?.querySelector<HTMLAnchorElement>('[data-slot="rail-link"]');
++                    if (!first) return;
++                    event.preventDefault();
++                    if (event.key === 'Enter') first.click();
++                    else first.focus();
++                  }
++                }}
++              />
++              {!query && (
++                <kbd className="qoro-rail-label" aria-hidden="true">
++                  Ctrl K
++                </kbd>
++              )}
++              <span role="status" className={results.length ? 'sr-only' : 'qoro-rail-empty'}>
++                {term &&
++                  (results.length === 0
++                    ? 'Nenhum destino encontrado.'
++                    : results.length === 1
++                      ? '1 destino encontrado.'
++                      : `${results.length} destinos encontrados.`)}
++              </span>
++            </div>
++
++            <nav
++              id={`${idBase}-destinos`}
++              className="qoro-rail-nav"
++              aria-label="Navegação principal"
++              onKeyDown={(event) => {
++                if (!navOpen || !query || event.key !== 'Escape' || event.defaultPrevented) return;
++                event.preventDefault();
++                setQuery('');
++                searchRef.current?.focus();
++              }}
++            >
+               {visibleGroups.map((group, index) => {
+                 const headingId = `${idBase}-grupo-${index}`;
+                 return (
+@@ -278,7 +441,7 @@ export function PainelShell({
+                         {group}
+                       </span>
+                     </span>
+-                    {visibleModules
++                    {results
+                       .filter((m) => m.group === group)
+                       .map((m) => {
+                         const href = m.id === 'config' ? settingsHref : m.href!;
+diff --git a/src/components/ui/link-segmented.tsx b/src/components/ui/link-segmented.tsx
+index 723deaeedb83c59544fdc179c3de6e83977f3a31..bfa888c69fefb3d56f0b0b35022f055b0d4c1d75 100644
+--- a/src/components/ui/link-segmented.tsx
++++ b/src/components/ui/link-segmented.tsx
+@@ -1,9 +1,28 @@
+ import Link from 'next/link';
+
+ import { cn } from '@/lib/ui/cn';
++import { Skeleton } from './skeleton';
+
+ export type LinkSegment = { label: string; href: string; active: boolean };
+
++const GROUP =
++  'inline-flex flex-wrap gap-0.5 rounded-(--btn-radius) border border-border bg-surface-2 p-[3px]';
++const SEGMENT =
++  'inline-flex h-7 items-center rounded-(--tag-radius) px-2.5 text-(length:--fs-sm) font-medium whitespace-nowrap no-underline transition-colors duration-(--dur-fast)';
++
++/** Cada opção ocupa a largura do seu rótulo e pode passar para a linha seguinte. */
++export function LinkSegmentedSkeleton({ items }: { items: readonly Pick<LinkSegment, 'label'>[] }) {
++  return (
++    <div data-slot="link-segmented" aria-hidden="true" className={GROUP}>
++      {items.map(({ label }) => (
++        <Skeleton key={label} className={SEGMENT}>
++          <span className="invisible">{label}</span>
++        </Skeleton>
++      ))}
++    </div>
++  );
++}
++
+ /**
+  * Filtro segmentado dirigido pela URL (ex.: Ativos / Removidos).
+  *
+@@ -30,10 +49,7 @@ export function LinkSegmented({
+       {...(landmark ? {} : { role: 'group' })}
+       aria-label={label}
+       data-slot="link-segmented"
+-      className={cn(
+-        'inline-flex flex-wrap gap-0.5 rounded-(--btn-radius) border border-border bg-surface-2 p-[3px]',
+-        className,
+-      )}
++      className={cn(GROUP, className)}
+     >
+       {items.map((item) => (
+         <Link
+@@ -42,7 +58,7 @@ export function LinkSegmented({
+           prefetch={false}
+           aria-current={item.active ? 'page' : undefined}
+           className={cn(
+-            'inline-flex h-7 items-center rounded-(--tag-radius) px-2.5 text-(length:--fs-sm) font-medium whitespace-nowrap no-underline transition-colors duration-(--dur-fast)',
++            SEGMENT,
+             item.active
+               ? 'bg-surface text-fg shadow-[0_0_0_1px_var(--border),var(--elev-1)]'
+               : 'text-fg-muted hover:text-fg',
+diff --git a/src/components/ui/page-skeleton.test.tsx b/src/components/ui/page-skeleton.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..7f1191198e573c696c27786cbe905c0c6440482f
+--- /dev/null
++++ b/src/components/ui/page-skeleton.test.tsx
+@@ -0,0 +1,31 @@
++// @vitest-environment happy-dom
++import { cleanup, render } from '@testing-library/react';
++import { afterEach, describe, expect, it } from 'vitest';
++
++import { PageSkeleton } from './page-skeleton';
++
++afterEach(cleanup);
++
++// P-35 (docs/desing_novo.md): o Consultório ganhou esqueleto próprio na geometria do quadro, e a
++// variante "board" de três colunas iguais, que produzia o salto, ficou sem chamadores.
++describe('PageSkeleton — sem a variante "board"', () => {
++  it('"board" não tem mais anatomia própria: cai no esqueleto de tabela', () => {
++    const tabela = render(<PageSkeleton variant="table" />).container.innerHTML;
++    cleanup();
++    // @ts-expect-error a variante "board" saiu do tipo das variantes.
++    const board = render(<PageSkeleton variant="board" />).container.innerHTML;
++    expect(board).toBe(tabela);
++  });
++});
++
++// P-35: Financeiro e Caixa ganharam esqueletos próprios (cinco e três indicadores em faixa única),
++// e a variante "stats-table", com quatro cartões soltos sobre uma tabela, ficou sem chamadores.
++describe('PageSkeleton — sem a variante "stats-table"', () => {
++  it('"stats-table" não tem mais anatomia própria: cai no esqueleto de tabela', () => {
++    const tabela = render(<PageSkeleton variant="table" />).container.innerHTML;
++    cleanup();
++    // @ts-expect-error a variante "stats-table" saiu do tipo das variantes.
++    const statsTable = render(<PageSkeleton variant="stats-table" />).container.innerHTML;
++    expect(statsTable).toBe(tabela);
++  });
++});
+diff --git a/src/components/ui/page-skeleton.tsx b/src/components/ui/page-skeleton.tsx
+index 11afe03bc6a1a475779945911983482a4297ef64..845342eec6be927f10dbe35efc43f5162d2ddc9c 100644
+--- a/src/components/ui/page-skeleton.tsx
++++ b/src/components/ui/page-skeleton.tsx
+@@ -7,7 +7,7 @@ import { Skeleton, SkeletonCard, SkeletonTable } from './skeleton';
+ export function PageSkeleton({
+   variant = 'table',
+ }: {
+-  variant?: 'table' | 'cards' | 'stats-table' | 'stats-cards' | 'board' | 'detail';
++  variant?: 'table' | 'cards' | 'stats-cards' | 'detail';
+ }) {
+   const header = (
+     <div className="mb-(--sp-5) flex flex-col gap-2.5">
+@@ -36,14 +36,6 @@ export function PageSkeleton({
+           </div>
+         </div>
+       );
+-    case 'stats-table':
+-      return (
+-        <div aria-busy="true">
+-          {header}
+-          {statRow}
+-          <SkeletonTable rows={6} />
+-        </div>
+-      );
+     case 'stats-cards':
+       return (
+         <div aria-busy="true">
+@@ -55,21 +47,6 @@ export function PageSkeleton({
+           </div>
+         </div>
+       );
+-    case 'board':
+-      return (
+-        <div aria-busy="true">
+-          {header}
+-          <div className="grid gap-(--sp-4) lg:grid-cols-3">
+-            {Array.from({ length: 3 }).map((_, col) => (
+-              <div key={col} className="flex flex-col gap-(--sp-3)">
+-                <Skeleton className="h-4 w-32" />
+-                <SkeletonCard lines={2} />
+-                <SkeletonCard lines={2} />
+-              </div>
+-            ))}
+-          </div>
+-        </div>
+-      );
+     case 'detail':
+       return (
+         <div aria-busy="true">
+diff --git a/src/components/ui/skeleton.tsx b/src/components/ui/skeleton.tsx
+index c940c75a5b84137cb6e49e2da4aca8b1e62c2243..b7adf8d3c81e2cb0b1d6af9003470cb0f0a319e5 100644
+--- a/src/components/ui/skeleton.tsx
++++ b/src/components/ui/skeleton.tsx
+@@ -19,6 +19,37 @@ export function SkeletonText({ className }: { className?: string | undefined })
+   return <span aria-hidden="true" className={cn('block', SHIMMER, className)} />;
+ }
+
++/** Reserva uma linha do texto real (1lh) e centraliza o brilho na altura da fonte. */
++export function SkeletonLine({
++  className,
++  sample,
++}: {
++  className: string;
++  sample?: string | undefined;
++}) {
++  const line = (
++    <span
++      aria-hidden="true"
++      className={cn(
++        'flex h-lh max-w-full items-center',
++        sample && 'col-start-1 row-start-1',
++        className,
++      )}
++    >
++      <SkeletonText className="h-[1em] w-full" />
++    </span>
++  );
++  if (!sample) return line;
++
++  // Na mesma célula, a amostra invisível determina a altura mesmo quando o texto quebra.
++  return (
++    <span aria-hidden="true" className="grid w-full min-w-0 grid-cols-1 items-center">
++      <span className="invisible col-start-1 row-start-1">{sample}</span>
++      {line}
++    </span>
++  );
++}
++
+ /** Pré-composição: card em carregamento (para loading.tsx). */
+ export function SkeletonCard({ className, lines = 3 }: { className?: string; lines?: number }) {
+   return (
+diff --git a/src/components/ui/stat-card.tsx b/src/components/ui/stat-card.tsx
+index adb181782db23fea48af10f2425b2d9e9f63e60e..aa1b22d98e4826715aa7e73aaf86f3b049b3157d 100644
+--- a/src/components/ui/stat-card.tsx
++++ b/src/components/ui/stat-card.tsx
+@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
+
+ import { cn } from '@/lib/ui/cn';
+ import { cardSurfaceClassName } from './card';
++import { SkeletonLine, SkeletonText } from './skeleton';
+
+ /**
+  * Direção da variação (para onde a seta aponta) e o TOM (se isso é bom ou ruim)
+@@ -18,6 +19,25 @@ export type StatDelta = {
+   label: ReactNode;
+ };
+
++/** O dígito invisível reserva a linha do valor com o mesmo arredondamento
++ * do texto pronto quando a fonte responsiva tem tamanho fracionário. */
++export function StatCardSkeleton({
++  withIcon = false,
++  hintSample,
++}: {
++  withIcon?: boolean;
++  hintSample?: string;
++}) {
++  return (
++    <StatCard
++      label={<SkeletonLine className="w-20" />}
++      value={<SkeletonLine className="w-2/5" sample="0" />}
++      hint={<SkeletonLine className="w-3/4" sample={hintSample} />}
++      icon={withIcon ? <SkeletonText className="size-3.5" /> : null}
++    />
++  );
++}
++
+ /** StatCard — DS v2 §stat. Unifica os padrões antigos de KPI. */
+ export function StatCard({
+   label,
