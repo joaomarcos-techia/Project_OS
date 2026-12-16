@@ -1,0 +1,67 @@
+diff --git a/src/app/(app)/(shell)/pacientes/patients.module.css b/src/app/(app)/(shell)/pacientes/patients.module.css
+index 5c26c1960f2c29713d5c73fc1a8fcc3744dfb6b4..507392354862928fd19d9d70168e82d02fa1d11e 100644
+--- a/src/app/(app)/(shell)/pacientes/patients.module.css
++++ b/src/app/(app)/(shell)/pacientes/patients.module.css
+@@ -24,6 +24,62 @@
+   text-align: right;
+ }
+
++/* Ao avançar com Tab, deixe o contorno de Abrir dentro da área visível. */
++.table td:last-child > a {
++  scroll-margin-block: var(--sp-2);
++}
++
++/* Só a lista pronta de ativos tem o link Abrir na última coluna. O trilho
++   lateral pode reduzir o espaço disponível sem mudar a largura da janela. */
++@media (min-width: 640px) {
++  .table:has(td:last-child > a) {
++    container: patient-list / inline-size;
++  }
++}
++
++@container patient-list (max-width: 900px) {
++  .table :is(th, td):not(:first-child, :last-child) {
++    padding-inline: var(--sp-2);
++  }
++
++  .table td:first-child,
++  .table td:nth-child(2) > span:first-child,
++  .table tbody td:nth-child(4) > [data-slot='badge'] {
++    white-space: normal;
++    overflow-wrap: anywhere;
++  }
++
++  /* Reserva espaço para o ícone e o rótulo do vínculo. Nomes longos
++     continuam legíveis sem empurrar a ação para fora da tabela. */
++  .table tbody td:nth-child(4) > [data-slot='badge'] {
++    width: max-content;
++    max-width: 16ch;
++    height: auto;
++    min-height: var(--sp-5);
++  }
++
++  .table td:nth-child(4) > [data-slot='badge'] > svg {
++    flex-shrink: 0;
++  }
++}
++
++/* Na tabela estreita, use a folga lateral para evitar que nome e CPF
++   ocupem linhas extras. Nas bordas, substitua o recuo global de 20px. */
++@container patient-list (max-width: 640px) {
++  .table :is(th, td):not(:first-child, :last-child) {
++    padding-inline: var(--sp-1);
++  }
++
++  .table th:first-child,
++  .table td:first-child > a {
++    padding-inline: var(--sp-2) var(--sp-1) !important;
++  }
++
++  .table :is(th, td):last-child {
++    padding-inline: var(--sp-1) var(--sp-2) !important;
++  }
++}
++
+ @media (max-width: 639px) {
+   .table table,
+   .table tbody {
